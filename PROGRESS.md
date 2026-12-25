@@ -14,10 +14,14 @@ is not in the repo or Drive; the design docs restate its rules).
 - [x] M7 Adversarial review (48 confirmed findings, all fixed or noted), browser tests, docs, draft PR
 - [ ] M8 Smoke test live sources, Supabase and a model with real access
   - Done: SEC EDGAR and FRED answered with real data, run through the full pipeline (Microsoft, Nike).
-  - GDELT and Wikimedia: reached, but both rate-limited the shared cloud address. Success path not seen live.
-  - Not tried: Hacker News, Federal Register, Wikipedia title search (blocked by the development network), GitHub, Reddit, hosted Supabase, a real model.
+  - Done on the deployed site: Wikimedia, Hacker News, Federal Register, GitHub search. GDELT answered in part.
+  - To check once deployed: GitHub verified accounts, GDELT with overlapping requests, FRED with `FRED_API_KEY` (the keyless download times out on Vercel).
+  - Not tried: Reddit, hosted Supabase, a real model.
+- [x] M9 Live-data fixes: only notices and projects about the target count, no links to strangers' projects, 25 s limit per source
 
 ## Decisions
+- Relevance: Federal Register documents count when the title or summary names the target; for company names that are everyday words (Visa, Target) a corporate cue is required.
+- GitHub: companies are read only from an organisation GitHub has verified and that carries their name. For themes, projects are counted but only the search is linked.
 - One pure pipeline (`mission + memory -> RunRecord`). Storage is an adapter, so demo and Supabase modes share all logic.
 - No Supabase: the browser keeps memory (localStorage) and sends it with each run. Works on stateless hosting.
 - Evidence is `demo` (deterministic, labelled sample data, fictional accounts) or `live` (free public sources).
