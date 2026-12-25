@@ -1,6 +1,18 @@
 -- Sprint 1: core schema for usable synthetic run slice
-create extension if not exists timescaledb;
-create extension if not exists vector;
+-- Optional extensions: nothing depends on them, and timescaledb is not offered on Supabase Postgres 17.
+do $$
+declare ext text;
+begin
+  foreach ext in array array['timescaledb', 'vector'] loop
+    begin
+      if exists (select 1 from pg_available_extensions where name = ext) then
+        execute format('create extension if not exists %I', ext);
+      end if;
+    exception when others then
+      raise notice 'optional extension % not installed: %', ext, sqlerrm;
+    end;
+  end loop;
+end $$;
 
 create table if not exists runs (
   run_id uuid primary key,

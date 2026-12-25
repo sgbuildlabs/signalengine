@@ -5,12 +5,12 @@ is not in the repo or Drive; the design docs restate its rules).
 
 ## Milestones
 - [x] M0 Shared contracts, catalogs, mission schema (`lib/types`, `lib/catalog`)
-- [ ] M1 Model stack L1-L6, beliefs, weights, forecasts, backtest, hypotheses, sensitivity (`lib/model-stack`)
-- [ ] M2 Source agents + demo evidence + cache/rate limits (`lib/agents`)
-- [ ] M3 Schema, RLS, stores, job queue, worker (`supabase`, `lib/storage`, `lib/jobs`)
-- [ ] M4 LLM client, intent parsing, numeric validator (`lib/llm`)
-- [ ] M5 Pipeline, readout, challenge, API routes (`lib/pipeline`, `lib/readout`, `app/api`)
-- [ ] M6 UX (cockpit, live lanes, readout, ledger, interrogation)
+- [x] M1 Model stack L1-L6, beliefs, weights, forecasts, backtest, hypotheses, sensitivity (`lib/model-stack`)
+- [x] M2 Source agents + demo evidence + cache/rate limits (`lib/agents`)
+- [x] M3 Schema, RLS, stores, job queue, worker (`supabase`, `lib/storage`, `lib/jobs`)
+- [x] M4 LLM client, intent parsing, numeric validator (`lib/llm`)
+- [x] M5 Pipeline, readout, challenge, API routes (`lib/pipeline`, `lib/readout`, `app/api`)
+- [x] M6 UX (cockpit, live lanes, readout, ledger, interrogation)
 - [ ] M7 Adversarial review, fixes, browser tests, docs, PR
 
 ## Decisions

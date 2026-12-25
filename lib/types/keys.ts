@@ -7,3 +7,5 @@ export const beliefKey = (entity: string, missionType: string, signalType: strin
 export const emptyMemory = (): EntityMemory => ({
   beliefs: {}, weights: {}, hypotheses: [], forecasts: [], prior_run: null, run_count: 0,
 });
+/** Sample and live evidence never share memory: a sample run must not shape a real belief. */
+export const memoryEntityKey = (target: string, mode: 'live' | 'demo') => (mode === 'demo' ? `sample:${entityKey(target)}` : entityKey(target));

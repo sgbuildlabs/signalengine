@@ -1,0 +1,1 @@
+{ "$schema": "https://openapi.vercel.sh/vercel.json", "framework": "nextjs", "crons": [{ "path": "/api/worker/drain", "schedule": "17 5 * * *" }] }

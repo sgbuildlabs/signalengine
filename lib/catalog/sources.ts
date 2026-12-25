@@ -31,5 +31,5 @@ export const EXPECTED_SOURCES = SOURCE_IDS.filter((id) => !SOURCES[id].optional)
 
 export const GROUP_LABELS: Record<SourceGroup, string> = {
   filings: 'Filings', news: 'News', macro: 'Economy', demand: 'Attention',
-  community: 'Talent & community', regulation: 'Regulation', innovation: 'Innovation',
+  community: 'Talent', regulation: 'Regulation', innovation: 'Innovation',
 };
