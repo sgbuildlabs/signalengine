@@ -12,8 +12,11 @@ import { github } from './github';
 import { hackernews } from './hackernews';
 import { createHttpClient, type HttpClient } from './http';
 import { createMemoryCache, createMemoryLimiter } from './http-memory';
+import { lca } from './lca';
 import { reddit } from './reddit';
+import { sector } from './sector';
 import { type Agent, type AgentOutput, describeError, type IssueCode, statusFor } from './shared';
+import { usaspending } from './usaspending';
 import { wikimedia } from './wikimedia';
 
 export { createHttpClient } from './http';
@@ -22,9 +25,12 @@ export { createMemoryCache, createMemoryLimiter } from './http-memory';
 
 const AGENTS: Record<SourceId, Agent> = {
   EDGAR: edgar, GDELT: gdelt, FRED: fred, WIKIMEDIA: wikimedia, HACKERNEWS: hackernews, FEDREG: fedreg, GITHUB: github, REDDIT: reddit,
+  USASPENDING: usaspending, SECTOR: sector, LCA: lca,
 };
 /** One slow source must not hold up the readout. */
 const AGENT_DEADLINE_MS = 25_000;
+/** News search is the slowest source by far and often never answers, so it gets less time. */
+const DEADLINES: Partial<Record<SourceId, number>> = { GDELT: 12_000 };
 
 let shared: HttpClient | undefined;
 const defaultHttp = () => (shared ??= createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter() }));
@@ -58,7 +64,7 @@ export async function runAgents(input: RunAgentsInput): Promise<AgentResult[]> {
     const started_at = new Date().toISOString();
     let out: AgentOutput;
     try {
-      const deadline = AbortSignal.timeout(AGENT_DEADLINE_MS);
+      const deadline = AbortSignal.timeout(DEADLINES[source] ?? AGENT_DEADLINE_MS);
       const signal = input.signal ? AbortSignal.any([input.signal, deadline]) : deadline;
       out = mode === 'demo'
         ? await runDemoAgent(source, { entity, mission, now, snapshot, signal })
@@ -82,6 +88,7 @@ const MESSAGES: Record<IssueCode, string> = {
   not_listed: 'No matching company listed in the United States was found.',
   no_page: 'No reference page clearly matches this name.',
   no_account: 'No official open-source account was found for this company.',
+  no_sector: 'We could not tell which industry this belongs to.',
   no_results: 'Nothing was found for this name.',
   too_short: 'This name is too short to search for reliably.',
   rate_limited: 'This source has limited how often it can be asked. Try again later.',

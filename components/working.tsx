@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { SIGNALS } from '@/lib/catalog/signals';
+import { SIGNALS, wordingOf } from '@/lib/catalog/signals';
 import { SOURCES } from '@/lib/catalog/sources';
 import { backtest } from '@/lib/model-stack';
 import { formatValue } from '@/lib/readout/build';
@@ -31,7 +31,7 @@ export function Working({ record }: { record: RunRecord }) {
             <thead><tr><th>Signal</th><th>Observed</th><th>Distance from usual</th><th>Weight</th><th>Points</th><th>Belief before, after</th></tr></thead>
             <tbody>{signals.map((s) => {
               const b = posterior.get(s.signal_type);
-              return <tr key={s.signal_type}><td>{SIGNALS[s.signal_type].label}<small>{SOURCES[s.source as SourceId].provider}</small></td><td>{formatValue(s.raw_value, s.unit)}</td><td>{n(s.z_score)}</td><td>{n(s.final_weight, 3)}</td><td>{n(s.contribution)}</td><td>{b ? `${n(b.prior_mean)}, ${n(b.posterior_mean)}${b.updated ? '' : ' (no new evidence)'}` : 'n/a'}</td></tr>;
+              return <tr key={s.signal_type}><td>{wordingOf(s.signal_type, record.mission.target_type).label}<small>{SOURCES[s.source as SourceId].provider}</small></td><td>{formatValue(s.raw_value, s.unit)}</td><td>{n(s.z_score)}</td><td>{n(s.final_weight, 3)}</td><td>{n(s.contribution)}</td><td>{b ? `${n(b.prior_mean)}, ${n(b.posterior_mean)}${b.updated ? '' : ' (no new evidence)'}` : 'n/a'}</td></tr>;
             })}</tbody>
           </table></div>
           <h3>Track record on this evidence</h3>
@@ -44,7 +44,7 @@ export function Working({ record }: { record: RunRecord }) {
             <tbody>{Object.entries(weights).map(([id, w]) => <tr key={id}><td>{SOURCES[id as SourceId]?.label ?? id}</td><td>{n(w.default_weight)}</td><td>{n(w.effective_weight)}</td><td>{w.sample_n}</td><td>{pct(w.hit_rate)}</td></tr>)}</tbody>
           </table></div>
           <h3>Step by step</h3>
-          <div className="trace">{signals.map((s) => <details key={s.signal_type}><summary>{SIGNALS[s.signal_type].label}</summary><ol>{s.trace.map((t, i) => <li key={i}>{t}</li>)}</ol></details>)}
+          <div className="trace">{signals.map((s) => <details key={s.signal_type}><summary>{wordingOf(s.signal_type, record.mission.target_type).label}</summary><ol>{s.trace.map((t, i) => <li key={i}>{t}</li>)}</ol></details>)}
             <details open><summary>Overall</summary><ol>{trace.map((t, i) => <li key={i}>{t}</li>)}</ol></details></div>
           <p className="hint">Run {record.run_id}. Every number here comes from fixed formulas, never from a language model.</p>
         </div>

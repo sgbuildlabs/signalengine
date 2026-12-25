@@ -11,7 +11,7 @@ export function applyChallenge(base: RunRecord, modification: Modification, runI
     // Score at the original moment so the only difference is the evidence that was left out.
     runId, mission: base.mission, entityKey: memoryEntityKey(base.mission.target, base.evidence_mode), signals: base.raw_signals, series: base.series,
     sources: base.sources.map(({ source, status }) => ({ source, status })),
-    memory: base.memory_before, nowIso: base.created_at, excludeSources: exclude,
+    memory: base.memory_before, weights: base.model.weights, nowIso: base.created_at, excludeSources: exclude,
   });
   const out = new Set(exclude);
   const evidence = base.evidence.filter((e) => !out.has(e.source));
@@ -35,6 +35,7 @@ export function modificationFor(kind: 'exclude' | 'only', groups: SourceGroup[])
   const wanted = new Set(groups);
   const chosen = SOURCE_IDS.filter((id) => wanted.has(SOURCES[id].group));
   const exclude_sources: SourceId[] = kind === 'exclude' ? chosen : SOURCE_IDS.filter((id) => !chosen.includes(id));
-  const names = [...new Set(chosen.filter((id) => !SOURCES[id].optional).map((id) => SOURCES[id].label))];
+  // One name per group: its first source stands for the others.
+  const names = chosen.filter((id, i) => chosen.findIndex((other) => SOURCES[other].group === SOURCES[id].group) === i).map((id) => SOURCES[id].label);
   return { exclude_sources, label: kind === 'exclude' ? `without ${listGroups(names)}` : `${listGroups(names)} only` };
 }

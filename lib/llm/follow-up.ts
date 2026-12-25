@@ -16,8 +16,14 @@ export type FollowUp =
   | { kind: 'reset' }
   | { kind: 'unknown' };
 
+/** Everyday words in this trade ("they may not renew the contract"), so alone they count only in a plain list of sources. */
+const bare = (word: string) =>
+  `(?<=(?:^|,|\\b(?:ignore|ignoring|exclude|excluding|without|remove|leave out|except(?: for)?|only|just|and|or))\\s*(?:the )?)${word}(?=\\s*(?:$|[.,!?]|(?:and|or|only|alone|too|please)\\b))`;
 // Order matters: "hacker news" is community, not news, and "interest rates" is macro, not demand.
 const GROUPS: Array<[SourceGroup, string]> = [
+  ['contracts', `(?:us |federal |government )+contracts?(?: awards?| data)?|contracts? (?:awards?|data)|usa ?spending|federal awards?|${bare('contracts')}`],
+  ['vendors', `(?:outside )?vendor (?:staffing|data)|visa (?:data|filings?)|h-?1b|staffing (?:data|filings?)|${bare('vendors')}`],
+  ['sector', `(?:sector|industry) (?:conditions?|data|survey)|census(?: data| survey)?|labor statistics|${bare('sector')}`],
   ['community', 'talent (?:and|&) community|hacker ?news|hn|reddit|forums?(?: discussions?)?|community|communities|social(?: media)?|developer chatter|talent|hiring'],
   ['macro', 'macro(?:economics?|economic)?(?: data)?|econom(?:y|ics?)(?: backdrop| data)?|interest rates|fred|fed data'],
   ['regulation', 'regulat(?:ion|ions|ory|ors?)(?: news| activity)?|federal register|compliance'],

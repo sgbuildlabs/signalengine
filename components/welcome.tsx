@@ -1,6 +1,6 @@
 import { type MissionTemplate, QUESTIONS, TEMPLATES } from '@/lib/catalog/missions';
 import { BAND_LABEL, bandDirection } from '@/lib/readout/copy';
-import { EXPECTED_SOURCES, SOURCES } from '@/lib/catalog/sources';
+import { SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
 import type { EvidenceMode, RunRecord } from '@/lib/types/contracts';
 import { hasEvidence } from '@/lib/types/keys';
 
@@ -30,7 +30,7 @@ export function Welcome({ recent, evidenceMode, savedOn, onTemplate, onOpen, onR
       <h1>Know what is changing before you walk in</h1>
       <p className="lede">Name an account, a rival or a theme. You get a short brief: what moved, why it matters to your role, and what to ask next.</p>
       <ul className="sources" aria-label="Where the evidence comes from">
-        {EXPECTED_SOURCES.map((id) => <li key={id}><Flag group={SOURCES[id].group} size={28} />{SOURCES[id].label}</li>)}
+        {SOURCE_IDS.filter((id) => SOURCE_IDS.findIndex((other) => SOURCES[other].group === SOURCES[id].group) === SOURCE_IDS.indexOf(id)).map((id) => <li key={id}><Flag group={SOURCES[id].group} size={28} />{SOURCES[id].label}</li>)}
       </ul>
       {latest.length > 0 && (
         <section aria-labelledby="recent">

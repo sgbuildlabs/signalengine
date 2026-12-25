@@ -1,4 +1,4 @@
-import { SIGNALS } from '@/lib/catalog/signals';
+import { midSentence, wordingOf } from '@/lib/catalog/signals';
 import { DIMENSIONS } from '@/lib/catalog/missions';
 import type {
   BeliefUpdate, DimensionId, DimensionScore, Hypothesis, HypothesisEvidence, HypothesisStatus, Mission, Signal, TargetType,
@@ -35,8 +35,8 @@ function claimFor(id: DimensionId, direction: 1 | -1, mission: Mission): string 
 }
 
 /** Says only what updateHypotheses really checks: the drivers taken together, twice in a row, or a clear reversal. */
-function invalidationFor(id: DimensionId, evidenceFor: HypothesisEvidence[]): string[] {
-  const led = evidenceFor.slice(0, 2).map((e) => SIGNALS[e.signal_type].label).map((l) => l[0].toLowerCase() + l.slice(1)).join(' and ');
+function invalidationFor(id: DimensionId, evidenceFor: HypothesisEvidence[], target: TargetType): string[] {
+  const led = evidenceFor.slice(0, 2).map((e) => midSentence(wordingOf(e.signal_type, target).label)).join(' and ');
   return [
     `The signals behind this, led by ${led}, together return to their usual level and stay there on the next fresh reading.`,
     `New evidence on ${DIMENSIONS[id].label.toLowerCase()} points clearly the other way.`,
@@ -103,7 +103,7 @@ export function updateHypotheses(input: {
         entity: entityKey, mission_type: mission.business_question, horizon_days: mission.horizon_days,
         dimension: dim.id, direction, claim: claimFor(dim.id, direction, mission), status: 'new',
         previous_confidence: null, current_confidence: confidenceIn(dim.id, direction), ...ev,
-        invalidation_conditions: invalidationFor(dim.id, ev.evidence_for), created_at: nowIso, updated_at: nowIso,
+        invalidation_conditions: invalidationFor(dim.id, ev.evidence_for, mission.target_type), created_at: nowIso, updated_at: nowIso,
       };
     };
     if (!prior) return strong ? [create()] : [];
@@ -121,7 +121,7 @@ export function updateHypotheses(input: {
     const ev = evidence(prior.direction);
     const updated: Hypothesis = {
       ...prior, status, previous_confidence: prior.current_confidence, current_confidence, ...ev,
-      invalidation_conditions: ev.evidence_for.length ? invalidationFor(dim.id, ev.evidence_for) : prior.invalidation_conditions,
+      invalidation_conditions: ev.evidence_for.length ? invalidationFor(dim.id, ev.evidence_for, mission.target_type) : prior.invalidation_conditions,
       updated_at: nowIso,
     };
     return flipped ? [updated, create()] : [updated];

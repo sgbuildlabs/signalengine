@@ -18,7 +18,7 @@ import type { AgentResult, Mission, ResolvedEntity } from '@/lib/types/contracts
 import tickers from './fixtures/company_tickers.json';
 import { concept, DAY, entity, fakeHttp, gdeltTimeline, iso, mission, NOW, pageviews, type Reply, submissions, TODAY, wikiPage } from './fixtures/builders';
 
-const ENV = ['SEC_USER_AGENT', 'FRED_API_KEY', 'GITHUB_TOKEN', 'REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET'] as const;
+const ENV = ['SEC_USER_AGENT', 'FRED_API_KEY', 'BLS_API_KEY', 'CENSUS_API_KEY', 'GITHUB_TOKEN', 'REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET'] as const;
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
 beforeEach(() => { for (const k of ENV) delete process.env[k]; });
 afterEach(() => { for (const k of ENV) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
@@ -209,7 +209,8 @@ test('EDGAR: three signals, native periods, links to filings', async () => {
   assert.ok(r.series.every((s) => s.points.length >= 8));
   assert.equal(r.evidence[0].url, 'https://www.sec.gov/Archives/edgar/data/1/000000000126000001/exm-1.htm');
   assert.match(r.evidence[1].title, /Leadership or board change \(8-K\)/);
-  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['material_events'], ['material_events'], ['material_events'], ['revenue_growth', 'operating_margin'], ['material_events']]);
+  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['material_events'], ['material_events', 'leadership_changes'], ['material_events'],
+    ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level'], ['material_events']]);
   assert.ok(calls.every((c) => (c.init.headers as Record<string, string>)['User-Agent'].startsWith('test-agent')));
 });
 
@@ -265,7 +266,7 @@ test('EDGAR: missing figures or one failed call give a partial result; total fai
   process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
   const noIncome = await run(edgar, secHandler({ OperatingIncomeLoss: new Response('', { status: 404 }) }), listed).result;
   assert.equal(noIncome.status, 'partial');
-  assert.deepEqual(noIncome.signals.map((s) => s.signal_type), ['material_events', 'revenue_growth']);
+  assert.deepEqual(noIncome.signals.map((s) => s.signal_type), ['material_events', 'leadership_changes', 'revenue_growth']);
   const noFilings = await run(edgar, secHandler({ submissions: { surprise: true } }), listed).result;
   assert.equal(noFilings.status, 'partial');
   assert.equal(noFilings.signals.length, 2);
@@ -686,7 +687,7 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
   });
   assert.deepEqual(rs.map((r) => r.agent), SOURCE_IDS);
   assert.equal(rs[2], done);
-  assert.ok(!started.includes('FRED') && !reported.includes('FRED') && reported.length === 7);
+  assert.ok(!started.includes('FRED') && !reported.includes('FRED') && reported.length === SOURCE_IDS.length - 1);
   const by = Object.fromEntries(rs.map((r) => [r.agent, r]));
   assert.deepEqual([by.EDGAR.status, by.GDELT.status, by.WIKIMEDIA.status, by.FEDREG.status, by.GITHUB.status, by.REDDIT.status],
     ['failed', 'failed', 'failed', 'success', 'failed', 'skipped']);
