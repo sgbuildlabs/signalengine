@@ -5,20 +5,20 @@ import { displayName, findWikipediaTitle, matchCompany, resolveEntity } from '@/
 import { fedreg } from '@/lib/agents/fedreg';
 import { fred, parseFredCsv } from '@/lib/agents/fred';
 import { gdelt, gdeltQuery } from '@/lib/agents/gdelt';
-import { github } from '@/lib/agents/github';
+import { github, orgCandidates } from '@/lib/agents/github';
 import { hackernews, monthWindows } from '@/lib/agents/hackernews';
 import { outcomeOf, runAgents } from '@/lib/agents';
 import { createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
 import { reddit } from '@/lib/agents/reddit';
-import { type Agent, countWindows, nameTokens, trailingWindows } from '@/lib/agents/shared';
+import { type Agent, aboutTarget, countWindows, coreName, nameTokens, trailingWindows } from '@/lib/agents/shared';
 import { wikimedia } from '@/lib/agents/wikimedia';
 import { SOURCE_IDS } from '@/lib/catalog/sources';
 import type { AgentResult, Mission, ResolvedEntity } from '@/lib/types/contracts';
 import tickers from './fixtures/company_tickers.json';
 import { concept, DAY, entity, fakeHttp, gdeltTimeline, iso, mission, NOW, pageviews, type Reply, submissions, TODAY, wikiPage } from './fixtures/builders';
 
-const ENV = ['SEC_USER_AGENT', 'GITHUB_TOKEN', 'REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET'] as const;
+const ENV = ['SEC_USER_AGENT', 'FRED_API_KEY', 'GITHUB_TOKEN', 'REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET'] as const;
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
 beforeEach(() => { for (const k of ENV) delete process.env[k]; });
 afterEach(() => { for (const k of ENV) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
@@ -27,6 +27,7 @@ function run(agent: Agent, handler: (url: URL, init: RequestInit) => Reply, e: R
   const net = fakeHttp(handler);
   return { ...net, result: agent({ entity: e, mission: mission(m), now: NOW, http: net.http }) };
 }
+const theme = { target_type: 'offering' } as const;
 const NASTY = 'A&B "x" OR y:/../?q=1#f ../../etc';
 
 // ---------- Shared ----------
@@ -297,8 +298,35 @@ test('GDELT: window means, tone weighted by coverage, today ignored, calls space
   assert.deepEqual(r.evidence.map((e) => [e.url, e.published_at]), [['https://news.example/a', '2026-06-09T10:15:00.000Z']]);
   assert.equal(calls[0].url.searchParams.get('query'), '"Example Corp"');
   assert.deepEqual(calls.map((c) => c.url.searchParams.get('mode')), ['timelinevol', 'artlist', 'timelinetone']);
-  assert.equal(waits.length, 2);
-  assert.ok(waits.every((w) => w >= 5000));
+  assert.ok(waits.length >= 2);
+});
+
+test('GDELT: slow answers overlap, but questions still start at least five seconds apart', async () => {
+  // Virtual time: sleepers and slow replies wake in order.
+  let clock = Number(NOW);
+  const timers: Array<{ at: number; go: () => void }> = [];
+  const after = (ms: number) => new Promise<void>((go) => { timers.push({ at: clock + ms, go }); });
+  const starts: number[] = [];
+  const now = () => clock;
+  const http = createHttpClient({
+    cache: createMemoryCache(now), limiter: createMemoryLimiter(now), now, sleep: after,
+    fetch: (async (input: string) => {
+      starts.push(clock - Number(NOW));
+      await after(11_000);
+      return Response.json(new URL(input).searchParams.get('mode') === 'artlist' ? { articles: [] } : gdeltTimeline('x', () => 1));
+    }) as typeof fetch,
+  });
+  let finished = false;
+  const running = gdelt({ entity: entity(), mission: mission(), now: NOW, http }).finally(() => { finished = true; });
+  while (!finished) {
+    await new Promise((r) => { setImmediate(r); });
+    const next = timers.sort((a, b) => a.at - b.at).shift();
+    if (next) { clock = Math.max(clock, next.at); next.go(); }
+  }
+  assert.equal((await running).status, 'success');
+  assert.equal(starts.length, 3);
+  assert.ok(starts.every((t, i) => i === 0 || t - starts[i - 1] >= 5000), starts.join());
+  assert.ok(clock - Number(NOW) <= 25_000, 'fits the time a run allows');
 });
 
 test('GDELT: plain-text refusals, empty replies and late failures', async () => {
@@ -373,6 +401,24 @@ test('FRED: tolerates the older header, refuses a web page, survives one bad ser
   await assert.rejects(run(fred, () => new Response('<html>')).result);
 });
 
+test('FRED: with a key the official service is used, and the key never reaches a message', async () => {
+  process.env.FRED_API_KEY = 'secret-key';
+  const rows = (id: string) => fredCsv(id).trim().split('\n').slice(1).map((l) => l.split(',')).map(([date, value]) => ({ date, value }));
+  const { result, calls } = run(fred, (u) => ({ observations: rows(u.searchParams.get('series_id')!) }));
+  const r = await result;
+  assert.equal(r.status, 'success', r.errors.join());
+  assert.deepEqual(r.signals.map((x) => x.raw_value), [119, 2, 119]);
+  assert.ok(calls.every((c) => c.url.hostname === 'api.stlouisfed.org' && c.url.searchParams.get('api_key') === 'secret-key'));
+  assert.doesNotMatch(JSON.stringify(r), /secret-key/);
+  await assert.rejects(run(fred, () => new Response('{}', { status: 400 })).result, (e: Error) => !/secret-key/.test(e.message));
+});
+
+test('FRED: without a key a silent server is asked once per series', async () => {
+  const { result, calls } = run(fred, () => new TypeError('fetch failed'));
+  await assert.rejects(result);
+  assert.equal(calls.length, 3);
+});
+
 // ---------- Wikimedia ----------
 const wikiEntity = entity('Example Corp', { wikipedia_title: 'AT&T / Example' });
 test('Wikimedia: daily average per window, late feed tolerated, title encoded as one path segment', async () => {
@@ -444,23 +490,53 @@ test('Hacker News: silence everywhere is no data; a quiet current period is a re
   assert.equal(quiet.signals[0].raw_value, 0);
 });
 
+// ---------- Relevance ----------
+test('a text is about the target only when it names it', () => {
+  const about = (name: string, text: string, company = true) => aboutTarget(name, company, [text])[0];
+  assert.ok(about('Boeing', 'Airworthiness Directives; The Boeing Company Airplanes'));
+  assert.ok(about('AT&T', "AT&T's application") && about('Yahoo!', 'Yahoo! Inc.') && about('Bank of America', 'BANK OF\nAMERICA, N.A.'));
+  assert.ok(!about('Ford', 'Medford Airport') && !about('Nike', 'Nikename'));
+  assert.ok(!about('Microsoft', 'Attendees may join via Microsoft Teams.') && about('Microsoft', 'Microsoft Corp. petition, discussed over Microsoft Teams'));
+  assert.ok(!about('Zoom', 'will hold a public meeting via Zoom. The purpose') && about('Zoom', 'Zoom Communications; consent order'));
+  assert.ok(!about('Visa', 'changes to the visa waiver program') && about('visa', 'Visa Inc. settlement'));
+  assert.ok(about('semiconductors', 'imports of semiconductor articles', false) && about('data center', 'large Data Centers', false));
+  for (const [name, text] of [['Nike Inc', 'Nike, Inc.; Consent Order'], ['The Boeing Company', 'Boeing Model 757'], ['Microsoft Corp', 'Microsoft Corporation; Petition'], ['Yahoo!', 'Yahoo Inc. order'],
+    ['McDonald\u2019s', "McDonald's Corp. petition"], ['Procter and Gamble', 'The Procter & Gamble Co.'], ['Coca-Cola', 'Coca Cola Co.'], ['JPMorgan Chase & Co.', 'JPMorgan Chase Bank'], ['3M', '3M Company']]) assert.ok(about(name, text), name);
+  for (const [name, text] of [['batteries', 'Lithium Battery Safety'], ['emerging technology', 'Emerging Technologies'], ['zero-trust', 'Zero Trust Architecture'], ['Microsoft Teams', 'Use of Microsoft Teams in Agencies'], ['business', 'Small Business Programs'], ['AI', 'Uses of AI']]) assert.ok(about(name, text, false), name);
+  // A name that is also an everyday word needs more than a capital letter.
+  assert.deepEqual(aboutTarget('Visa', true, ['Visa Waiver Program', 'fees for a visa', 'Visa Inc.; settlement']), [false, false, true]);
+  assert.deepEqual(aboutTarget('Boeing', true, ['Boeing Airplanes', 'other']), [true, false]);
+  assert.deepEqual(aboutTarget('!!', true, ['x']), [false]);
+  assert.equal(coreName('The Boeing Company'), 'Boeing');
+  assert.ok(about('artificial intelligence', 'Use of Artificial Intelligence', false));
+});
+
 // ---------- Federal Register ----------
-test('Federal Register: inclusive dates without today, quoted term, results may be absent', async () => {
+const doc = (title: string, abstract: string | null = null) => ({ document_number: title, title, abstract, type: 'Proposed Rule', html_url: 'https://www.federalregister.gov/documents/x', publication_date: '2026-06-01' });
+test('Federal Register: counts and cites only documents about the target', async () => {
   const { result, calls } = run(fedreg, (u) => (u.searchParams.get('conditions[publication_date][lte]') === '2026-06-09'
-    ? { count: 7, results: [{ document_number: '2026-1234', title: 'Example Rule', type: 'Proposed Rule', html_url: 'https://www.federalregister.gov/documents/2026/06/01/2026-1234/x', publication_date: '2026-06-01' }] }
-    : { count: 0 }));
+    ? { count: 4, results: [doc('Advisory Committee on Reactor Safeguards', 'Join by phone.'), doc('Example Corp; consent order'), doc('Petition for exemption', 'Example Corp asks for relief.'), doc('Removal of Reporting Requirements')] }
+    : { count: 1, results: [doc('Example Corp airplanes')] }));
   const r = await result;
-  assert.equal(r.signals[0].raw_value, 7);
-  assert.equal(r.evidence[0].title, 'Proposed Rule: Example Rule');
+  assert.equal(r.status, 'success');
+  assert.equal(r.signals[0].raw_value, 2);
+  assert.deepEqual(r.series[0].points.map((p) => p.value), Array(8).fill(1));
+  assert.deepEqual(r.evidence.map((e) => e.title), ['Proposed Rule: Example Corp; consent order', 'Proposed Rule: Petition for exemption']);
   const p = calls[0].url.searchParams;
-  assert.deepEqual([p.get('conditions[term]'), p.get('conditions[publication_date][gte]'), p.get('conditions[publication_date][lte]')], ['"Example Corp"', '2026-05-27', '2026-06-09']);
-  assert.equal(p.getAll('fields[]').length, 5);
+  assert.deepEqual([p.get('conditions[term]'), p.get('conditions[publication_date][gte]'), p.get('conditions[publication_date][lte]')], ['"Example"', '2026-05-27', '2026-06-09']);
+});
+
+test('Federal Register: passing mentions are no reading, and a cut-off list is said to be partial', async () => {
+  const passing = await run(fedreg, () => ({ count: 1, results: [doc('Unrelated notice')] })).result;
+  assert.deepEqual([passing.status, passing.signals.length, passing.evidence.length], ['no_data', 0, 0]);
+  assert.equal((await run(fedreg, () => ({ count: 0 })).result).status, 'no_data');
+  assert.equal((await run(fedreg, () => ({ count: 1200, results: [doc('Example Corp')] })).result).status, 'partial');
 });
 
 // ---------- GitHub ----------
 const repos = (n: number, incomplete = false) => ({ total_count: n, incomplete_results: incomplete, items: [{ full_name: 'a/b', html_url: 'https://github.com/a/b', description: null, created_at: '2026-06-01T00:00:00Z' }] });
 test('GitHub: five requests without a token, nine with one', async () => {
-  const anon = run(github, () => repos(5));
+  const anon = run(github, () => repos(5), undefined, theme);
   const r = await anon.result;
   assert.equal(r.status, 'success');
   assert.equal(anon.calls.length, 5);
@@ -468,38 +544,73 @@ test('GitHub: five requests without a token, nine with one', async () => {
   assert.equal(anon.waits.length, 0);
   assert.equal(anon.calls[0].url.searchParams.get('q'), '"Example Corp" created:2026-05-27..2026-06-09');
   assert.equal((anon.calls[0].init.headers as Record<string, string>).Authorization, undefined);
+  // Strangers' projects are counted, never linked one by one.
+  assert.equal(r.evidence.length, 1);
+  assert.match(r.evidence[0].url, /^https:\/\/github\.com\/search\?/);
   process.env.GITHUB_TOKEN = 'test-token';
-  const authed = run(github, () => repos(5));
+  const authed = run(github, () => repos(5), undefined, theme);
   await authed.result;
   assert.equal(authed.calls.length, 9);
   assert.equal((authed.calls[0].init.headers as Record<string, string>).Authorization, 'Bearer test-token');
 });
 
-test('GitHub: without a token two runs fit in a minute, and a later one waits for its turn', async () => {
+test('GitHub: a company is read only from its own verified account', async () => {
+  assert.deepEqual(orgCandidates('Nike, Inc.'), ['nike', 'nike-inc', 'nikeinc', 'nikehq']);
+  assert.deepEqual(orgCandidates('Bank of America').slice(0, 2), ['bankofamerica', 'bank-of-america']);
+  assert.deepEqual(orgCandidates('!!'), []);
+  const orgs: Record<string, unknown> = {
+    nike: { login: 'nike', name: 'Nike', is_verified: false }, 'nike-inc': { login: 'Nike-Inc', name: 'Nike, Inc.', is_verified: true },
+    delta: { login: 'delta', name: 'Delta Faucets', is_verified: true },
+  };
+  const net = (u: URL) => (u.pathname.startsWith('/orgs/') ? orgs[u.pathname.slice(6)] ?? new Response('{}', { status: 404 }) : repos(5));
+  const good = run(github, net, entity('Nike'));
+  const r = await good.result;
+  assert.equal(r.status, 'success');
+  assert.equal(r.evidence[0].url, 'https://github.com/a/b');
+  const searches = good.calls.filter((c) => c.url.pathname === '/search/repositories');
+  assert.equal(searches.length, 5);
+  assert.ok(searches.every((c) => c.url.searchParams.get('q')!.startsWith('org:Nike-Inc created:')));
+  // Accounts may use the short or the long form of the name.
+  const other: Record<string, unknown> = { cisco: { login: 'cisco', name: 'Cisco Systems', is_verified: true }, ibm: { login: 'ibm', name: 'International Business Machines', is_verified: true } };
+  for (const name of ['Cisco', 'Cisco Systems', 'IBM']) assert.equal((await run(github, (u) => (u.pathname.startsWith('/orgs/') ? other[u.pathname.slice(6)] ?? new Response('{}', { status: 404 }) : repos(5)), entity(name)).result).status, 'success', name);
+  // "No such account" is remembered.
+  const twice = fakeHttp(net);
+  const ask = () => github({ entity: entity('Northwind'), mission: mission(), now: NOW, http: twice.http });
+  await assert.rejects(ask());
+  const before = twice.calls.length;
+  await assert.rejects(ask(), { code: 'no_account' });
+  assert.equal(twice.calls.length, before);
+  for (const name of ['Delta', 'Northwind']) {
+    const none = run(github, net, entity(name));
+    await assert.rejects(none.result, { code: 'no_account' });
+    assert.ok(none.calls.every((c) => c.url.pathname.startsWith('/orgs/')));
+  }
+  await assert.rejects(run(github, () => new Response('{}', { status: 500 }), entity('Nike')).result, { kind: 'http' });
+});
+
+test('GitHub: without a token two runs fit in a minute; a third gives up instead of holding the readout', async () => {
   let clock = 0;
-  const waits: number[] = [];
   const now = () => clock;
   const http = createHttpClient({
     cache: createMemoryCache(now), limiter: createMemoryLimiter(now), now, fetch: async () => Response.json(repos(5)),
-    sleep: async (ms) => { waits.push(ms); clock += ms; },
+    sleep: async (ms) => { clock += ms; },
   });
-  for (const at of [0, 12_000, 24_000]) {
-    clock = at;
-    const r = await github({ entity: entity(`Corp ${at}`), mission: mission(), now: NOW, http });
-    assert.equal(r.status, 'success');
-    assert.equal(waits.length > 0, at === 24_000);
-  }
+  const at = (ms: number) => { clock = ms; return github({ entity: entity(`Corp ${ms}`), mission: mission(theme), now: NOW, http }); };
+  assert.equal((await at(0)).status, 'success');
+  assert.equal((await at(12_000)).status, 'success');
+  await assert.rejects(at(24_000), { kind: 'rate_limited' });
+  assert.equal((await at(90_000)).status, 'success');
 });
 
 test('GitHub: truncated searches and a limit part-way are partial; an early limit is rate limited', async () => {
-  assert.equal((await run(github, () => repos(5, true)).result).status, 'partial');
+  assert.equal((await run(github, () => repos(5, true), undefined, theme).result).status, 'partial');
   const limited = () => new Response('', { status: 429, headers: { 'retry-after': '900' } });
   let n = 0;
   process.env.GITHUB_TOKEN = 'test-token';
-  const late = await run(github, () => (++n > 7 ? limited() : repos(n))).result;
+  const late = await run(github, () => (++n > 7 ? limited() : repos(n)), undefined, theme).result;
   assert.equal(late.status, 'partial');
   assert.ok(late.series[0].points.length >= 4 && late.series[0].points.length < 8);
-  await assert.rejects(run(github, limited).result, { kind: 'rate_limited' });
+  await assert.rejects(run(github, limited, undefined, theme).result, { kind: 'rate_limited' });
 });
 
 // ---------- Reddit ----------
@@ -545,18 +656,24 @@ test('Reddit: a list that stops near the search cap is not read as complete hist
 test('a hostile target changes neither host nor path of any request', async () => {
   process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
   const net = fakeHttp(() => new Response('{}', { status: 400 }));
-  await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY }), now: NOW, mode: 'live', snapshot: 0, http: net.http });
+  await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY, ...theme }), now: NOW, mode: 'live', snapshot: 0, http: net.http });
   const seen = new Set(net.calls.map((c) => c.url.hostname + c.url.pathname));
   assert.deepEqual([...seen].sort(), [
     'api.gdeltproject.org/api/v2/doc/doc', 'api.github.com/search/repositories', 'en.wikipedia.org/w/api.php', 'fred.stlouisfed.org/graph/fredgraph.csv',
-    'hn.algolia.com/api/v1/search', 'www.federalregister.gov/api/v1/documents.json', 'www.sec.gov/files/company_tickers.json']);
+    'hn.algolia.com/api/v1/search', 'www.federalregister.gov/api/v1/documents.json']);
   const gh = net.calls.find((c) => c.url.hostname === 'api.github.com')!.url.searchParams;
   assert.equal((gh.get('q')!.match(/"/g) ?? []).length, 2);
+  // As a company, the name also becomes a path: only letters, digits and hyphens may get there.
+  const asCompany = fakeHttp(() => new Response('{}', { status: 404 }));
+  await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY }), now: NOW, mode: 'live', snapshot: 0, http: asCompany.http });
+  assert.ok(asCompany.calls.some((c) => c.url.hostname + c.url.pathname === 'www.sec.gov/files/company_tickers.json'));
+  const lookups = asCompany.calls.filter((c) => c.url.hostname === 'api.github.com');
+  assert.ok(lookups.length > 0 && lookups.every((c) => /^\/orgs\/[a-z0-9-]+$/.test(c.url.pathname) && !c.url.search));
 });
 
 test('runAgents: failures stay contained, order is fixed, finished sources are not repeated', async () => {
   const net = fakeHttp((u) => {
-    if (u.hostname === 'www.federalregister.gov') return { count: 3 };
+    if (u.hostname === 'www.federalregister.gov') return { count: 1, results: [doc('Example Corp')] };
     if (u.hostname === 'api.github.com') return { unexpected: true };
     return new TypeError('fetch failed');
   });
@@ -574,7 +691,7 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
   assert.deepEqual([by.EDGAR.status, by.GDELT.status, by.WIKIMEDIA.status, by.FEDREG.status, by.GITHUB.status, by.REDDIT.status],
     ['failed', 'failed', 'failed', 'success', 'failed', 'skipped']);
   assert.match(outcomeOf(by.EDGAR).message!, /^Not connected yet/);
-  assert.match(outcomeOf({ ...by.GITHUB, status: 'rate_limited', errors: ['rate_limited: x'] }).message!, /only a few requests a minute/);
+  assert.match(outcomeOf({ ...by.GITHUB, status: 'rate_limited', errors: ['rate_limited: x'] }).message!, /limited how often/);
   assert.equal(outcomeOf(by.FEDREG).message, null);
   for (const r of rs) assert.doesNotMatch(outcomeOf(r).message ?? '', /https?:|SEC_USER|REDDIT_|\bat \/|undefined/);
 });

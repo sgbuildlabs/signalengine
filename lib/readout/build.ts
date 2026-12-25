@@ -24,7 +24,8 @@ function dimensionView(d: DimensionScore, signals: Map<string, Signal>, used: Se
   const meta = DIMENSIONS[d.id];
   const i = d.intensity;
   if (i === null) {
-    return { id: d.id, label: meta.label, state: STATE.none, rationale: 'None of the sources that reported speak to this.', watch: 'unknown', driven_by: [], intensity: null, tone: 'neutral', change: null };
+    const unjudged = [...signals.values()].some((s) => s.judged === false && SIGNALS[s.signal_type].loadings[d.id]);
+    return { id: d.id, label: meta.label, state: STATE.none, rationale: unjudged ? 'Something was reported, but there is no usual level to judge it against yet.' : 'None of the sources that reported speak to this.', watch: 'unknown', driven_by: [], intensity: null, tone: 'neutral', change: null };
   }
   const size = Math.abs(i);
   const still = size < MOVING;

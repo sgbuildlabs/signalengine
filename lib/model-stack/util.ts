@@ -1,3 +1,4 @@
+import { SIGNALS } from '@/lib/catalog/signals';
 import type { HistoryPoint } from '@/lib/types/contracts';
 
 export const DAY_MS = 86_400_000;
@@ -28,6 +29,15 @@ export function stats(values: number[]): Stats {
   const sigma = Math.sqrt(sum(values.map((v) => (v - mu) ** 2)) / (n - 1));
   // A constant series can show a rounding-error sigma, which would explode z.
   return { n, mu, sigma: sigma <= Math.abs(mu) * 1e-9 ? 0 : sigma };
+}
+
+/**
+ * Stats a reading is judged against. For counts, "usual variation" is never taken to be less than one occurrence:
+ * otherwise a single notice about a company that is rarely mentioned would look like a surge.
+ */
+export function baselineFor(signalType: string, values: number[]): Stats {
+  const st = stats(values);
+  return SIGNALS[signalType]?.count && st.sigma > 0 ? { ...st, sigma: Math.max(1, st.sigma) } : st;
 }
 
 /** Whether history can say how unusual `raw` is. A flat history can only confirm "unchanged". */

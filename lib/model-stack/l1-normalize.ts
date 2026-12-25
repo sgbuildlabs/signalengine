@@ -1,12 +1,12 @@
 import type { Signal } from '@/lib/types/contracts';
 import { signalKey } from '@/lib/types/keys';
-import { clamp, fmt, hasBaseline, MIN_HISTORY, stats } from './util';
+import { baselineFor, clamp, fmt, hasBaseline, MIN_HISTORY } from './util';
 
 export const Z_LIMIT = 4;
 
 export function l1Normalize(signals: Signal[], historyByKey: Record<string, number[]>): Signal[] {
   return signals.map((s) => {
-    const st = stats(historyByKey[signalKey(s)] ?? []);
+    const st = baselineFor(s.signal_type, historyByKey[signalKey(s)] ?? []);
     const base = `Normalization: raw=${fmt(s.raw_value)}; mu=${fmt(st.mu)}; sigma=${fmt(st.sigma)}`;
     const add = (z_score: number, line: string): Signal => ({ ...s, z_score, trace: [...s.trace, line] });
 

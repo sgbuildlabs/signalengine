@@ -16,7 +16,7 @@ import { DEFAULT_PRIOR, l4BayesUpdate } from './l4-bayes';
 import { concentrationPenalty, l5Composite, l5Weigh } from './l5-composite';
 import { l6Package } from './l6-package';
 import { sensitivity } from './sensitivity';
-import { byKey, clamp, cleanPoints, count, fmt, foldEwma, hasBaseline, stats, sum } from './util';
+import { baselineFor, byKey, clamp, cleanPoints, count, fmt, foldEwma, hasBaseline, sum } from './util';
 import { effectiveWeight, missionRelevance, updateWeightState } from './weights';
 
 export { assertNoLeakage, backtest } from './backtest';
@@ -115,7 +115,7 @@ export function runModelStack(input: ModelStackInput): ModelRunResult {
     const points = input.series.filter((x) => signalKey(x) === key).flatMap((x) => x.points);
     history[key] = cleanPoints(points).filter((p) => Date.parse(p.ts) < Date.parse(s.timestamp));
     values[key] = history[key].map((p) => p.value);
-    const st = stats(values[key]);
+    const st = baselineFor(s.signal_type, values[key]);
     if (hasBaseline(st, s.raw_value)) baselines[key] = st;
   }
   const judged = (s: Signal) => signalKey(s) in baselines;
