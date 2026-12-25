@@ -24,7 +24,7 @@ export type Agent = (ctx: AgentContext) => Promise<AgentOutput>;
 
 /** Reasons a source has nothing to offer. The code is stored first in `errors` and drives the plain-language message. */
 export type IssueCode =
-  | 'not_connected' | 'not_applicable' | 'not_listed' | 'no_page' | 'no_account' | 'no_results' | 'too_short'
+  | 'not_connected' | 'not_applicable' | 'not_listed' | 'no_page' | 'no_account' | 'no_sector' | 'no_results' | 'too_short'
   | 'rate_limited' | 'timeout' | 'unavailable' | 'unexpected' | 'incomplete';
 
 export class AgentIssue extends Error {
@@ -43,7 +43,7 @@ export function describeError(e: unknown): { code: IssueCode; text: string } {
 export function statusFor(code: IssueCode): AgentStatus {
   if (code === 'rate_limited') return 'rate_limited';
   if (code === 'not_applicable') return 'skipped';
-  if (code === 'not_listed' || code === 'no_page' || code === 'no_account' || code === 'no_results' || code === 'too_short') return 'no_data';
+  if (code === 'not_listed' || code === 'no_page' || code === 'no_account' || code === 'no_sector' || code === 'no_results' || code === 'too_short') return 'no_data';
   return 'failed';
 }
 
@@ -149,7 +149,7 @@ export function safeUrl(raw: string | null | undefined): string | null {
   } catch { return null; }
 }
 
-const SUFFIXES = new Set(['inc', 'incorporated', 'corp', 'corporation', 'co', 'company', 'companies', 'ltd', 'limited', 'plc', 'llc', 'lp', 'sa', 'ag', 'nv', 'se', 'group', 'holdings', 'holding', 'com', 'the', 'de', 'new', 'adr']);
+const SUFFIXES = new Set(['inc', 'incorporated', 'corp', 'corporation', 'co', 'company', 'companies', 'ltd', 'limited', 'plc', 'llc', 'llp', 'lp', 'sa', 'ag', 'nv', 'se', 'group', 'holdings', 'holding', 'com', 'the', 'de', 'new', 'adr']);
 /** Comparable words of a company or page name, without legal suffixes. */
 export function nameTokens(s: string): string[] {
   const words = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
@@ -200,5 +200,5 @@ export function aboutTarget(name: string, company: boolean, texts: string[]): bo
 }
 
 /** Leave `supports` out when the item backs every signal of its source. */
-export const evidence = (source: SourceId, id: string, title: string, url: string, published: string | null, supports?: string[]): EvidenceItem =>
-  ({ id: `${source}:${id}`, source, title: cleanTitle(title), url, published_at: published, external_id: id, ...(supports && { signal_types: supports }) });
+export const evidence = (source: SourceId, id: string, title: string, url: string, published: string | null, supports?: string[], highlight?: string): EvidenceItem =>
+  ({ id: `${source}:${id}`, source, title: cleanTitle(title), url, published_at: published, external_id: id, ...(supports && { signal_types: supports }), ...(highlight && { highlight }) });

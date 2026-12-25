@@ -1,5 +1,5 @@
 import { DIMENSIONS, QUESTION_DIMENSION } from '@/lib/catalog/missions';
-import { SIGNALS } from '@/lib/catalog/signals';
+import { midSentence, SIGNALS, wordingOf } from '@/lib/catalog/signals';
 import { expectedSources, SOURCES } from '@/lib/catalog/sources';
 import { MOVING, scoreBand } from '@/lib/model-stack';
 import type {
@@ -14,9 +14,8 @@ import {
 const STRONG = 1;
 /** Below this distance from usual, a signal is called unremarkable everywhere. */
 const FLAT_Z = 0.5;
-const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-const sourceName = (id: SourceId) => lowerFirst(SOURCES[id].label);
+const sourceName = (id: SourceId) => midSentence(SOURCES[id].label);
 const isNotable = (s: Signal) => s.judged !== false && Math.abs(s.z_score ?? 0) >= FLAT_Z;
 const moving = (d: ReadoutDimension) => (d.intensity ?? 0) > 0 ? 'rising' : 'falling';
 
@@ -43,14 +42,14 @@ function dimensionView(d: DimensionScore, signals: Map<string, Signal>, used: Se
     rationale = 'Several small moves point the same way.';
     if (driver) {
       used.add(driver.signal_type);
-      const def = SIGNALS[driver.signal_type];
+      const def = wordingOf(driver.signal_type, target);
       rationale = (signals.get(driver.signal_type)!.z_score ?? 0) > 0 ? def.above : def.below;
     }
   }
   const delta = d.previous === null ? null : i - d.previous;
   return {
     id: d.id, label: meta.label, state, rationale, intensity: i, tone,
-    driven_by: still ? [] : aligned.slice(0, 2).map((x) => SIGNALS[x.signal_type].label),
+    driven_by: still ? [] : aligned.slice(0, 2).map((x) => wordingOf(x.signal_type, target).label),
     watch: size >= STRONG ? 'act' : still ? 'steady' : 'watch',
     change: delta === null ? null : Math.abs(delta) < 0.2 ? 'same' : delta > 0 ? 'up' : 'down',
   };
@@ -62,8 +61,8 @@ export function formatValue(value: number, unit: string): string {
   return unit.startsWith('%') ? `${n}${unit}` : `${n} ${unit}`;
 }
 
-function driverView(s: Signal, series: SignalSeries[], evidence: EvidenceItem[]): ReadoutDriver {
-  const def = SIGNALS[s.signal_type];
+function driverView(s: Signal, series: SignalSeries[], evidence: EvidenceItem[], target: TargetType): ReadoutDriver {
+  const def = { ...SIGNALS[s.signal_type], ...wordingOf(s.signal_type, target) };
   const source = s.source as SourceId;
   const z = s.z_score ?? 0;
   const contribution = s.contribution ?? 0;
@@ -134,7 +133,7 @@ export function buildReadout(input: {
     .map((d) => dimensionView(d, byType, used, mission.target_type));
   const drivers = [...model.signals]
     .sort((a, b) => Math.abs(b.contribution ?? 0) - Math.abs(a.contribution ?? 0) || a.signal_type.localeCompare(b.signal_type))
-    .map((s) => driverView(s, input.series, input.evidence));
+    .map((s) => driverView(s, input.series, input.evidence, mission.target_type));
 
   const expected = new Set(expectedSources(mission.target_type));
   const ok = (s: SourceOutcome) => s.status === 'success' || s.status === 'partial';
@@ -167,15 +166,15 @@ export function buildReadout(input: {
     const judged = model.signals.filter((s) => s.judged !== false);
     const quiet = judged.filter((s) => Math.abs(s.z_score ?? 0) < 1).length > judged.length / 2;
     const only = !clear(lead) && clear(counter) ? counter : lead ?? counter;
-    bottom = split && lead && counter ? `The evidence points both ways. ${lead.meaning} Against that, ${lowerFirst(counter.meaning)}`
-      : `${quiet ? 'Most evidence sits close to its usual level.' : 'The evidence leans one way, but not enough to call.'}${only ? ` The clearest move: ${lowerFirst(only.meaning)}` : ''}`;
+    bottom = split && lead && counter ? `The evidence points both ways. ${lead.meaning} Against that, ${midSentence(counter.meaning)}`
+      : `${quiet ? 'Most evidence sits close to its usual level.' : 'The evidence leans one way, but not enough to call.'}${only ? ` The clearest move: ${midSentence(only.meaning)}` : ''}`;
     const start = askedMoves ?? dimensions.find((d) => d.watch === 'act');
     role = start ? `The overall picture is mixed, but ${start.label.toLowerCase()} is ${moving(start)}. Start there.`
       : rival ? COMPETITOR_IMPLICATION.flat : ROLE_IMPLICATION[mission.role].flat;
   } else {
     const outlier = dimensions.find((d) => d.watch === 'act' && against(d));
     bottom = `${lead ? lead.meaning : 'Many small moves add up in the same direction. No single one stands out.'}${
-      counter ? ` Pulling the other way, ${lowerFirst(counter.meaning)}`
+      counter ? ` Pulling the other way, ${midSentence(counter.meaning)}`
         : outlier ? ` The one to watch is ${outlier.label.toLowerCase()}, which is ${moving(outlier)}.` : ' Nothing material points the other way.'}`;
     role = (rival ? COMPETITOR_IMPLICATION : ROLE_IMPLICATION[mission.role])[dir];
     if (askedMoves && against(askedMoves)) role += ` One exception matters for your question: ${askedMoves.label.toLowerCase()} is ${moving(askedMoves)}.`;
@@ -190,7 +189,7 @@ export function buildReadout(input: {
   if (output.explanation.concentration_penalty > 0) reasons.push('Much of the view rests on a single source.');
   if (split && output.score_range_low <= -10 && output.score_range_high >= 10) reasons.push('Clear signals disagree with each other.');
   const unjudged = model.signals.filter((s) => s.judged === false);
-  if (unjudged.length) reasons.push(`Too little history to judge: ${listOf(unjudged.map((s) => lowerFirst(SIGNALS[s.signal_type].label)))}.`);
+  if (unjudged.length) reasons.push(`Too little history to judge: ${listOf(unjudged.map((s) => midSentence(wordingOf(s.signal_type, mission.target_type).label)))}.`);
   const partial = present.filter((s) => s.status === 'partial');
   if (partial.length) reasons.push(`Only part of the data arrived from ${listOf(partial.map((s) => sourceName(s.source)))}.`);
 
@@ -198,7 +197,7 @@ export function buildReadout(input: {
   const checks = dimensions.filter((d) => d.watch === 'act' || d.watch === 'watch').slice(0, 4).map((d) => questionsFor(d)[(d.intensity as number) > 0 ? 0 : 1]);
   for (const d of dimensions) if (checks.length < 3 && !checks.some((c) => questionsFor(d).includes(c))) checks.push(questionsFor(d)[0]);
 
-  const labelOf = (s: { signal_type: string }) => lowerFirst(SIGNALS[s.signal_type].label);
+  const labelOf = (s: { signal_type: string }) => midSentence(wordingOf(s.signal_type, mission.target_type).label);
   const wouldChange = model.sensitivity.filter((s) => s.changes_band).slice(0, 2)
     .map((s) => `If ${labelOf(s)} went back to its usual level, this would read as ${BAND_LABEL[scoreBand(s.score_without)]}.`);
   if (dir !== 'flat') {

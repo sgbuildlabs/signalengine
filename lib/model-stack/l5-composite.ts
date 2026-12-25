@@ -1,4 +1,4 @@
-import { SIGNALS } from '@/lib/catalog/signals';
+import { shareOf, SIGNALS } from '@/lib/catalog/signals';
 import type { CompositeResult, ScoreBand, Signal } from '@/lib/types/contracts';
 import { signalKey } from '@/lib/types/keys';
 import { clamp, fmt, sum } from './util';
@@ -13,7 +13,7 @@ export function scoreBand(score: number): ScoreBand {
 export const contributionOf = (signalType: string, z: number, finalWeight: number, scale: number) =>
   (SIGNALS[signalType]?.polarity ?? 1) * z * finalWeight * 10 * scale + 0; // + 0 turns -0 into 0
 
-/** Sets final_weight and contribution. Signals from one source share that source's weight. */
+/** Sets final_weight and contribution. Signals from one source split that source's weight by their catalog share. */
 export function l5Weigh(
   signals: Signal[],
   effectiveWeightsBySource: Record<string, number>,
@@ -21,18 +21,18 @@ export function l5Weigh(
 ): Signal[] {
   const { relevanceByKey = {}, scale = 1 } = opts;
   const perSource: Record<string, number> = {};
-  for (const s of signals) perSource[s.source] = (perSource[s.source] ?? 0) + 1;
+  for (const s of signals) perSource[s.source] = (perSource[s.source] ?? 0) + shareOf(s.signal_type);
   return signals.map((s) => {
     const eff = effectiveWeightsBySource[s.source] ?? 0;
     const relevance = relevanceByKey[signalKey(s)] ?? 1;
     const reliability = s.reliability_weight ?? 1;
     const decay = s.decay_weight ?? 1;
-    const n = perSource[s.source];
-    const final_weight = (eff * relevance * reliability * decay) / n;
+    const part = shareOf(s.signal_type) / perSource[s.source];
+    const final_weight = eff * relevance * reliability * decay * part;
     return {
       ...s, final_weight, contribution: contributionOf(s.signal_type, s.z_score ?? 0, final_weight, scale),
       trace: [...s.trace,
-        `Weight: effective=${fmt(eff)}; mission_relevance=${fmt(relevance)}; reliability=${fmt(reliability)}; decay=${fmt(decay)}; signals_from_source=${n}; weight=${fmt(final_weight)}.`],
+        `Weight: effective=${fmt(eff)}; mission_relevance=${fmt(relevance)}; reliability=${fmt(reliability)}; decay=${fmt(decay)}; share_of_source=${fmt(part)}; weight=${fmt(final_weight)}.`],
     };
   });
 }

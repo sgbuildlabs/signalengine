@@ -53,7 +53,7 @@ q1|q2|q3|q4|h1|h2|fy|kickoff|kick-off|deep|dive|deep-dive|pulse|snapshot|heads|c
 `));
 
 /** Stop words that are also well-known company names; honoured when the writer capitalised them mid-sentence. */
-const SOFT = new Set(list('target|gap|visa|best|buy|next|block|match|general|open|national|white|united|state'));
+const SOFT = new Set(list('target|gap|visa|intel|best|buy|next|block|match|general|open|national|white|united|state'));
 const HARD_BEFORE_NAME = new Set(list('account|client|customer|competitor|prospect|vendor|partner|rival|incumbent'));
 
 const SUFFIX = new Set(list('corp|corporation|inc|ltd|limited|llc|plc|group|holdings|gmbh|ag|sa|se|nv|bank|co|company|industries|technologies|systems|airlines|airways|motors|pharma|energy|foods|insurance|telecom'));

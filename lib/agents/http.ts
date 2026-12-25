@@ -31,6 +31,8 @@ export interface HttpOptions {
   maxWaitMs?: number;
   /** Checked before caching, so an error page is never remembered. */
   schema?: z.ZodType;
+  /** For services that refuse with HTTP 200: returns the error to throw instead of caching the reply. */
+  refusal?: (value: unknown) => HttpError | null;
 }
 export interface HttpClient {
   json<T>(url: string, opts: HttpOptions): Promise<T>;
@@ -56,6 +58,7 @@ export class HttpError extends Error {
 export const ALLOWED_HOSTS = new Set([
   'data.sec.gov', 'www.sec.gov', 'api.gdeltproject.org', 'fred.stlouisfed.org', 'api.stlouisfed.org', 'wikimedia.org', 'en.wikipedia.org',
   'hn.algolia.com', 'www.federalregister.gov', 'api.github.com', 'oauth.reddit.com', 'www.reddit.com',
+  'api.usaspending.gov', 'www.census.gov', 'api.census.gov', 'api.bls.gov',
 ]);
 export const USER_AGENT = 'signal-engine/1.0';
 export const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
@@ -202,6 +205,8 @@ export function createHttpClient(deps: HttpDeps): HttpClient {
         throw new HttpError('not_json', `${host}: reply was not JSON`, 200, body.slice(0, 300));
       }
       if (opts.schema && !opts.schema.safeParse(value).success) throw new HttpError('schema', `${host}: reply had an unexpected shape`);
+      const refused = opts.refusal?.(value);
+      if (refused) throw refused;
       return value as T;
     }),
     text: (url, opts) => cached<string>(url, opts, 'text', (body) => body),

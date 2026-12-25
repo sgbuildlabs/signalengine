@@ -71,7 +71,7 @@ begin
     perform test.ok(test.as_user(a, format('delete from public.%I', t)) = '42501', t || ': no user delete');
     perform test.ok(test.as_user(null, format('select 1 from public.%I', t)) = '42501', t || ': anon has no access');
   end loop;
-  perform test.ok(test.as_user(a, 'select 1 from public.source_reliability') = '8', 'signed-in users may read source reliability');
+  perform test.ok(test.as_user(a, 'select 1 from public.source_reliability') = '11', 'signed-in users may read source reliability');
   perform test.ok(test.as_user(a, 'select 1 from public.cache') = '42501' and test.as_user(a, 'select 1 from public.rate_limits') = '42501', 'cache and rate limits are private');
   perform test.ok(test.as_user(a, format('insert into public.missions (user_id, mission) values (%L, ''{}'')', a)) = '1', 'a user may author missions');
   perform test.ok(test.as_user(a, 'delete from public.missions') = '2', 'and delete them');

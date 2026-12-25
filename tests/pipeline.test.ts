@@ -73,8 +73,13 @@ test('a challenge changes only the evidence, lowers confidence and leaves memory
   assert.equal(c.parent_run_id, record.run_id);
   const memory = applyRunToMemory(emptyMemory(), record);
   assert.deepEqual(applyRunToMemory(memory, c), memory);
-  const none = applyChallenge(record, modificationFor('exclude', ['filings', 'news', 'macro', 'demand', 'community', 'regulation', 'innovation']), 'c2', now.toISOString());
+  // A run scored before the catalog changed keeps its own weights.
+  const old = structuredClone(record);
+  old.model.weights.EDGAR = { ...old.model.weights.EDGAR, default_weight: 0.1, effective_weight: 0.1 };
+  assert.equal(applyChallenge(old, modificationFor('exclude', ['news']), 'c0', now.toISOString()).model.weights.EDGAR.effective_weight, 0.1);
+  const none = applyChallenge(record, modificationFor('exclude', ['filings', 'news', 'macro', 'demand', 'community', 'regulation', 'innovation', 'contracts', 'sector', 'vendors']), 'c2', now.toISOString());
   assert.match(none.readout.headline, /^Not enough evidence/);
+  assert.equal(modificationFor('exclude', ['contracts', 'vendors']).label, 'without government contracts and vendor staffing');
   assert.equal(modificationFor('only', ['filings', 'macro']).label, 'company filings and economic backdrop only');
 });
 test('a run that is out of time pauses and resumes without asking sources twice', async () => {

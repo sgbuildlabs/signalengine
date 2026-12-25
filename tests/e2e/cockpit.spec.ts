@@ -14,6 +14,7 @@ test('one click gives a management readout free of model jargon', async ({ page 
   await expect(h1(page)).toContainText('Northwind Retail');
   await expect(page.getByText('Sample data, not real evidence')).toBeVisible();
   for (const name of ['How sure we are', 'What is moving', 'Ask next', 'What would change this view', 'Why we think so']) await expect(page.getByRole('heading', { name })).toBeVisible();
+  await expect(page.getByText('Vendors', { exact: true })).toBeVisible();
   const text = await page.locator('main').innerText();
   expect(text).not.toMatch(/z-score|sigma|ephemeral|supabase|mission_type|EWMA|CUSUM|undefined|NaN|\[object/i);
 });

@@ -40,13 +40,20 @@ const noise = (...seed: Array<string | number>) =>
 type Shifts = Partial<Record<string, number>>;
 /** How far each signal sits from its usual level, in units of its usual spread. */
 export const STORYLINES = {
-  growth: { revenue_growth: 2.4, operating_margin: 1.6, material_events: 0, news_velocity: 1.7, news_tone: 2, public_attention: 2, community_discussion: 1.4, hiring_mentions: 1.8, regulatory_activity: -0.8, open_source_activity: 1.5 },
-  recovery: { revenue_growth: 0.9, operating_margin: 1.1, material_events: -0.7, news_velocity: 0.3, news_tone: 1.2, public_attention: 0.5, community_discussion: 0.2, hiring_mentions: 0.8, regulatory_activity: -0.3, open_source_activity: 0.4 },
-  quiet: { revenue_growth: 0.1, operating_margin: -0.1, material_events: -0.2, news_velocity: -0.3, news_tone: 0.2, public_attention: -0.2, community_discussion: 0, hiring_mentions: 0.1, regulatory_activity: 0, open_source_activity: 0.1 },
-  reinvention: { revenue_growth: -0.4, operating_margin: -0.9, material_events: 2, news_velocity: 1.6, news_tone: 0.5, public_attention: 1.3, community_discussion: 1.1, hiring_mentions: 1.8, regulatory_activity: 0.2, open_source_activity: 1.6 },
-  cooling: { revenue_growth: -0.8, operating_margin: -0.4, material_events: -0.3, news_velocity: -1.1, news_tone: -0.5, public_attention: -1.3, community_discussion: -1, hiring_mentions: -1.1, regulatory_activity: 0.3, open_source_activity: -0.8 },
-  cost_squeeze: { revenue_growth: -1.9, operating_margin: -2.3, material_events: 1.7, news_velocity: -0.6, news_tone: -2, public_attention: -0.9, community_discussion: -0.6, hiring_mentions: -1.9, regulatory_activity: 0.7, open_source_activity: -0.7 },
-  regulatory_heat: { revenue_growth: -0.3, operating_margin: -0.9, material_events: 1.4, news_velocity: 1, news_tone: -2.1, public_attention: 0.6, community_discussion: 0.4, hiring_mentions: -0.4, regulatory_activity: 2.8, open_source_activity: -0.2 },
+  growth: { revenue_growth: 2.4, operating_margin: 1.6, material_events: 0, news_velocity: 1.7, news_tone: 2, public_attention: 2, community_discussion: 1.4, hiring_mentions: 1.8, regulatory_activity: -0.8, open_source_activity: 1.5,
+    leadership_changes: 0, restructuring_events: -0.3, deal_activity: 1.2, rd_intensity: 0.8, overhead_ratio: -0.6, restructuring_cost: -0.4, debt_level: -0.5, cash_level: 0.9, federal_awards: 1, vendor_staffing: 1.6 },
+  recovery: { revenue_growth: 0.9, operating_margin: 1.1, material_events: -0.7, news_velocity: 0.3, news_tone: 1.2, public_attention: 0.5, community_discussion: 0.2, hiring_mentions: 0.8, regulatory_activity: -0.3, open_source_activity: 0.4,
+    leadership_changes: -0.4, restructuring_events: -0.8, deal_activity: 0.2, rd_intensity: 0.2, overhead_ratio: -0.6, restructuring_cost: -0.9, debt_level: -0.4, cash_level: 0.6, federal_awards: 0.4, vendor_staffing: 0.6 },
+  quiet: { revenue_growth: 0.1, operating_margin: -0.1, material_events: -0.2, news_velocity: -0.3, news_tone: 0.2, public_attention: -0.2, community_discussion: 0, hiring_mentions: 0.1, regulatory_activity: 0, open_source_activity: 0.1,
+    leadership_changes: 0, restructuring_events: 0, deal_activity: 0.1, rd_intensity: 0, overhead_ratio: 0.1, restructuring_cost: 0, debt_level: -0.1, cash_level: 0.1, federal_awards: 0, vendor_staffing: 0.1 },
+  reinvention: { revenue_growth: -0.4, operating_margin: -0.9, material_events: 2, news_velocity: 1.6, news_tone: 0.5, public_attention: 1.3, community_discussion: 1.1, hiring_mentions: 1.8, regulatory_activity: 0.2, open_source_activity: 1.6,
+    leadership_changes: 1.8, restructuring_events: 1.3, deal_activity: 1.4, rd_intensity: 1.5, overhead_ratio: 0.5, restructuring_cost: 1.2, debt_level: 0.6, cash_level: -0.4, federal_awards: 0.2, vendor_staffing: 1.7 },
+  cooling: { revenue_growth: -0.8, operating_margin: -0.4, material_events: -0.3, news_velocity: -1.1, news_tone: -0.5, public_attention: -1.3, community_discussion: -1, hiring_mentions: -1.1, regulatory_activity: 0.3, open_source_activity: -0.8,
+    leadership_changes: -0.2, restructuring_events: 0.2, deal_activity: -0.8, rd_intensity: -0.6, overhead_ratio: 0.6, restructuring_cost: 0.2, debt_level: 0.2, cash_level: -0.3, federal_awards: -0.6, vendor_staffing: -1.1 },
+  cost_squeeze: { revenue_growth: -1.9, operating_margin: -2.3, material_events: 1.7, news_velocity: -0.6, news_tone: -2, public_attention: -0.9, community_discussion: -0.6, hiring_mentions: -1.9, regulatory_activity: 0.7, open_source_activity: -0.7,
+    leadership_changes: 1.1, restructuring_events: 2.2, deal_activity: -0.8, rd_intensity: -1.2, overhead_ratio: 1.5, restructuring_cost: 2, debt_level: 1.4, cash_level: -1.5, federal_awards: -0.5, vendor_staffing: -1.7 },
+  regulatory_heat: { revenue_growth: -0.3, operating_margin: -0.9, material_events: 1.4, news_velocity: 1, news_tone: -2.1, public_attention: 0.6, community_discussion: 0.4, hiring_mentions: -0.4, regulatory_activity: 2.8, open_source_activity: -0.2,
+    leadership_changes: 1.3, restructuring_events: 0.4, deal_activity: -0.3, rd_intensity: 0, overhead_ratio: 1.1, restructuring_cost: 0.5, debt_level: 0.3, cash_level: -0.4, federal_awards: 0, vendor_staffing: 0.5 },
 } satisfies Record<string, Shifts>;
 export type Storyline = keyof typeof STORYLINES;
 const STORY_ORDER = Object.keys(STORYLINES) as Storyline[];
@@ -60,7 +67,10 @@ export const storylineOf = (key: string): Storyline =>
   SAMPLE_STORIES[key] ?? STORY_ORDER[Math.floor(hash01(key, 'story') * STORY_ORDER.length)];
 
 /** The economy is the same whoever is being looked at. */
-const MACRO: Shifts = { industrial_output: -0.6, credit_spread: 0.7, services_job_openings: 0.5 };
+const MACRO: Shifts = {
+  industrial_output: -0.6, credit_spread: 0.7, services_job_openings: 0.5,
+  sector_outlook: -0.5, sector_ai_use: 1.4, sector_job_openings: -0.3, it_services_jobs: 0.3, it_services_revenue: 0.6, equipment_orders: -0.2,
+};
 
 /** Usual level and spread, scaled to look like the real source. `floor` marks quantities that cannot go below it. */
 const LEVELS: Record<string, { mean: number; sd: number; digits: number; floor?: number; scaled?: boolean }> = {
@@ -70,6 +80,12 @@ const LEVELS: Record<string, { mean: number; sd: number; digits: number; floor?:
   public_attention: { mean: 2400, sd: 260, digits: 0, floor: 0, scaled: true }, community_discussion: { mean: 24, sd: 4.5, digits: 0, floor: 0, scaled: true },
   hiring_mentions: { mean: 30, sd: 5, digits: 0, floor: 0, scaled: true }, regulatory_activity: { mean: 14, sd: 3, digits: 0, floor: 0 },
   open_source_activity: { mean: 46, sd: 7, digits: 0, floor: 0, scaled: true }, forum_discussion: { mean: 18, sd: 4, digits: 0, floor: 0 },
+  leadership_changes: { mean: 2, sd: 1, digits: 0, floor: 0 }, restructuring_events: { mean: 1, sd: 0.9, digits: 0, floor: 0 }, deal_activity: { mean: 2, sd: 1, digits: 0, floor: 0 },
+  rd_intensity: { mean: 6, sd: 0.5, digits: 1, floor: 0 }, overhead_ratio: { mean: 24, sd: 1, digits: 1, floor: 0 }, restructuring_cost: { mean: 1.2, sd: 0.4, digits: 2, floor: 0 },
+  debt_level: { mean: 32, sd: 2.5, digits: 1, floor: 0 }, cash_level: { mean: 14, sd: 1.8, digits: 1, floor: 0 },
+  federal_awards: { mean: 120, sd: 18, digits: 0, floor: 0, scaled: true }, vendor_staffing: { mean: 22, sd: 3.5, digits: 1, floor: 0, scaled: true },
+  sector_outlook: { mean: 55, sd: 1.3, digits: 1 }, sector_ai_use: { mean: 26, sd: 1.6, digits: 1, floor: 0 }, sector_job_openings: { mean: 760, sd: 45, digits: 0, floor: 0 },
+  it_services_jobs: { mean: 2370, sd: 12, digits: 0, floor: 0 }, it_services_revenue: { mean: 6, sd: 1.1, digits: 1 }, equipment_orders: { mean: 78000, sd: 1400, digits: 0, floor: 0 },
 };
 
 /** Distance from usual at steps 0..snapshot: most signals hold or fade slowly, a few take a real step. */
@@ -108,6 +124,7 @@ export function demoSeries(key: string, horizon: number, type: string, snapshot:
   });
 }
 
+const COMPANIES_ONLY = new Set<SourceId>(['EDGAR', 'USASPENDING', 'LCA']);
 const COULD_FAIL: SourceId[] = ['GDELT', 'WIKIMEDIA', 'HACKERNEWS', 'FEDREG', 'GITHUB'];
 /** About a quarter of names lose one source, always the same one, so gaps in the evidence can be seen. */
 export function unavailableSource(key: string): SourceId | null {
@@ -117,6 +134,7 @@ export function unavailableSource(key: string): SourceId | null {
 }
 
 const FRED_TITLES = ['Corporate credit spread, latest reading', 'Industrial production index, latest reading', 'Professional services job openings, latest reading'];
+const SECTOR_TITLES = ['Survey of business conditions and AI use in the sector', 'Jobs in IT services and open jobs in the sector', 'IT services revenue and equipment orders'];
 type Titles = { up: string[]; down: string[]; flat: string[] };
 const TITLES: Partial<Record<SourceId, { lead: string } & Titles>> = {
   EDGAR: { lead: 'revenue_growth', up: ['Quarterly report shows faster revenue growth', 'Filing describes new investment plans'], down: ['Quarterly report shows slower revenue growth', 'Filing describes a cost reduction programme'], flat: ['Quarterly report in line with earlier periods', 'Filing with a routine announcement'] },
@@ -126,17 +144,28 @@ const TITLES: Partial<Record<SourceId, { lead: string } & Titles>> = {
   HACKERNEWS: { lead: 'community_discussion', up: ['Busy thread comparing recent experience', 'Monthly hiring thread'], down: ['Short thread with few replies', 'Monthly hiring thread'], flat: ['Regular discussion thread', 'Monthly hiring thread'] },
   FEDREG: { lead: 'regulatory_activity', up: ['Proposed rule open for comment', 'Notice of a new reporting requirement', 'Final rule with a compliance date'], down: ['Routine notice'], flat: ['Routine notice', 'Meeting announcement'] },
   GITHUB: { lead: 'open_source_activity', up: ['New toolkit gaining followers', 'New integration project'], down: ['Small maintenance project'], flat: ['New example project'] },
+  USASPENDING: { lead: 'federal_awards', up: ['Contract awards above earlier years'], down: ['Contract awards below earlier years'], flat: ['Contract awards in line with earlier years'] },
+  SECTOR: { lead: 'sector_outlook', up: SECTOR_TITLES, down: SECTOR_TITLES, flat: SECTOR_TITLES },
+  LCA: { lead: 'vendor_staffing', up: ['A vendor filed to place more people than before', 'A second vendor filed for the first time'], down: ['The largest vendor filed to place fewer people'], flat: ['Two vendors with steady filings'] },
 };
 
 /** Which signals a sample title backs, for sources with more than one; first match wins. */
 const SUPPORTS: Array<[RegExp, string[]]> = [
-  [/^Quarterly report/, ['revenue_growth', 'operating_margin']], [/^Filing/, ['material_events']],
+  [/^Quarterly report/, ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level']], [/^Filing/, ['material_events', 'leadership_changes', 'restructuring_events', 'deal_activity']],
   [/credit spread/, ['credit_spread']], [/^Industrial production/, ['industrial_output']], [/job openings/, ['services_job_openings']],
+  [/^Survey/, ['sector_outlook', 'sector_ai_use']], [/^Jobs in IT/, ['it_services_jobs', 'sector_job_openings']], [/^IT services revenue/, ['it_services_revenue', 'equipment_orders']],
   [/hiring thread/, ['hiring_mentions']], [/thread/, ['community_discussion']],
 ];
 
-function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: number): EvidenceItem[] {
-  const titles = TITLES[source];
+/** Sample events worth pointing out, and what they can mean. */
+const TELLING: Array<[RegExp, string]> = [
+  [/cost reduction programme/, 'Expect a savings target.'], [/new investment plans/, 'There may be work to shape before it is tendered.'],
+  [/^A vendor filed/, 'Probably working here already. Find out what it runs. Filings show plans, not contracts.'], [/^A second vendor/, 'It looks new here. Find out what it was brought in for.'],
+];
+const RIVAL_STAFFING: (typeof TITLES)[SourceId] = { lead: 'vendor_staffing', up: ['It filed to place more people at its clients'], down: ['It filed to place fewer people at its clients'], flat: ['Its client placements are steady'] };
+
+function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: number, rival: boolean): EvidenceItem[] {
+  const titles = source === 'LCA' && rival ? RIVAL_STAFFING : TITLES[source];
   if (!titles) return [];
   const lead = measurements.find((m) => m.type === titles.lead)!;
   const mean = lead.history.reduce((s, p) => s + p.value, 0) / lead.history.length;
@@ -145,7 +174,7 @@ function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: 
   const tone = Math.abs(move) < 0.5 * sd ? 'flat' : move > 0 ? 'up' : 'down';
   return titles[tone].map((t, i) =>
     evidence(source, `sample-${new Date(timestamp).toISOString().slice(0, 10)}-${i + 1}`, `Sample: ${t}`, '', new Date(timestamp - i * DAY).toISOString(),
-      SUPPORTS.find(([re]) => re.test(t))?.[1]));
+      SUPPORTS.find(([re]) => re.test(t))?.[1], TELLING.find(([re]) => re.test(t))?.[1]));
 }
 
 export interface DemoContext { entity: ResolvedEntity; mission: Mission; now: Date; snapshot: number; signal?: AbortSignal }
@@ -156,7 +185,7 @@ export async function runDemoAgent(source: SourceId, ctx: DemoContext): Promise<
   if (process.env.SIGNAL_DEMO_DELAY !== '0') await sleep(250 + Math.floor(hash01(key, source, 'delay') * 1350), ctx.signal);
   if (source === 'REDDIT') throw new AgentIssue('not_connected', 'sample mode does not include this source');
   // Same as with live evidence: a theme has no company filings.
-  if (source === 'EDGAR' && !isCompany(ctx.mission.target_type)) throw new AgentIssue('not_applicable', 'filings exist for companies only');
+  if (COMPANIES_ONLY.has(source) && !isCompany(ctx.mission.target_type)) throw new AgentIssue('not_applicable', 'these records exist for companies only');
   if (unavailableSource(key) === source) {
     throw new HttpError(hash01(key, 'gap kind') < 0.5 ? 'timeout' : 'rate_limited', 'simulated gap in sample evidence');
   }
@@ -166,11 +195,11 @@ export async function runDemoAgent(source: SourceId, ctx: DemoContext): Promise<
   const days = windowDays(ctx.mission.horizon_days);
   const measurements = SIGNAL_DEFS.filter((d) => d.source === source).map((d): Measurement => {
     const values = demoSeries(key, ctx.mission.horizon_days, d.signal_type, snapshot);
-    const step = source === 'EDGAR' && d.signal_type !== 'material_events' ? 91 : source === 'EDGAR' || source === 'FRED' ? 30 : days;
+    const step = d.signal_type === 'material_events' ? 30 : source === 'EDGAR' || source === 'USASPENDING' || source === 'LCA' ? 91 : source === 'FRED' || source === 'SECTOR' ? 30 : days;
     return {
       type: d.signal_type, value: values[HISTORY], timestamp: new Date(timestamp).toISOString(), windowDays: step, ref: 'synthetic',
       history: values.slice(0, HISTORY).map((value, i) => ({ ts: new Date(timestamp - (HISTORY - i) * step * DAY).toISOString(), value })),
     };
   });
-  return output(ctx, measurements, demoEvidence(source, measurements, timestamp), [], measurements.length * (HISTORY + 1));
+  return output(ctx, measurements, demoEvidence(source, measurements, timestamp, ctx.mission.target_type === 'competitor'), [], measurements.length * (HISTORY + 1));
 }

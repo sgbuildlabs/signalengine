@@ -3,10 +3,12 @@
 export type CusumState = 'none' | 'early_change' | 'confirmed_shift';
 
 export type SourceId =
-  | 'EDGAR' | 'GDELT' | 'FRED' | 'WIKIMEDIA' | 'HACKERNEWS' | 'FEDREG' | 'GITHUB' | 'REDDIT';
+  | 'EDGAR' | 'GDELT' | 'FRED' | 'WIKIMEDIA' | 'HACKERNEWS' | 'FEDREG' | 'GITHUB' | 'REDDIT'
+  | 'USASPENDING' | 'SECTOR' | 'LCA';
 
 export type SourceGroup =
-  | 'filings' | 'news' | 'macro' | 'demand' | 'community' | 'regulation' | 'innovation';
+  | 'filings' | 'news' | 'macro' | 'demand' | 'community' | 'regulation' | 'innovation'
+  | 'contracts' | 'sector' | 'vendors';
 
 export interface Signal {
   source: string;
@@ -52,6 +54,8 @@ export interface EvidenceItem {
   external_id?: string | null;
   /** Which signals this item supports. Absent: every signal from its source. */
   signal_types?: string[];
+  /** Set for events worth knowing before a meeting: what it can mean, in one plain sentence. */
+  highlight?: string;
 }
 
 export interface Outcome {

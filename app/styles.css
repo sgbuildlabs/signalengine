@@ -184,6 +184,9 @@ b.neutral { color: var(--muted); font-weight: 600; }
 .watch small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
 .asks li { display: flex; justify-content: space-between; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-size: 17px; }
 .asks button { flex: none; }
+.events li { display: grid; grid-template-columns: 6.5em 1fr; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 17px; }
+.events time { color: var(--muted); font-size: 15px; padding-top: 2px; }
+.events p { margin: 2px 0 0; color: var(--muted); font-size: 16px; }
 .changes li { position: relative; padding: 6px 0 6px 20px; }
 .changes li::before { content: ''; position: absolute; left: 0; top: 1.05em; width: 9px; height: 2px; background: var(--muted); }
 .drivers > li { border-top: 1px solid var(--line); }

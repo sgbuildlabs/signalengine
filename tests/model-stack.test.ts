@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SIGNAL_DEFS, SIGNALS } from '@/lib/catalog/signals';
+import { midSentence, SIGNAL_DEFS, SIGNALS, wordingOf } from '@/lib/catalog/signals';
 import { EXPECTED_SOURCES, SOURCES } from '@/lib/catalog/sources';
 import { EVIDENCE_SCALE, MOVING, runModelStack, scoreBand, type ModelStackInput } from '@/lib/model-stack';
 import type { EntityMemory, Forecast, Hypothesis, Mission, ModelRunResult, Signal, SignalSeries, SourceId } from '@/lib/types/contracts';
@@ -419,7 +419,7 @@ test('the ledger ends a claim when its drivers stay back at normal, counting onl
 
 test('a claim is only made when its dimension counts as moving', () => {
   let made = 0;
-  for (let z = 0; z <= 0.6; z += 0.01) {
+  for (let z = 0; z <= 2; z += 0.02) {
     const r = run(finances(-z));
     for (const d of r.dimensions) {
       const claimed = r.hypotheses.some((h) => h.dimension === d.id);
@@ -445,4 +445,12 @@ test('claims and what would disprove them read as plain sentences', () => {
     'The signals behind this, led by reported revenue growth and operating margin, together return to their usual level and stay there on the next fresh reading.',
     'New evidence on budget pressure points clearly the other way.',
   ]);
+});
+
+test('names keep their capitals inside a sentence, and a rival is described from its own side', () => {
+  assert.deepEqual(['US government contracts', 'IT services revenue', 'AI use in the sector', 'News tone', 'A move'].map(midSentence),
+    ['US government contracts', 'IT services revenue', 'AI use in the sector', 'news tone', 'a move']);
+  assert.match(wordingOf('vendor_staffing', 'competitor').above, /^It is filing/);
+  assert.match(wordingOf('vendor_staffing', 'client').above, /^Outside vendors/);
+  assert.equal(wordingOf('news_tone', 'competitor').label, 'News tone');
 });

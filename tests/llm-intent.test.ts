@@ -39,6 +39,8 @@ const cases: Array<[string, Want]> = [
   ['RFP from Tesco due in two weeks', { target: 'Tesco', target_type: 'prospect' }],
   ['"Sigma Seven" account plan', { target: 'Sigma Seven' }],
   ['Target', { target: 'Target' }],
+  ['QBR with Intel next week', { target: 'Intel' }],
+  ['any intel on Nike before the QBR?', { target: 'Nike' }],
   ['Renewal at Best Buy', { target: 'Best Buy', business_situation: 'renewal_watch' }],
   ['Delivery Hero growth', { target: 'Delivery Hero', business_question: 'growth' }],
   ['CAN YOU CHECK UNILEVER FOR DELIVERY RISK', { target: 'UNILEVER', business_question: 'delivery_health' }],

@@ -1,4 +1,4 @@
-import { SIGNALS, SIGNAL_DEFS } from '@/lib/catalog/signals';
+import { shareOf, SIGNALS, SIGNAL_DEFS } from '@/lib/catalog/signals';
 import { expectedSources, SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
 import type {
   AgentStatus, BeliefUpdate, EntityMemory, HistoryPoint, Mission, ModelRunResult, Signal, SignalSeries, SourceId,
@@ -50,6 +50,8 @@ export interface ModelStackInput {
   memory: EntityMemory;
   nowIso: string;
   excludeSources?: SourceId[];
+  /** Weights of the run being re-scored, so a later change of the catalog cannot move its score. */
+  weights?: ModelRunResult['weights'];
 }
 
 const utcDay = (ts: string) => new Date(ts).toISOString().slice(0, 10);
@@ -209,6 +211,7 @@ export function runModelStack(input: ModelStackInput): ModelRunResult {
   const resolved = resolveForecasts(ownForecasts, signals, history, nowIso);
   const weights: ModelRunResult['weights'] = Object.fromEntries(SOURCE_IDS.map((id) => {
     const { default_weight, default_weight_cap } = SOURCES[id];
+    if (input.weights?.[id]) return [id, input.weights[id]];
     const own = resolved.filter((f) => f.source === id);
     const baseline = own.length ? backtest(input.series.filter((s) => s.source === id)).baseline_accuracy : null;
     const state = updateWeightState(id, memory.weights[id], own, baseline);
@@ -234,8 +237,8 @@ export function runModelStack(input: ModelStackInput): ModelRunResult {
   const missingDataPenalty = missingSources.length / expected.length;
 
   // Mean evidence quality, each source counted by its trust weight. Signals that cannot be judged add none.
-  const perSource = (s: Signal) => signals.filter((o) => o.source === s.source).length;
-  const shares = signals.map((s) => ({ w: weights[s.source].effective_weight / perSource(s), q: judged(s) ? quality(s) : 0 }));
+  const perSource = (s: Signal) => sum(signals.filter((o) => o.source === s.source).map((o) => shareOf(o.signal_type)));
+  const shares = signals.map((s) => ({ w: (weights[s.source].effective_weight * shareOf(s.signal_type)) / perSource(s), q: judged(s) ? quality(s) : 0 }));
   const totalShare = sum(shares.map((x) => x.w));
   const weightedReliability = totalShare > 0 ? sum(shares.map((x) => x.w * x.q)) / totalShare : 0;
   const composite = l5Composite(signals, { missingDataPenalty, concentrationPenalty: concentrationPenalty(signals) }, {

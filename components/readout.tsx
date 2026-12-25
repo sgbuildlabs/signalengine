@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { HORIZONS, QUESTIONS, SITUATIONS } from '@/lib/catalog/missions';
-import { expectedSources, GROUP_LABELS, SOURCES } from '@/lib/catalog/sources';
+import { midSentence } from '@/lib/catalog/signals';
+import { expectedSources, GROUP_LABELS, SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
 import { BAND_LABEL } from '@/lib/readout/copy';
 import { readoutToMarkdown } from '@/lib/readout/markdown';
-import type { ReadoutDimension, ReadoutDriver, RunRecord } from '@/lib/types/contracts';
+import type { ReadoutDimension, ReadoutDriver, RunRecord, SourceId } from '@/lib/types/contracts';
 import { Flag } from './flag';
 import { Ledger } from './ledger';
 import { Track } from './track';
@@ -50,9 +51,13 @@ function Sparkline({ d }: { d: ReadoutDriver }) {
 export function Hoist({ record }: { record: RunRecord }) {
   const excluded = new Set(record.modification?.exclude_sources ?? []);
   const state = new Map(record.sources.map((s) => [s.source, s.status === 'success' || s.status === 'partial']));
+  const expected = expectedSources(record.mission.target_type);
+  // Extra sources fly a flag only when they had something, and never a second one for the same group.
+  const extra = SOURCE_IDS.filter((id) => SOURCES[id].optional && state.get(id) && !expected.some((e) => SOURCES[e].group === SOURCES[id].group));
+  const shown = [...expected, ...extra];
   return (
     <ul className="hoisted" aria-label="Sources behind this view">
-      {expectedSources(record.mission.target_type).map((id) => {
+      {shown.map((id) => {
         const flying = state.get(id) === true && !excluded.has(id);
         return <li key={id} className={flying ? '' : 'missing'}><Flag group={SOURCES[id].group} size={30} missing={!flying} /><span>{GROUP_LABELS[SOURCES[id].group]}</span>{!flying && <span className="sr">{excluded.has(id) ? 'left out' : 'missing'}</span>}</li>;
       })}
@@ -69,6 +74,8 @@ export function Readout({ record, base, earlier, focus, onOpen, onReset, onRerun
   const root = useRef<HTMLElement>(null);
   const previous = base ? base.model.output.score : record.memory_before.prior_run?.score ?? null;
   const evidence = new Map(record.evidence.map((e) => [e.id, e]));
+  const events = record.evidence.filter((e) => e.highlight && !record.modification?.exclude_sources.includes(e.source));
+  const reported = (id: SourceId) => record.evidence_mode === 'live' && record.sources.some((s) => s.source === id && (s.status === 'success' || s.status === 'partial'));
 
   useEffect(() => {
     const el = focus && root.current?.querySelector<HTMLElement>(`#${focus.section}`);
@@ -117,13 +124,25 @@ export function Readout({ record, base, earlier, focus, onOpen, onReset, onRerun
             <li key={d.id}>
               <strong>{d.label}</strong>
               <span className="state"><DimensionBar d={d} /><b className={d.tone}>{d.state}</b></span>
-              <p>{d.rationale}{d.driven_by.length > 0 && <> <a className="from" href="#evidence">From {d.driven_by.join(' and ').toLowerCase()}</a></>}</p>
+              <p>{d.rationale}{d.driven_by.length > 0 && <> <a className="from" href="#evidence">From {d.driven_by.map(midSentence).join(' and ')}</a></>}</p>
               <span className="watch">{WATCH[d.watch]}{d.change && <small>{CHANGE[d.change]}</small>}</span>
             </li>
           ))}
         </ul>
         <p className="hint">Bars to the right are rising, to the left easing. Blue helps you, red needs attention.</p>
       </section>
+
+      {events.length > 0 && (
+        <section id="events">
+          <h2>Know before you walk in</h2>
+          <ul className="events">{events.map((e) => (
+            <li key={e.id}>
+              {e.published_at && <time dateTime={e.published_at}>{shortDate(e.published_at)}</time>}
+              <div>{e.url.startsWith('https://') ? <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a> : <strong>{e.title}</strong>}<p>{e.highlight}</p></div>
+            </li>
+          ))}</ul>
+        </section>
+      )}
 
       <div className="pair">
         <section><h2>Ask next</h2>
@@ -163,7 +182,9 @@ export function Readout({ record, base, earlier, focus, onOpen, onReset, onRerun
         </section>
       )}
       <Working record={record} />
-      <p className="hint">Directional intelligence, not advice.{record.evidence_mode === 'live' && record.sources.some((s) => s.source === 'FRED' && (s.status === 'success' || s.status === 'partial')) && ' This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.'}</p>
+      <p className="hint">Directional intelligence, not advice.{reported('FRED') && ' This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.'}
+        {reported('SECTOR') && ' This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.'}
+        {reported('USASPENDING') && ' Contract recipient names on USAspending.gov include data supplied by Dun & Bradstreet.'}</p>
     </article>
   );
 }
