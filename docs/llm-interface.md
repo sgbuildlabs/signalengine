@@ -73,8 +73,9 @@ If validation fails:
 
 ## Caching LLM Calls
 - Cache key: hash(provider + model + system + messages + schema).
-- Persist in `cache` table with TTL.
-- Cache failures briefly to avoid retry storms.
+- Kept in memory per server instance (`lib/llm/cached-client.ts`): answers for 6 hours, failures and replies that are not the requested JSON for 60 seconds.
+- Failures are remembered per request, so an identical request during an outage falls back at once.
+- Not shared between instances. A shared store can be added by passing another `CacheStore`.
 
 ## Non-Negotiable Boundary
 - LLM output is never accepted as score/weight/confidence source.

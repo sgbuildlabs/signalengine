@@ -17,6 +17,7 @@ function l1Normalize(
   historyByKey: Record<string, number[]>
 ): Signal[]
 ```
+- `runModelStack` sets `judged` on every signal: `false` when there are fewer than 4 history points, or history is flat and the value moved. Its `z_score` of 0 is then a placeholder, and the signal supports no dimension, belief or claim.
 - Input: raw signals + trailing values by `(entity, signal_type, source)`.
 - Output: same signals with `z_score` set.
 - Trace template:
@@ -147,6 +148,8 @@ function l5Composite(
   - `score = clamp(raw, -100, 100)`
 - confidence base:
   - weighted coverage minus penalties.
+- missing data:
+  - `missing_data_penalty = missing / expected`, where `expected = expectedSources(target_type)`. The set is rule-based: company filings (EDGAR) are expected only for a client, prospect or competitor.
 - Trace template:
   - `Composite: weight={fw}; contribution={c}; missing_penalty={mp}; score={score}; confidence={conf}.`
 
@@ -176,6 +179,7 @@ function l6Package(
 ```
 - Confidence labels:
   - low `<0.45`, medium `<0.75`, high `>=0.75`.
+  - Capped at medium when the range holds both pressure and momentum (`low <= -10` and `high >= 10`). The confidence number does not change.
 - Range:
   - `halfWidth = max(5, round(uncertainty.dispersion*10 + missingDataPenalty*20))`
   - low/high = clamp(score ± halfWidth, -100, 100)
@@ -187,6 +191,22 @@ Test vector:
 - score `71`, confidence `0.64`, dispersion `0.45`, missing penalty `0.10`
 - halfWidth `max(5, round(4.5+2))=7`
 - range `[64, 78]`, label `medium`
+
+## Hypothesis Ledger
+- `MOVING = 0.35` is the one threshold for "this dimension is moving". A claim is created only when `|intensity| >= MOVING`.
+- Fresh evidence means that at least one belief behind the dimension was updated in this run. A same-day re-run or an outage is not fresh.
+- Status of an open claim, first match wins:
+  - `invalidated`: `|intensity| >= MOVING` in the opposite direction. A new claim opens the other way.
+  - fresh evidence and `|intensity| < MOVING`: `weakening`, or `invalidated` if the claim was already `weakening`.
+  - no fresh evidence: stays `weakening` if it was, otherwise `stable`.
+  - otherwise by confidence change since the last run: `strengthening` or `weakening` from 0.05, else `stable`.
+- The stated invalidation conditions describe exactly the first two rules.
+
+## Track Record
+- Backtest: `directional_accuracy` is reported next to `baseline_accuracy`, the hit rate of always calling a return to the trailing mean on the same points. On pure noise both are about 0.75, so 0.5 is not a fair yardstick.
+- Learned source weight, with `bar = max(0.75, measured baseline_accuracy of the source's history)`:
+  - `hit_rate > bar` over at least 20 judged forecasts: `default * hit_rate / bar`, up to the source cap.
+  - otherwise: `default * min(1, hit_rate / 0.5)`, so it never exceeds the default.
 
 ## Determinism Rules
 - No random seeds in runtime scoring.

@@ -1,4 +1,12 @@
+/** Shared contracts. Every number a user sees originates in lib/model-stack. */
+
 export type CusumState = 'none' | 'early_change' | 'confirmed_shift';
+
+export type SourceId =
+  | 'EDGAR' | 'GDELT' | 'FRED' | 'WIKIMEDIA' | 'HACKERNEWS' | 'FEDREG' | 'GITHUB' | 'REDDIT';
+
+export type SourceGroup =
+  | 'filings' | 'news' | 'macro' | 'demand' | 'community' | 'regulation' | 'innovation';
 
 export interface Signal {
   source: string;
@@ -6,6 +14,7 @@ export interface Signal {
   signal_type: string;
   raw_value: number;
   unit: string;
+  /** Time of the newest data point behind the value (ISO). Drives decay and "is this new evidence?". */
   timestamp: string;
   window_days: number;
   source_url?: string | null;
@@ -19,7 +28,30 @@ export interface Signal {
   final_weight?: number | null;
   contribution?: number | null;
   confidence?: number | null;
+  /** Set by the model stack: false when history was too short or too flat to say what is usual. */
+  judged?: boolean;
   trace: string[];
+}
+
+export interface HistoryPoint { ts: string; value: number }
+
+/** Trailing history for one signal, oldest first, EXCLUDING the current observation. */
+export interface SignalSeries {
+  source: string;
+  signal_type: string;
+  points: HistoryPoint[];
+}
+
+/** A concrete public item (filing, article, document) a reader can open. */
+export interface EvidenceItem {
+  id: string;
+  source: SourceId;
+  title: string;
+  url: string;
+  published_at: string | null;
+  external_id?: string | null;
+  /** Which signals this item supports. Absent: every signal from its source. */
+  signal_types?: string[];
 }
 
 export interface Outcome {
@@ -41,10 +73,292 @@ export interface AgentResult {
   errors: string[];
   records_examined: number;
   records_returned: number;
+  series: SignalSeries[];
+  evidence: EvidenceItem[];
+  started_at?: string;
+  completed_at?: string;
 }
 
+export interface ResolvedEntity {
+  /** Stable lower-case key used for memory. */
+  key: string;
+  name: string;
+  ticker?: string | null;
+  cik?: string | null;
+  wikipedia_title?: string | null;
+}
+
+// ---------- Mission ----------
+export type Role =
+  | 'client_partner' | 'delivery_leader' | 'practice_lead' | 'sales_leader'
+  | 'industry_lead' | 'talent_leader' | 'pmo_ops';
+export type Situation =
+  | 'account_review' | 'qbr' | 'pursuit_planning' | 'delivery_governance'
+  | 'renewal_watch' | 'practice_planning' | 'workforce_planning' | 'leadership_update';
+export type TargetType =
+  | 'client' | 'prospect' | 'competitor' | 'sector' | 'offering' | 'capability' | 'regulation' | 'geography';
+export type BusinessQuestion =
+  | 'growth' | 'risk' | 'demand' | 'delivery_health' | 'competitive_pressure'
+  | 'renewal_expansion' | 'talent_readiness' | 'regulatory_pressure';
+export type DimensionId =
+  | 'account_growth' | 'budget_pressure' | 'delivery_risk' | 'relationship_risk'
+  | 'regulatory_pressure' | 'transformation_urgency' | 'competitive_threat' | 'talent_readiness'
+  | 'offering_demand' | 'renewal_timing' | 'executive_narrative' | 'sector_headwinds';
+export type HorizonDays = 30 | 90 | 180;
+
+export interface Mission {
+  role: Role;
+  business_situation: Situation;
+  target_type: TargetType;
+  target: string;
+  business_question: BusinessQuestion;
+  horizon_days: HorizonDays;
+  selected_dimensions: DimensionId[];
+}
+/** Internal mission_type == business_question. Never shown to users. */
+
+// ---------- Memory carried between runs ----------
+export interface BeliefState {
+  mean: number;
+  var: number;
+  /** Timestamp of the newest evidence already absorbed, so re-running never double counts. */
+  last_obs_ts: string | null;
+}
+export interface WeightState {
+  hit_rate: number | null;
+  sample_n: number;
+  observed_weight: number | null;
+}
+export type HypothesisStatus = 'new' | 'strengthening' | 'weakening' | 'stable' | 'invalidated';
+export interface HypothesisEvidence { source: string; signal_type: string; contribution: number }
+export interface Hypothesis {
+  hypothesis_id: string;
+  entity: string;
+  mission_type: string;
+  horizon_days: number;
+  dimension: DimensionId;
+  /** +1: the dimension is rising, -1: easing. */
+  direction: 1 | -1;
+  claim: string;
+  status: HypothesisStatus;
+  previous_confidence: number | null;
+  current_confidence: number;
+  evidence_for: HypothesisEvidence[];
+  evidence_against: HypothesisEvidence[];
+  invalidation_conditions: string[];
+  created_at: string;
+  updated_at: string;
+}
+export interface Forecast {
+  forecast_id: string;
+  run_id: string;
+  entity: string;
+  mission_type: string;
+  horizon_days: number;
+  source: string;
+  /** Equals the signal_type it predicts, so predicted and actual types always match. */
+  outcome_type: string;
+  predicted: number;
+  /** Raw value when the forecast was made; direction = sign(predicted - baseline). */
+  baseline: number;
+  made_at: string;
+  horizon_end: string;
+  actual: number | null;
+  error: number | null;
+  resolved_at: string | null;
+}
+export interface PriorRunSummary {
+  run_id: string;
+  created_at: string;
+  score: number;
+  confidence: number;
+  dimensions: Partial<Record<DimensionId, number | null>>;
+}
+export interface EntityMemory {
+  /** key: beliefKey() */
+  beliefs: Record<string, BeliefState>;
+  /** key: source */
+  weights: Record<string, WeightState>;
+  hypotheses: Hypothesis[];
+  forecasts: Forecast[];
+  prior_run: PriorRunSummary | null;
+  run_count: number;
+}
+
+// ---------- Model output ----------
 export interface CompositeResult {
   score: number;
   confidence: number;
+  missing_data_penalty: number;
+  concentration_penalty: number;
+  contributions: Array<{ signal_key: string; contribution: number }>;
   traces: string[];
+}
+export interface DimensionScore {
+  id: DimensionId;
+  /** Loading-aligned weighted mean z. Positive = rising. null = nothing informs it. */
+  intensity: number | null;
+  /** Prior run's intensity, when known. */
+  previous: number | null;
+  drivers: Array<{ source: string; signal_type: string; share: number }>;
+}
+export interface BeliefUpdate {
+  key: string;
+  source: string;
+  signal_type: string;
+  prior_mean: number;
+  prior_var: number;
+  obs_mean: number;
+  obs_var: number;
+  posterior_mean: number;
+  posterior_var: number;
+  /** false when the evidence was already absorbed by an earlier run. */
+  updated: boolean;
+}
+export interface SensitivityItem {
+  source: string;
+  signal_type: string;
+  /** Composite score if this signal sat at its usual level (z = 0). */
+  score_without: number;
+  changes_band: boolean;
+  /** z at which the overall band would change, other things equal; null if out of [-4, 4]. */
+  flip_z: number | null;
+}
+export type ScoreBand = 'strong_pressure' | 'early_pressure' | 'steady' | 'early_momentum' | 'strong_momentum';
+export type ConfidenceLabel = 'low' | 'medium' | 'high';
+export interface ModelOutput {
+  score: number;
+  band: ScoreBand;
+  confidence: number;
+  confidence_label: ConfidenceLabel;
+  score_range_low: number;
+  score_range_high: number;
+  allowed_numbers: number[];
+  explanation: {
+    weighted_reliability: number;
+    missing_data_penalty: number;
+    concentration_penalty: number;
+    dispersion: number;
+    cross_signal_adjustment: number;
+    expected_sources: string[];
+    missing_sources: string[];
+  };
+}
+export interface ModelRunResult {
+  signals: Signal[];
+  dimensions: DimensionScore[];
+  output: ModelOutput;
+  beliefs: BeliefUpdate[];
+  hypotheses: Hypothesis[];
+  forecasts: Forecast[];
+  weights: Record<string, WeightState & { default_weight: number; effective_weight: number }>;
+  sensitivity: SensitivityItem[];
+  /** Run-level trace lines (composite, packaging, interrogation...). */
+  trace: string[];
+  /** One entry per layer, in order, for the progress view. */
+  layers: Array<{ phase: string; detail: string }>;
+}
+
+// ---------- Run ----------
+export type EvidenceMode = 'live' | 'demo';
+export type StorageMode = 'supabase' | 'ephemeral';
+export type RunStatus = 'queued' | 'running' | 'completed' | 'failed';
+
+export interface SourceOutcome {
+  source: SourceId;
+  group: SourceGroup;
+  status: AgentStatus;
+  records_returned: number;
+  /** Plain-language reason when not successful. */
+  message: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export type RunEventKind =
+  | 'milestone' | 'agent_update' | 'agent_error' | 'model_update' | 'trace_update' | 'narration' | 'done';
+export interface RunEvent {
+  run_id: string;
+  /** Monotonic within a run. */
+  seq: number;
+  kind: RunEventKind;
+  agent: string | null;
+  phase: string;
+  detail: string;
+  progress: number;
+  partial_result?: unknown;
+  ts: string;
+}
+
+/** A challenge applied to an existing run's evidence. */
+export interface Modification {
+  exclude_sources: SourceId[];
+  label: string;
+}
+
+export interface RunRecord {
+  run_id: string;
+  parent_run_id: string | null;
+  modification: Modification | null;
+  mission: Mission;
+  entity: ResolvedEntity;
+  evidence_mode: EvidenceMode;
+  storage_mode: StorageMode;
+  status: RunStatus;
+  created_at: string;
+  completed_at: string | null;
+  sources: SourceOutcome[];
+  /** Signals exactly as agents returned them (pre-model), so challenges can re-score them. */
+  raw_signals: Signal[];
+  series: SignalSeries[];
+  evidence: EvidenceItem[];
+  /** Memory as it stood before this run; challenges re-score against the same priors. */
+  memory_before: EntityMemory;
+  model: ModelRunResult;
+  readout: Readout;
+}
+
+// ---------- Readout (plain language) ----------
+export type WatchLevel = 'act' | 'watch' | 'steady' | 'unknown';
+export interface ReadoutDimension {
+  id: DimensionId;
+  label: string;
+  state: string;
+  rationale: string;
+  watch: WatchLevel;
+  /** Labels of the signals that move this dimension most. */
+  driven_by: string[];
+  intensity: number | null;
+  /** 'better' | 'worse' from the reader's viewpoint, for colour. */
+  tone: 'favourable' | 'pressure' | 'neutral';
+  change: 'up' | 'down' | 'same' | 'new' | null;
+}
+export interface ReadoutDriver {
+  source: SourceId;
+  group: SourceGroup;
+  signal_type: string;
+  title: string;
+  observed: string;
+  meaning: string;
+  effect: 'supports_momentum' | 'adds_pressure' | 'neutral';
+  strength: 'strong' | 'moderate' | 'slight';
+  series: number[];
+  current: number;
+  evidence_ids: string[];
+  /** Public page or data behind the number, when there is one. */
+  source_url: string | null;
+}
+export interface Readout {
+  headline: string;
+  bottom_line: string;
+  role_implication: string;
+  narration_source: 'template' | 'llm';
+  confidence_text: string;
+  confidence_reasons: string[];
+  dimensions: ReadoutDimension[];
+  drivers: ReadoutDriver[];
+  missing: Array<{ source: SourceId; group: SourceGroup; label: string; reason: string }>;
+  next_checks: string[];
+  would_change: string[];
+  what_changed: string[];
 }

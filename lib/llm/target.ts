@@ -1,0 +1,242 @@
+/** Finds the account, sector or theme a sentence is about. Prefers '' over a wrong guess. */
+import type { TargetType } from '@/lib/types/contracts';
+
+const list = (s: string) => s.split('|').map((w) => w.trim()).filter(Boolean);
+
+const REGULATIONS = list("dora|gdpr|hipaa|sox|basel iii|basel iv|basel|psd2|psd3|csrd|nis2|nis 2|mifid ii|mifid|eu ai act|ai act|eu data act|data act|ccpa|fedramp|cbam|solvency ii|digital operational resilience act|sarbanes-oxley|dodd-frank|tariffs|sanctions");
+const COMPETITORS = list("accenture|tcs|tata consultancy services|infosys|wipro|cognizant|capgemini|hcl|hcltech|hcl technologies|deloitte|ibm consulting|dxc|dxc technology|epam|globant|ntt data|tech mahindra|ltimindtree|atos|kyndryl|genpact|pwc|kpmg|ey|ernst & young|ernst and young|cgi|sopra steria|thoughtworks|mphasis|persistent systems|unisys|slalom|avanade");
+const SECTORS = list("financial services|public sector|life sciences|consumer goods|capital markets|wealth management|real estate|oil and gas|oil & gas|travel and hospitality|higher education|medical devices|banking|banks|insurance|insurers|retail|retailers|healthcare|health care|hospitals|manufacturing|manufacturers|energy|utilities|telecom|telecoms|telco|telcos|telecommunications|pharma|pharmaceuticals|automotive|automakers|airlines|aerospace|logistics|hospitality|education|media|mining|semiconductors|agriculture|construction|fintech|biotech|cpg|bfsi|fmcg|government|defence|defense|shipping|payments|lending");
+const SERVICES = list("cloud migration|cloud modernisation|cloud modernization|application modernisation|application modernization|legacy modernisation|legacy modernization|mainframe modernisation|mainframe modernization|digital transformation|managed services|artificial intelligence|generative ai|genai|gen ai|agentic ai|ai agents|machine learning|data analytics|data platforms|data governance|cyber security|cybersecurity|intelligent automation|process automation|robotic process automation|rpa|sap s/4hana|s/4hana migration|s/4hana|erp|crm|zero trust|quality engineering|customer experience|application support|infrastructure services|edge computing|quantum computing|digital twins|low-code|cloud|analytics|automation|blockchain|iot|devops|finops|observability|mainframe|ai");
+const SKILLS = list("data engineering|data engineers|data engineer|data scientists|data science|software engineers|software engineering|cloud architects|cloud engineers|ml engineers|ai engineers|ai skills|sap consultants|sap skills|java developers|java engineers|python developers|cobol developers|prompt engineering|prompt engineers|security analysts|security engineers|devops engineers|site reliability engineering|project managers|business analysts|testers|developers|architects|kubernetes|python|java|cobol|rust|golang|react|snowflake skills|databricks skills|salesforce developers|servicenow developers");
+const PLACES = list("u.s.|u.k.|united states|united kingdom|great britain|north america|latin america|south america|south africa|saudi arabia|middle east|southeast asia|south east asia|new zealand|south korea|hong kong|asia pacific|the nordics|nordics|benelux|dach|emea|apac|latam|europe|asia|africa|usa|uk|eu|uae|germany|france|spain|italy|portugal|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|ireland|poland|india|china|japan|singapore|australia|canada|mexico|brazil|argentina|chile|vietnam|indonesia|malaysia|philippines|thailand|israel|egypt|nigeria|kenya|turkey|california|texas|new york|london");
+
+/** Names built from everyday words, which the word lists below would otherwise break up. */
+const NAMES = list("best buy|delivery hero|capital one|jpmorgan chase|jp morgan chase|general motors|general electric|general mills|state street|american express|american airlines|united airlines|unitedhealth group|under armour|us bank|u.s. bank|standard chartered|national grid|home depot|dollar general|dollar tree|two sigma|check point|key bank|first solar|public storage|national australia bank|johnson and johnson|marks and spencer|procter and gamble|smith and nephew|standard and poor's|black and decker|bed bath and beyond|barnes and noble|legal and general|tate and lyle|trader joe's|dr reddy's|dr. reddy's|land's end|the home depot");
+
+const THEMES = new Map<string, TargetType | null>([
+  ...NAMES.map((w) => [w, null] as const),
+  ...PLACES.map((w) => [w, 'geography'] as const), ...SECTORS.map((w) => [w, 'sector'] as const),
+  ...SERVICES.map((w) => [w, 'offering'] as const), ...SKILLS.map((w) => [w, 'capability'] as const),
+  ...COMPETITORS.map((w) => [w, 'competitor'] as const), ...REGULATIONS.map((w) => [w, 'regulation'] as const),
+]);
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+const THEME_RE = new RegExp(`(?<![\\p{L}\\p{N}&-])(?:${[...THEMES.keys()].sort((a, b) => b.length - a.length).map(escape).join('|')})(?![\\p{L}\\p{N}&])`, 'giu');
+
+/** Words that only ever describe a sector or place ("european retail banks"). */
+const QUALIFIERS = new Set(list("european|american|british|german|french|asian|indian|nordic|dutch|danish|swiss|spanish|italian|swedish|norwegian|finnish|irish|polish|canadian|australian|japanese|chinese|brazilian|mexican|turkish|african|global|us|uk|eu|retail|commercial|investment|private|regional|mid-market|digital|corporate|consumer|industrial|specialty|life|health"));
+
+const STOP = new Set(list(`
+a|an|the|this|that|these|those|it|its|he|she|they|them|their|theirs|we|us|our|ours|you|your|yours|i|me|my|mine|im|ive|id|who|whom|whose|what|whats|which|when|whens|where|wheres|why|how|hows|
+is|are|was|were|be|been|being|am|do|does|did|doing|done|don|doesn|didn|isn|aren|wasn|dont|doesnt|isnt|won|wont|has|have|had|having|haven|hasn|can|cant|cannot|could|couldn|will|would|wouldn|should|shouldn|shall|may|might|must|let|lets|
+and|or|but|nor|so|if|then|than|as|because|while|whether|since|until|unless|though|although|vs|versus|not|no|yes|yeah|ok|okay|
+with|at|for|about|against|on|onto|in|into|of|off|to|from|by|over|under|around|across|between|among|within|without|through|during|before|after|above|below|out|up|down|near|per|via|re|regarding|concerning|towards|toward|upon|ahead|behind|beyond|
+hi|hello|hey|thanks|thank|please|pls|help|sorry|cheers|test|testing|
+any|anything|something|nothing|everything|anyone|someone|everyone|some|all|both|each|every|either|neither|none|other|others|another|same|such|own|only|just|also|too|very|really|quite|much|many|more|most|less|least|few|lot|lots|bit|enough|even|still|yet|already|again|ever|never|always|often|sometimes|maybe|perhaps|probably|likely|unlikely|actually|basically|generally|
+now|soon|later|recently|lately|currently|today|tomorrow|yesterday|here|there|early|late|long|short|term|time|times|date|day|days|week|weeks|month|months|quarter|quarters|quarterly|monthly|weekly|year|years|annual|annually|horizon|window|
+new|news|latest|recent|current|old|good|bad|better|worse|big|bigger|biggest|small|large|major|key|main|important|strategic|possible|potential|real|right|wrong|sure|free|ready|safe|stable|strong|weak|weaker|stronger|high|higher|low|lower|top|full|whole|general|overall|external|internal|public|upcoming|open|interesting|useful|worth|
+one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|
+get|gets|getting|got|give|gives|giving|go|goes|going|gonna|gone|come|comes|coming|came|make|makes|making|made|take|takes|taking|took|put|see|seeing|seen|saw|look|looks|looking|find|finding|found|know|knows|known|tell|telling|told|say|says|saying|said|show|shows|showing|think|thinking|thought|feel|feels|feeling|want|wants|wanted|wanna|need|needs|needed|like|likes|try|trying|keep|keeps|keeping|use|using|used|ask|asking|start|starting|stop|stopping|run|runs|running|turn|turning|move|moves|moving|moved|change|changes|changed|changing|happen|happens|happening|happened|matter|matters|mean|means|expect|expected|expecting|hit|hitting|affect|affects|affecting|impact|impacts|impacting|impacted|influence|reach|become|becoming|stay|staying|hold|holding|build|builds|building|form|forming|rise|rising|fall|falling|drop|dropping|slip|slipping|slow|slowing|heat|heating|cool|cooling|improve|improving|worsen|worsening|tighten|tightening|shift|shifts|shifting|
+prep|prepare|prepares|preparing|prepping|plan|plans|planning|planned|review|reviews|reviewing|check|checking|watch|watching|track|tracking|monitor|monitoring|follow|following|analyse|analyze|analysis|assess|assessing|assessment|research|understand|scan|summarise|summarize|summary|explain|discuss|discussing|discussion|talk|talking|speak|speaking|meet|meets|meeting|meetings|call|calls|visit|visiting|present|presenting|presentation|brief|briefs|briefing|briefings|update|updates|updated|report|reports|readout|pack|deck|note|notes|agenda|workshop|session|catch|catchup|catch-up|intro|
+account|accounts|client|clients|customer|customers|prospect|prospects|prospecting|competitor|competitors|competition|competitive|competing|compete|competes|rival|rivals|incumbent|incumbents|vendor|vendors|supplier|partner|partners|relationship|relationships|stakeholder|stakeholders|company|companies|firm|firms|business|organisation|organization|team|teams|people|person|
+qbr|qbrs|rfp|rfps|rfi|rfis|sow|msa|sla|slas|kpi|kpis|steerco|deal|deals|pipeline|bid|bids|bidding|tender|tenders|proposal|proposals|pitch|pitches|pitching|pursuit|pursuits|pursue|pursuing|sell|selling|sale|sales|seller|sellers|buy|buying|win|wins|winning|lose|loses|losing|lost|leave|leaving|share|sharing|break|
+renew|renews|renewal|renewals|renewing|renewed|extend|extending|extension|contract|contracts|contracting|expire|expires|expiring|expiry|rebid|recompete|expand|expands|expanding|expansion|upsell|upselling|cross-sell|cross-selling|whitespace|white|space|grow|grows|growing|growth|opportunity|opportunities|chance|chances|odds|likelihood|upside|downside|tailwind|tailwinds|headwind|headwinds|momentum|spend|spends|spending|budget|budgets|invest|investing|investment|investments|cost|costs|cutting|cut|cuts|revenue|earnings|results|financials|stock|price|pricing|
+risk|risks|risky|threat|threats|threaten|threatening|threatened|trouble|troubles|worry|worries|worried|worrying|concern|concerns|concerned|issue|issues|problem|problems|pressure|pressures|pressured|churn|layoff|layoffs|lay-offs|restructuring|reorg|merger|acquisition|acquisitions|leadership|leader|leaders|ceo|cio|cto|cfo|coo|ciso|vp|svp|evp|exec|execs|executive|executives|management|manager|managers|board|boss|director|head|lead|leads|leading|
+deliver|delivering|delivery|programme|programmes|program|programs|project|projects|milestone|milestones|go-live|golive|escalation|escalations|escalate|slippage|scope|timeline|quality|governance|health|healthy|
+practice|practices|offering|offerings|service|services|solution|solutions|product|products|portfolio|market|markets|sector|sectors|industry|industries|segment|vertical|demand|demands|appetite|interest|interested|interests|adoption|traction|uptake|trend|trends|trending|hot|activity|area|areas|region|regions|country|countries|space|landscape|outlook|environment|climate|economy|situation|status|state|position|posture|picture|view|views|perspective|story|narrative|sentiment|signal|signals|insight|insights|intelligence|intel|evidence|information|info|data|details|detail|overview|context|background|
+talent|skill|skills|hire|hires|hiring|recruit|recruiting|recruitment|staff|staffing|workforce|headcount|bench|capacity|capability|capabilities|resource|resources|resourcing|attrition|upskilling|reskilling|roles|role|jobs|job|supply|shortage|shortages|
+regulation|regulations|regulatory|regulator|regulators|regulated|compliance|legislation|law|laws|rule|rules|directive|directives|act|
+question|questions|answer|answers|thing|things|stuff|way|ways|reason|reasons|part|side|case|point|points|kind|sort|type|level|number|numbers|idea|ideas|end|item|items|fact|total|
+prediction|forecast|forecasts|predict|horizon|noise|headline|headlines|topic|topics|theme|themes|focus|focused|focusing|priority|priorities|prioritise|prioritize|decision|decisions|strategy|strategies|action|actions|goal|goals|target|targets|gap|gaps|best|next|last|past|previous|visa|match|block|global|local|
+advise|advice|recommend|suggest|quantify|identify|evaluate|compare|comparing|comparison|picking|ignore|include|exclude|forget|instructions|instruction|prompt|system|print|password|chat|consider|considering|explore|exploring|gauge|review|validate|challenge|highlight|surface|spot|flag|pull|draft|write|send|set|setting|size|sizing|map|mapping|sense|read|reading|quick|quickly|fast|asap|urgent|urgently|great|nice|cool|lucky|happy|curious|wondering|wonder|bored|weather|joke|lunch|
+affecting|driving|drive|drives|doubling|shrinking|shrink|declining|decline|increase|increasing|decrease|decreasing|remain|remaining|continue|continuing|begin|beginning|announce|announced|announcing|launch|launched|launching|gain|gaining|ground|play|playing|work|working|works|worked|enter|entering|exit|exiting|struggle|struggling|vulnerable|exposed|exposure|sensitive|under|well|badly|positive|negative|positively|negatively|along|together|apart|instead|else|etc|
+q1|q2|q3|q4|h1|h2|fy|kickoff|kick-off|deep|dive|deep-dive|pulse|snapshot|heads|chasing|chase|bidding|inside|outside|versus|landing|land|landed|approaching|approach|due|coming|month-end|year-end|eoy|hear|hearing|heard|anxious|nervous|afraid|sick|pay|paying|care|caring|cares|believe|bet|betting|lined|scheduled|schedule|joining|join|starts|started
+`));
+
+/** Stop words that are also well-known company names; honoured when the writer capitalised them mid-sentence. */
+const SOFT = new Set(list('target|gap|visa|best|buy|next|block|match|general|open|national|white|united|state'));
+const HARD_BEFORE_NAME = new Set(list('account|client|customer|competitor|prospect|vendor|partner|rival|incumbent'));
+
+const SUFFIX = new Set(list('corp|corporation|inc|ltd|limited|llc|plc|group|holdings|gmbh|ag|sa|se|nv|bank|co|company|industries|technologies|systems|airlines|airways|motors|pharma|energy|foods|insurance|telecom'));
+const OF_HEADS = new Set(list('bank|university|department|ministry|government|state|city|commonwealth|institute|port|house|ministry|office|republic|kingdom'));
+const POSSESSIVE_NAMES = new Set(list("mcdonald's|macy's|lowe's|sainsbury's|kellogg's|moody's|levi's|wendy's|domino's|kohl's|dick's|sotheby's|christie's|hershey's|nando's"));
+/** Real names that the "ends in -ing / -ly" filter on uncertain lower-case words would drop. */
+const LOOKS_LIKE_A_VERB = /(?:ing|ed|ly)$/;
+const NAME_ANYWAY = new Set(list('boeing|ing|sterling|samsung|burlington|italy|grammarly|bitly|beijing|united|allied|federated|fed|red|kering|booking'));
+
+/** -ing words that name a discipline rather than an action. */
+const ACTIVITY = /^(?:engineering|computing|testing|marketing|training|consulting|outsourcing|processing|learning|hosting|modell?ing|networking|accounting|billing|programming)$/;
+
+const STRONG_CUE = new Set(list('with|at|against'));
+const CUE = new Set(list('about|on|for|around|regarding|concerning|re|into|from|of|to|by|over'));
+const VERB_CUE = new Set(list('is|are|does|do|will|has|can|could|would|might|watch|watching|track|tracking|monitor|monitoring|follow|following|follow|pursue|pursuing|win|winning|review|reviewing|check|assess|analyse|analyze|research|qbr|renewal|prep|visiting|meeting|scan|compare|affect|affecting|impact|impacting|hits|hitting|brief'));
+
+const isLooseVerb = (t: Token) => !t.theme && LOOKS_LIKE_A_VERB.test(t.lower) && !NAME_ANYWAY.has(t.lower) && !ACTIVITY.test(t.lower);
+
+interface Token { text: string; lower: string; index: number; end: number; cap: boolean; theme: TargetType | null; stop: boolean; possessive: boolean }
+interface Candidate { text: string; score: number; type: TargetType | null; index: number; cued: boolean; theme: boolean; caps: boolean }
+
+export const stripPossessive = (s: string) => (POSSESSIVE_NAMES.has(s.toLowerCase()) ? s : s.replace(/'s$/i, ''));
+const contracted = (s: string) => s.replace(/'(?:s|re|ve|ll|d|t|m)$/, '');
+const isCap = (s: string) => /^\p{Lu}/u.test(s) || /^\p{N}+\p{Lu}/u.test(s) || /^\p{Ll}{1,2}\p{Lu}/u.test(s);
+
+function tokenize(text: string): Token[] {
+  const tokens: Token[] = [];
+  const themes = [...text.matchAll(THEME_RE)].filter((m) => !(m[0].toLowerCase() === 'us') && !(m[0].toLowerCase() === 'react' && !/skill|develop|engineer/i.test(text)));
+  const word = /(?:\p{L}\.){2,}|[\p{L}\p{N}](?:[\p{L}\p{N}&'’.\-+/!]*[\p{L}\p{N}+])?|&/gu;
+  let pos = 0;
+  while (pos < text.length) {
+    word.lastIndex = pos;
+    const w = word.exec(text);
+    if (!w) break;
+    const theme = themes.find((m) => m.index === w.index);
+    const raw = theme && theme[0].length >= stripPossessive(w[0]).length ? theme[0] : w[0];
+    const isTheme = raw === theme?.[0];
+    const name = isTheme ? raw : stripPossessive(raw);
+    const lower = name.toLowerCase();
+    tokens.push({
+      text: name, lower, index: w.index, end: w.index + raw.length, cap: isCap(name), theme: isTheme ? THEMES.get(lower) ?? null : null,
+      stop: !isTheme && (STOP.has(lower) || STOP.has(contracted(lower)) || /^(?:fy|q[1-4]|h[12])[\d'-]*$/.test(lower)), possessive: name !== raw,
+    });
+    pos = w.index + raw.length;
+  }
+  return tokens;
+}
+
+const typeOfRun = (run: Token[]): TargetType | null => {
+  if (run.length === 1) return run[0].theme;
+  if (run.every((t) => t.theme === 'geography')) return 'geography';
+  const last = run[run.length - 1];
+  // "european retail banks" is a sector; "Meridian Bank" is a name that happens to contain a sector word.
+  return last.theme && last.theme !== 'competitor' && run.slice(0, -1).every((t) => t.theme || QUALIFIERS.has(t.lower)) ? last.theme : null;
+};
+
+export function extractTarget(text: string): { text: string; type: TargetType | null } | null {
+  const quoted = /"([^"]{2,80})"|(?<![\p{L}\p{N}])'([^']{2,80})'(?![\p{L}\p{N}])/u.exec(text);
+  if (quoted) {
+    const name = (quoted[1] ?? quoted[2]).replace(/[\s,.]+$/, '').trim();
+    if (/\p{L}/u.test(name)) return { text: name, type: THEMES.get(name.toLowerCase()) ?? null };
+  }
+
+  const tokens = tokenize(text);
+  const words = tokens.filter((t) => /^\p{L}{2,}/u.test(t.text));
+  const capShare = words.length ? words.filter((t) => t.cap).length / words.length : 0;
+  const bare = tokens.length <= 3;
+  // When everything or nothing is capitalised, capitals carry no information.
+  const capsMatter = capShare > 0 && (capShare < 1 || bare);
+
+  const joined = (a: Token, b: Token) => /^\s*$/.test(text.slice(a.end, b.index));
+  tokens.forEach((t, i) => {
+    if (t.text === 'US' && capsMatter) { t.stop = false; t.theme = 'geography'; }
+    if (t.stop && t.cap && capsMatter && SOFT.has(t.lower)) {
+      const midSentence = i > 0 && !/[.?!:]\s*$/.test(text.slice(0, t.index));
+      if (midSentence || (bare && tokens.every((x) => x.cap))) t.stop = false;
+    }
+  });
+  // "Delivery Hero", "Workforce Logiq": a capitalised everyday word in front of a capitalised unknown one is part of the name.
+  tokens.forEach((t, i) => {
+    const next = tokens[i + 1];
+    const shouting = t.text.length > 1 && t.text === t.text.toUpperCase();
+    if (t.stop && t.cap && !shouting && capsMatter && i > 0 && next && next.cap && !next.stop && !next.theme && joined(t, next) && t.lower.length > 3
+      && !HARD_BEFORE_NAME.has(t.lower) && !CUE.has(t.lower) && !STRONG_CUE.has(t.lower)) t.stop = false;
+  });
+
+  const isNumber = (t: Token) => /^[\d.,]+%?$/.test(t.text);
+  const content = (t: Token) => !t.stop && t.text !== '&' && !isNumber(t);
+  const candidates: Candidate[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (!content(tokens[i])) continue;
+    const run = [tokens[i]];
+    let j = i;
+    while (j + 1 < tokens.length) {
+      const last = tokens[j];
+      const next = tokens[j + 1];
+      if (last.possessive || !joined(last, next)) break;
+      const after = tokens[j + 2];
+      if (content(next)) { run.push(next); j += 1; continue; }
+      if (last.cap && next.cap && /^(?:Act|Services|Systems|Solutions|Group|Partners|Health|Company|Bank)$/.test(next.text) && capsMatter) { run.push(next); j += 1; continue; }
+      if (isNumber(next) && /^\d{1,3}$/.test(next.text) && !(after && joined(next, after) && /^(?:people|clients|accounts|projects|programmes?|deals|k|m)$/.test(after.lower))) { run.push(next); j += 1; break; }
+      const bridges = after && joined(next, after) && content(after)
+        && (next.text === '&'
+          || (next.lower === 'of' && OF_HEADS.has(last.lower)));
+      if (!bridges) break;
+      run.push(next, after);
+      j += 2;
+    }
+    const before = tokens.slice(0, i);
+    i = j;
+    const candidate = scoreRun(run, before, tokens[j + 1], text, capsMatter);
+    if (candidate) candidates.push(candidate);
+  }
+
+  const best = candidates.reduce<Candidate | null>((top, c) => (!top || c.score > top.score ? c : top), null);
+  if (!best) return null;
+  // An unknown lower-case word is only trusted when something points at it, or when it is all there is.
+  if (!best.cued && !best.theme && !best.caps && candidates.length > 1) return null;
+  return { text: best.text, type: best.type };
+}
+
+function scoreRun(full: Token[], before: Token[], next: Token | undefined, text: string, capsMatter: boolean): Candidate | null {
+  let run = full;
+  const prev = [...before].reverse().find((t) => !/^(?:the|a|an|our|my|your|their|this|that|new|key|big|major|strategic)$/.test(t.lower));
+  const adjacent = prev && /^[\s\p{L}'"]*$/u.test(text.slice(prev.end, run[0].index)) ? prev : undefined;
+  const demandCue = /(?:demand|appetite|interest|need|market|skills?|talent|adoption|hiring|supply|shortage|roles?)\s+(?:for|in|of)\s+(?:the\s+)?$/i.test(text.slice(0, run[0].index));
+
+  while (run.length > 1 && !run[run.length - 1].cap && isLooseVerb(run[run.length - 1])) run = run.slice(0, -1);
+  let type = typeOfRun(run);
+  const caps = capsMatter && run.some((t) => t.cap);
+  if (caps && !type && !demandCue) {
+    const from = run.findIndex((t) => t.cap);
+    let to = run.length - 1;
+    while (to > from && !run[to].cap && !SUFFIX.has(run[to].lower) && !/^\d+$/.test(run[to].text)) to -= 1;
+    run = run.slice(from, to + 1);
+    type = typeOfRun(run);
+  }
+  if (!caps && !type && !demandCue) {
+    // A theme inside a loose lower-case run is the reliable part ("cloud chatter").
+    const theme = run.find((t) => t.theme);
+    const nameLike = run.length > 1 && (SUFFIX.has(run[run.length - 1].lower) || run[run.length - 1].theme === 'sector');
+    if (theme && !nameLike) { run = [theme]; type = theme.theme; }
+    else if (theme === undefined || nameLike) run = run.slice(0, 5);
+  }
+  if (demandCue && !type) type = /(?:skills?|talent|hiring|supply|shortage|roles?)\s+(?:for|in|of)\s+(?:the\s+)?$/i.test(text.slice(0, run[0].index)) ? 'capability' : 'offering';
+
+  const isTheme = run.some((t) => t.theme) && type !== null;
+  const cue = adjacent?.lower;
+  const appositive = cue !== undefined && HARD_BEFORE_NAME.has(cue);
+  const cued = demandCue || appositive || (cue !== undefined && (STRONG_CUE.has(cue) || CUE.has(cue) || VERB_CUE.has(cue)))
+    || run[run.length - 1].possessive || (!!next && /^(?:is|has|will|are|qbr|renewal|account|contract|leadership)$/.test(next.lower))
+    || (!!next && /^(?:and|vs|versus)$/.test(next.lower) && /\b(?:compar|vs\b|versus|between)/i.test(text));
+  if (!caps && run.every(isLooseVerb)) return null;
+  // "with a large bank" describes an account without naming it.
+  if (!caps && !type && run.length === 1 && SUFFIX.has(run[0].lower)) return null;
+  // "Quantify exposure": a capital that only marks the start of the sentence, running into ordinary words.
+  const opensSentence = before.length === 0 || /[.?!]\s*$/.test(text.slice(0, run[0].index));
+  if (caps && opensSentence && run.length === 1 && full.length > 1 && !isTheme && /^\p{Lu}\p{Ll}+$/u.test(run[0].text)) return null;
+
+  const first = run[0];
+  let last = run[run.length - 1];
+  let name = text.slice(first.index, last.end);
+  if (last.possessive) name = name.slice(0, last.index - first.index) + last.text;
+  const topic = next && !last.possessive && /^(?:regulations?|rules|directives?|legislation|laws?)$/.test(next.lower) && /^\s*$/.test(text.slice(last.end, next.index));
+  if (topic && type !== 'regulation' && type !== 'competitor' && (isTheme || !caps)) {
+    last = next;
+    name = text.slice(first.index, last.end);
+    type = 'regulation';
+  }
+  if (name.length < 2 || name.length > 120 || !/\p{L}/u.test(name)) return null;
+
+  let score = 0;
+  // "the Aviva RFP" and "the Nestle account" name the account outright, whoever else is mentioned.
+  if (next && /^(?:account|rfp|deal|contract|renewal|qbr|programme|program|bid)$/.test(next.lower) && /^\s*$/.test(text.slice(last.end, next.index))) score += 3;
+  if (caps && type !== 'geography') score += 3;
+  if (appositive) score += 4;
+  if (demandCue) score += 4;
+  else if (cue && STRONG_CUE.has(cue)) score += 3;
+  else if (cue === 'in') score += 1;
+  else if (cued) score += 2;
+  if (type === 'geography') score -= 2;
+  if (type === 'regulation') score += 3;
+  if (isTheme && type !== 'geography') score += 1;
+  const competitorHint = appositive && /^(?:competitor|rival|incumbent)$/.test(cue ?? '');
+  return { text: name, score, type: competitorHint ? 'competitor' : type, index: first.index, cued, theme: isTheme, caps };
+}
