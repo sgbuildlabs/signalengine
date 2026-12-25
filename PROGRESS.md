@@ -1,0 +1,27 @@
+# Progress
+
+Resume here after a context reset. Requirements baseline: `docs/` (the canonical `SIGNAL_ENGINE_SPEC.md`
+is not in the repo or Drive; the design docs restate its rules).
+
+## Milestones
+- [x] M0 Shared contracts, catalogs, mission schema (`lib/types`, `lib/catalog`)
+- [ ] M1 Model stack L1-L6, beliefs, weights, forecasts, backtest, hypotheses, sensitivity (`lib/model-stack`)
+- [ ] M2 Source agents + demo evidence + cache/rate limits (`lib/agents`)
+- [ ] M3 Schema, RLS, stores, job queue, worker (`supabase`, `lib/storage`, `lib/jobs`)
+- [ ] M4 LLM client, intent parsing, numeric validator (`lib/llm`)
+- [ ] M5 Pipeline, readout, challenge, API routes (`lib/pipeline`, `lib/readout`, `app/api`)
+- [ ] M6 UX (cockpit, live lanes, readout, ledger, interrogation)
+- [ ] M7 Adversarial review, fixes, browser tests, docs, PR
+
+## Decisions
+- One pure pipeline (`mission + memory -> RunRecord`). Storage is an adapter, so demo and Supabase modes share all logic.
+- No Supabase: the browser keeps memory (localStorage) and sends it with each run. Works on stateless hosting.
+- Evidence is `demo` (deterministic, labelled sample data, fictional accounts) or `live` (free public sources).
+- EWMA and CUSUM are recomputed over trailing history each run, so a re-run never advances state twice.
+- Beliefs only absorb evidence newer than what they have seen; same-day re-runs do not inflate confidence.
+- LLM is optional. Without a key: rule-based intent parsing and template narration.
+- Innovation source is GitHub search; talent signal is HN hiring mentions plus FRED openings.
+
+## Pending / needs the owner
+- Supabase project + keys, LLM key, `SEC_USER_AGENT` contact string (SEC requires one).
+- Allow source hosts in this cloud environment to smoke-test live agents.

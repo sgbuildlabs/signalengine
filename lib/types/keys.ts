@@ -1,0 +1,9 @@
+import type { EntityMemory } from './contracts';
+
+export const signalKey = (s: { source: string; signal_type: string }) => `${s.source}:${s.signal_type}`;
+export const entityKey = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+export const beliefKey = (entity: string, missionType: string, signalType: string, horizonDays: number) =>
+  JSON.stringify([entity, missionType, signalType, horizonDays]);
+export const emptyMemory = (): EntityMemory => ({
+  beliefs: {}, weights: {}, hypotheses: [], forecasts: [], prior_run: null, run_count: 0,
+});
