@@ -85,10 +85,11 @@ export const gdelt: Agent = async (ctx) => {
   const today = startOfDay(ctx.now);
   const days = windowDays(ctx.mission.horizon_days);
   const windows = trailingWindows(today, days, HISTORY);
+  const stop = new AbortController();
   const opts: HttpOptions = {
-    source: 'GDELT', ttlSeconds: 6 * 3600, limit: { max: 1, windowSeconds: 6 }, retries: 1, backoffMs: 12_000,
+    source: 'GDELT', ttlSeconds: 6 * 3600, limit: { max: 1, windowSeconds: 6 }, retries: 1, backoffMs: 7_000,
     // It often takes more than ten seconds to answer, even just to refuse.
-    timeoutMs: 20_000, signal: ctx.signal,
+    timeoutMs: 20_000, signal: ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal,
   };
   const url = (params: Record<string, string>) =>
     `https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({ query, format: 'json', ...params })}`;
@@ -96,17 +97,26 @@ export const gdelt: Agent = async (ctx) => {
     try { return await fetchJson(ctx.http, url(params), schema, opts); } catch (e) { throw translate(e); }
   };
 
-  // One at a time: the service asks for a request every five seconds.
-  const volume = toDaily(await ask({ mode: 'timelinevol', timespan: '1y' }, timelineSchema), today);
-  if (![...volume.values()].some((v) => v > 0)) throw new AgentIssue('no_results', 'no coverage in the past year');
+  // The limiter starts one every six seconds, as the service asks; a slow answer does not hold up the next question.
+  // Articles before tone: they are the evidence, and time may run out.
+  const volumeAsked = ask({ mode: 'timelinevol', timespan: '1y' }, timelineSchema);
+  const later = Promise.allSettled([
+    ask({ mode: 'artlist', timespan: `${days}d`, maxrecords: '10', sort: 'hybridrel' }, articlesSchema),
+    ask({ mode: 'timelinetone', timespan: '1y' }, timelineSchema),
+  ]);
+  const volume = toDaily(await volumeAsked.catch((e: unknown) => { stop.abort(); throw e; }), today);
+  if (![...volume.values()].some((v) => v > 0)) {
+    stop.abort();
+    throw new AgentIssue('no_results', 'no coverage in the past year');
+  }
+  const [articlesAnswer, toneAnswer] = await later;
   /** The chart a reader can open to check a measure. */
   const page = (mode: string) => url({ mode, timespan: '1y', format: 'html' });
   const found = [measure('news_velocity', page('timelinevol'), volume, windows, days)];
   const errors: string[] = [];
   let items: EvidenceItem[] = [];
-  // Articles before tone: they are the evidence, and a struggling tone request can use up the time.
-  try {
-    const { articles = [] } = await ask({ mode: 'artlist', timespan: `${days}d`, maxrecords: '10', sort: 'hybridrel' }, articlesSchema);
+  if (articlesAnswer.status === 'fulfilled') {
+    const { articles = [] } = articlesAnswer.value;
     const seen = new Set<string>();
     items = articles.flatMap((a) => {
       const link = safeUrl(a.url);
@@ -116,15 +126,15 @@ export const gdelt: Agent = async (ctx) => {
       const at = parseGdeltDate(a.seendate ?? '');
       return [evidence('GDELT', link, a.title, link, Number.isFinite(at) ? new Date(at).toISOString() : null)];
     }).slice(0, 5);
-  } catch (e) {
-    errors.push(describeError(e).text);
+  } else {
+    errors.push(describeError(articlesAnswer.reason).text);
   }
-  try {
-    const tone = toDaily(await ask({ mode: 'timelinetone', timespan: '1y' }, timelineSchema), today);
+  if (toneAnswer.status === 'fulfilled') {
+    const tone = toDaily(toneAnswer.value, today);
     // A day without articles is reported as tone 0, so days count in proportion to their coverage.
     found.push(measure('news_tone', page('timelinetone'), tone, windows, days, (d) => volume.get(d) ?? 0));
-  } catch (e) {
-    errors.push(describeError(e).text);
+  } else {
+    errors.push(describeError(toneAnswer.reason).text);
   }
   if (found.some((m) => m === null)) errors.push('incomplete: too few days of coverage for one measure');
   return output(ctx, found.filter((m) => m !== null), items, errors, volume.size);

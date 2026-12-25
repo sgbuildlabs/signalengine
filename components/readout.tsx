@@ -163,7 +163,7 @@ export function Readout({ record, base, earlier, focus, onOpen, onReset, onRerun
         </section>
       )}
       <Working record={record} />
-      <p className="hint">Directional intelligence, not advice.</p>
+      <p className="hint">Directional intelligence, not advice.{record.evidence_mode === 'live' && record.sources.some((s) => s.source === 'FRED' && (s.status === 'success' || s.status === 'partial')) && ' This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.'}</p>
     </article>
   );
 }

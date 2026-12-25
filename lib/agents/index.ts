@@ -24,7 +24,7 @@ const AGENTS: Record<SourceId, Agent> = {
   EDGAR: edgar, GDELT: gdelt, FRED: fred, WIKIMEDIA: wikimedia, HACKERNEWS: hackernews, FEDREG: fedreg, GITHUB: github, REDDIT: reddit,
 };
 /** One slow source must not hold up the readout. */
-const AGENT_DEADLINE_MS = 45_000;
+const AGENT_DEADLINE_MS = 25_000;
 
 let shared: HttpClient | undefined;
 const defaultHttp = () => (shared ??= createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter() }));
@@ -81,9 +81,10 @@ const MESSAGES: Record<IssueCode, string> = {
   not_applicable: 'Only covers individual companies, so it does not apply to this kind of target.',
   not_listed: 'No matching company listed in the United States was found.',
   no_page: 'No reference page clearly matches this name.',
+  no_account: 'No official open-source account was found for this company.',
   no_results: 'Nothing was found for this name.',
   too_short: 'This name is too short to search for reliably.',
-  rate_limited: 'This source allows only a few requests a minute. Try again in a minute.',
+  rate_limited: 'This source has limited how often it can be asked. Try again later.',
   timeout: 'The source took too long to answer.',
   unavailable: 'The source could not be reached.',
   unexpected: 'The source sent something we could not read.',

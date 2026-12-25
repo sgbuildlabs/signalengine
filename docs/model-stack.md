@@ -22,6 +22,7 @@ function l1Normalize(
 - Output: same signals with `z_score` set.
 - Trace template:
   - `Normalization: raw={raw_value}; mu={mu}; sigma={sigma}; z={z}.`
+- For counts (signals marked `count` in the catalog), a non-zero `sigma` is never below 1: one occurrence more or less is ordinary variation.
 
 Test vector:
 - history `[10, 12, 14, 16, 18]`, raw `20`

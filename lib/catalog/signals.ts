@@ -9,6 +9,8 @@ export interface SignalDef {
   polarity: 1 | -1;
   /** EWMA smoothing factor. */
   alpha: number;
+  /** A number of occurrences, so one more or fewer is ordinary. */
+  count?: true;
   /** How each business dimension responds when this signal rises (-1..1). */
   loadings: Partial<Record<DimensionId, number>>;
   /** Plain-language meaning when above / below its usual level. */
@@ -23,7 +25,7 @@ const defs: SignalDef[] = [
   { signal_type: 'operating_margin', source: 'EDGAR', label: 'Operating margin', unit: '% of revenue', polarity: 1, alpha: 0.5,
     loadings: { budget_pressure: -1, account_growth: 0.5, delivery_risk: -0.4, transformation_urgency: -0.5 },
     above: 'Margins are healthier than usual, so there is room to invest.', below: 'Margins are thinner than usual, so cost programmes become more likely.' },
-  { signal_type: 'material_events', source: 'EDGAR', label: 'Material announcements', unit: '8-K filings', polarity: -1, alpha: 0.4,
+  { signal_type: 'material_events', source: 'EDGAR', label: 'Material announcements', unit: '8-K filings', polarity: -1, alpha: 0.4, count: true,
     loadings: { executive_narrative: 1, relationship_risk: 0.5, delivery_risk: 0.4, transformation_urgency: 0.6, renewal_timing: 0.4 },
     above: 'The company is disclosing more material events than usual, a sign of change at the top.', below: 'Fewer material disclosures than usual suggest a settled period.' },
   { signal_type: 'news_velocity', source: 'GDELT', label: 'News volume', unit: 'share of global coverage', polarity: 1, alpha: 0.3,
@@ -44,19 +46,19 @@ const defs: SignalDef[] = [
   { signal_type: 'public_attention', source: 'WIKIMEDIA', label: 'Public attention', unit: 'page views per day', polarity: 1, alpha: 0.3,
     loadings: { offering_demand: 0.8, executive_narrative: 0.5, competitive_threat: 0.4 },
     above: 'More people than usual are looking this up.', below: 'Fewer people than usual are looking this up.' },
-  { signal_type: 'community_discussion', source: 'HACKERNEWS', label: 'Tech community discussion', unit: 'stories', polarity: 1, alpha: 0.3,
+  { signal_type: 'community_discussion', source: 'HACKERNEWS', label: 'Tech community discussion', unit: 'stories', polarity: 1, alpha: 0.3, count: true,
     loadings: { offering_demand: 0.6, competitive_threat: 0.6, transformation_urgency: 0.4 },
     above: 'Practitioners are discussing this more than usual.', below: 'Practitioners are discussing this less than usual.' },
-  { signal_type: 'hiring_mentions', source: 'HACKERNEWS', label: 'Hiring mentions', unit: 'hiring comments', polarity: 1, alpha: 0.3,
+  { signal_type: 'hiring_mentions', source: 'HACKERNEWS', label: 'Hiring mentions', unit: 'hiring comments', polarity: 1, alpha: 0.3, count: true,
     loadings: { talent_readiness: -0.8, account_growth: 0.4, transformation_urgency: 0.4 },
     above: 'Hiring talk is up, pointing to investment and tighter talent.', below: 'Hiring talk is down.' },
-  { signal_type: 'regulatory_activity', source: 'FEDREG', label: 'Regulatory activity', unit: 'documents', polarity: -1, alpha: 0.3,
+  { signal_type: 'regulatory_activity', source: 'FEDREG', label: 'Regulatory activity', unit: 'documents', polarity: -1, alpha: 0.3, count: true,
     loadings: { regulatory_pressure: 1, delivery_risk: 0.4, transformation_urgency: 0.4, budget_pressure: 0.2 },
     above: 'Regulators are publishing more on this than usual.', below: 'Regulatory activity is lighter than usual.' },
-  { signal_type: 'open_source_activity', source: 'GITHUB', label: 'Open-source activity', unit: 'new projects', polarity: 1, alpha: 0.3,
+  { signal_type: 'open_source_activity', source: 'GITHUB', label: 'Open-source activity', unit: 'new projects', polarity: 1, alpha: 0.3, count: true,
     loadings: { offering_demand: 0.7, transformation_urgency: 0.5, competitive_threat: 0.5, talent_readiness: 0.4 },
-    above: 'More new projects than usual are being built around this.', below: 'Fewer new projects than usual are being built around this.' },
-  { signal_type: 'forum_discussion', source: 'REDDIT', label: 'Forum discussion', unit: 'posts', polarity: 1, alpha: 0.3,
+    above: 'More new open-source projects than usual have appeared here.', below: 'Fewer new open-source projects than usual have appeared here.' },
+  { signal_type: 'forum_discussion', source: 'REDDIT', label: 'Forum discussion', unit: 'posts', polarity: 1, alpha: 0.3, count: true,
     loadings: { offering_demand: 0.4, relationship_risk: 0.2 },
     above: 'Forum discussion is running above normal.', below: 'Forum discussion is running below normal.' },
 ];

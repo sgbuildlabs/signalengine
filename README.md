@@ -19,10 +19,12 @@ Copy `.env.example` to `.env.local`. Every setting is optional and explained the
 | To get | Set |
 |---|---|
 | Company filings in live mode | `SEC_USER_AGENT` with a contact, as the SEC requires |
+| Economic data in live mode on a hosted site | `FRED_API_KEY`, [free](https://fred.stlouisfed.org/docs/api/api_key.html). Without it the public download is used, which does not answer every hosting provider (Vercel timed out) |
+| Steadier innovation data | `GITHUB_TOKEN` with no permissions, for a higher limit |
 | Accounts, saved runs, background jobs | the Supabase values and `CRON_SECRET`, then apply `supabase/migrations` |
 | Plain-language parsing and write-up by a model | `LLM_PROVIDER`, its key, and both model names |
 
-Other live sources (GDELT, FRED, Wikimedia, Hacker News, Federal Register, GitHub) need no key.
+Other live sources (GDELT, Wikimedia, Hacker News, Federal Register, GitHub) need no key.
 
 ## How it works
 `mission + memory -> sources in parallel -> model stack L1 to L6 -> readout -> memory`

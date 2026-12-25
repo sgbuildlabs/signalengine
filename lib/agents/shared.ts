@@ -24,7 +24,7 @@ export type Agent = (ctx: AgentContext) => Promise<AgentOutput>;
 
 /** Reasons a source has nothing to offer. The code is stored first in `errors` and drives the plain-language message. */
 export type IssueCode =
-  | 'not_connected' | 'not_applicable' | 'not_listed' | 'no_page' | 'no_results' | 'too_short'
+  | 'not_connected' | 'not_applicable' | 'not_listed' | 'no_page' | 'no_account' | 'no_results' | 'too_short'
   | 'rate_limited' | 'timeout' | 'unavailable' | 'unexpected' | 'incomplete';
 
 export class AgentIssue extends Error {
@@ -43,7 +43,7 @@ export function describeError(e: unknown): { code: IssueCode; text: string } {
 export function statusFor(code: IssueCode): AgentStatus {
   if (code === 'rate_limited') return 'rate_limited';
   if (code === 'not_applicable') return 'skipped';
-  if (code === 'not_listed' || code === 'no_page' || code === 'no_results' || code === 'too_short') return 'no_data';
+  if (code === 'not_listed' || code === 'no_page' || code === 'no_account' || code === 'no_results' || code === 'too_short') return 'no_data';
   return 'failed';
 }
 
@@ -160,6 +160,44 @@ export function nameTokens(s: string): string[] {
 }
 export const startsWithTokens = (full: string[], prefix: string[]) =>
   prefix.length > 0 && prefix.length <= full.length && prefix.every((t, i) => full[i] === t);
+
+/** "The Boeing Company" -> "Boeing", "Nike, Inc." -> "Nike": the part of a company name that people actually write. */
+export function coreName(name: string): string {
+  const core = nameTokens(name).join(' ');
+  const same = (w: string[]) => w.length > 0 && nameTokens(w.join(' ')).join(' ') === core;
+  let words = phrase(name).replace(/[‘’]/g, "'").split(' ');
+  while (same(words.slice(0, -1))) words = words.slice(0, -1);
+  if (same(words.slice(1))) words = words.slice(1);
+  return words.join(' ').replace(/[^\p{L}\p{N}]+$/u, '');
+}
+
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Joining instructions, not news about the vendor: "held via Zoom", "using Microsoft Teams". */
+const CONFERENCING = /\b(?:(?:Microsoft|MS)\s+Teams|Google\s+Meet|(?:via|by|on|through|using|over)\s+(?:the\s+)?(?:Zoom(?:Gov)?|(?:Cisco\s+)?Webex))\b/gi;
+const COMPANY_CUE = /^(?:['’]s\b|,?\s+(?:Inc|Incorporated|Corp|Corporation|Co|Company|LLC|Ltd|PLC|N\.A|U\.?S\.?A?|International|Holdings|Group)\b)/i;
+
+/**
+ * Picks the texts that name the target, as opposed to mentioning it in passing somewhere in a long document.
+ * Looks at all texts together: if a company's name also turns up in lowercase ("visa", "target"), it is an ordinary
+ * word, and then only "Visa Inc." and the like count, not "Visa Waiver Program".
+ */
+export function aboutTarget(name: string, company: boolean, texts: string[]): boolean[] {
+  const words = (company ? coreName(name) : phrase(name).replace(/[‘’]/g, "'")).split(/[\s,&-]+/)
+    .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w, i) => w && !(company && i > 0 && /^and$/i.test(w)));
+  if (words.length === 0) return texts.map(() => false);
+  const parts = words.map(escaped);
+  // Themes may be typed in the singular or plural.
+  if (!company) parts.push(parts.pop()!.replace(/(?:ies|y)$/i, '(?:y|ies)').replace(/([^s)])s$|(?<=[^)])$/i, '$1s?'));
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('[\\s,.&-]+(?:and\\s+)?')}(?![\\p{L}\\p{N}])`, 'giu');
+  const isTool = phrase(name).replace(CONFERENCING, '').trim() === '';
+  const hits = texts.map((t) => {
+    const text = isTool ? t : t.replace(CONFERENCING, ' ');
+    return [...text.matchAll(pattern)].map((m) => ({ lower: m[0] === m[0].toLowerCase() && /\p{L}/u.test(m[0]), cue: COMPANY_CUE.test(text.slice(m.index + m[0].length)) }));
+  });
+  if (!company) return hits.map((h) => h.length > 0);
+  const ordinary = words.length === 1 && hits.some((h) => h.some((x) => x.lower));
+  return hits.map((h) => h.some((x) => !x.lower && (!ordinary || x.cue)));
+}
 
 /** Leave `supports` out when the item backs every signal of its source. */
 export const evidence = (source: SourceId, id: string, title: string, url: string, published: string | null, supports?: string[]): EvidenceItem =>

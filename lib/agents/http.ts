@@ -16,6 +16,8 @@ export interface HttpOptions {
   source: string;
   /** 0 or unset disables caching; required for anything carrying a secret in its response. */
   ttlSeconds?: number;
+  /** Remember a 404 for this long, where "does not exist" is itself an answer. */
+  missingTtlSeconds?: number;
   limit?: RateLimit;
   headers?: Record<string, string>;
   method?: 'GET' | 'POST';
@@ -52,7 +54,7 @@ export class HttpError extends Error {
 }
 
 export const ALLOWED_HOSTS = new Set([
-  'data.sec.gov', 'www.sec.gov', 'api.gdeltproject.org', 'fred.stlouisfed.org', 'wikimedia.org', 'en.wikipedia.org',
+  'data.sec.gov', 'www.sec.gov', 'api.gdeltproject.org', 'fred.stlouisfed.org', 'api.stlouisfed.org', 'wikimedia.org', 'en.wikipedia.org',
   'hn.algolia.com', 'www.federalregister.gov', 'api.github.com', 'oauth.reddit.com', 'www.reddit.com',
 ]);
 export const USER_AGENT = 'signal-engine/1.0';
@@ -168,7 +170,8 @@ export function createHttpClient(deps: HttpDeps): HttpClient {
         }
       }
       if (opts.signal?.aborted || attempt >= retries || delay > maxWaitMs) throw error;
-      await wait(delay, opts.signal);
+      // Running out of time while waiting to retry: the first problem is the one worth reporting.
+      await wait(delay, opts.signal).catch(() => { throw error; });
     }
   }
 
@@ -181,7 +184,13 @@ export function createHttpClient(deps: HttpDeps): HttpClient {
       const hit = await deps.cache.get(key).catch(() => null);
       if (hit !== null && hit !== undefined) return hit as T;
     }
-    const value = parse(await request(url, opts), url.hostname);
+    const missing = opts.missingTtlSeconds ?? 0;
+    if (missing > 0 && await deps.cache.get(`missing-${key}`).catch(() => null)) throw new HttpError('http', `${url.hostname}: HTTP 404`, 404);
+    const body = await request(url, opts).catch(async (e: unknown) => {
+      if (missing > 0 && e instanceof HttpError && e.status === 404) await deps.cache.set(`missing-${key}`, true, missing, opts.source).catch(() => undefined);
+      throw e;
+    });
+    const value = parse(body, url.hostname);
     if (ttl > 0) await deps.cache.set(key, value, ttl, opts.source).catch(() => undefined);
     return value;
   }

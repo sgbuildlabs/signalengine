@@ -1,5 +1,6 @@
+import { z } from 'zod';
 import { describeError, type Agent, DAY, evidence, isoDate, type Measurement, MIN_HISTORY, output, trailingWindows, windowDays } from './shared';
-import { HttpError } from './http';
+import { fetchJson, HttpError, type HttpOptions } from './http';
 
 const SERIES = [
   { id: 'INDPRO', type: 'industrial_output', title: 'Industrial production index', monthly: true },
@@ -14,12 +15,29 @@ export interface Observation { day: number; value: number }
 export function parseFredCsv(csv: string, id: string): Observation[] {
   const [header = '', ...lines] = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
   if (!/^"?(observation_date|DATE)"?,/i.test(header) || !header.includes(id)) throw new HttpError('schema', 'fred.stlouisfed.org: reply was not the expected table');
-  return lines.flatMap((line) => {
-    const [date, raw = ''] = line.split(',').map((c) => c.trim().replace(/"/g, ''));
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date) : NaN;
-    const value = raw === '' || raw === '.' ? NaN : Number(raw);
-    return Number.isFinite(day) && Number.isFinite(value) ? [{ day, value }] : [];
-  }).sort((a, b) => a.day - b.day);
+  return toObservations(lines.map((line) => {
+    const [date, value = ''] = line.split(',').map((c) => c.trim().replace(/"/g, ''));
+    return { date, value };
+  }));
+}
+
+const observationsSchema = z.object({ observations: z.array(z.object({ date: z.string(), value: z.string() })) });
+
+const toObservations = (rows: Array<{ date: string; value: string }>): Observation[] => rows.flatMap(({ date, value: raw }) => {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date) : NaN;
+  const value = raw === '' || raw === '.' ? NaN : Number(raw);
+  return Number.isFinite(day) && Number.isFinite(value) ? [{ day, value }] : [];
+}).sort((a, b) => a.day - b.day);
+
+/** With a key: the official service. Without one: the public chart download, which does not answer every hosting provider. */
+async function fetchSeries(ctx: Parameters<Agent>[0], id: string, from: string): Promise<Observation[]> {
+  const opts: HttpOptions = { source: 'FRED', ttlSeconds: 6 * 3600, limit: { max: 60, windowSeconds: 60 }, signal: ctx.signal, timeoutMs: 8_000 };
+  const key = process.env.FRED_API_KEY?.trim();
+  if (key) {
+    const params = new URLSearchParams({ series_id: id, api_key: key, file_type: 'json', observation_start: from });
+    return toObservations((await fetchJson(ctx.http, `https://api.stlouisfed.org/fred/series/observations?${params}`, observationsSchema, { ...opts, retries: 1 })).observations);
+  }
+  return parseFredCsv(await ctx.http.text(`https://fred.stlouisfed.org/graph/fredgraph.csv?${new URLSearchParams({ id, cosd: from })}`, { ...opts, retries: 0 }), id);
 }
 
 /** Monthly readings are dated the 1st but describe the whole month. */
@@ -55,9 +73,7 @@ export const fred: Agent = async (ctx) => {
   const days = windowDays(ctx.mission.horizon_days);
   const from = `${ctx.now.getUTCFullYear() - 2}-01-01`;
   const results = await Promise.allSettled(SERIES.map(async (s) => {
-    const csv = await ctx.http.text(`https://fred.stlouisfed.org/graph/fredgraph.csv?${new URLSearchParams({ id: s.id, cosd: from })}`,
-      { source: 'FRED', ttlSeconds: 6 * 3600, limit: { max: 60, windowSeconds: 60 }, signal: ctx.signal });
-    const obs = parseFredCsv(csv, s.id).filter((o) => o.day <= ctx.now.getTime());
+    const obs = (await fetchSeries(ctx, s.id, from)).filter((o) => o.day <= ctx.now.getTime());
     const url = `https://fred.stlouisfed.org/series/${s.id}`;
     const m = s.monthly ? monthlyMeasurement(s.type, obs, url) : dailyMeasurement(s.type, obs, days, url);
     return { s, m, url, examined: obs.length };

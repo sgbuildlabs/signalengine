@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { signalKey } from '@/lib/types/keys';
 import {
   assertNoLeakage, backtest, concentrationPenalty, effectiveWeight, foldCusum, l1Normalize, l25Cusum, l2TimeDynamics,
   l3CrossSignal, l4BayesUpdate, l5Composite, l5Weigh, l6Package, missionRelevance, scoreBand, updateWeightState,
@@ -302,4 +303,15 @@ test('helpers', () => {
   assert.equal(directionHit(1, 2, 0), false);
   assert.match(stableId('a', 1), /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(new Set(Array.from({ length: 5000 }, (_, i) => stableId('x', i))).size, 5000);
+});
+
+test('L1: one occurrence of something rare is minor, a surge is not', () => {
+  const read = (type: string, raw: number, h: number[]) => {
+    const s = sig({ signal_type: type, raw_value: raw });
+    return l1Normalize([s], { [signalKey(s)]: h })[0].z_score;
+  };
+  assert.ok(read('regulatory_activity', 1, [0, 0, 0, 1, 0, 0, 0, 0])! < 1);
+  assert.equal(read('regulatory_activity', 40, [0, 0, 0, 1, 0, 0, 0, 0]), 4);
+  assert.ok(read('regulatory_activity', 7, [2, 3, 1, 4, 2, 3, 2, 3])! > 2);
+  assert.ok(read('credit_spread', 1, [0.1, 0.2, 0.1, 0.2, 0.1])! > 2);
 });
