@@ -15,13 +15,21 @@ export class RunPausedError extends Error {
   constructor() { super('Run paused: time budget reached'); this.name = 'RunPausedError'; }
 }
 
+/** Every request made through the result also stops with `signal`. */
+const stoppable = (http: HttpClient, signal: AbortSignal): HttpClient => {
+  const both = (own?: AbortSignal) => (own ? AbortSignal.any([own, signal]) : signal);
+  return { json: (url, o) => http.json(url, { ...o, signal: both(o.signal) }), text: (url, o) => http.text(url, { ...o, signal: both(o.signal) }) };
+};
+
 export async function executeRun(input: {
   runId: string; parentRunId?: string | null; mission: Mission; evidenceMode: EvidenceMode; storageMode: StorageMode;
   memory: EntityMemory; now: Date; http?: HttpClient; done?: AgentResult[];
   onAgentResult?(r: AgentResult): void | Promise<void>; emit(e: RunEvent): void | Promise<void>;
   startSeq?: number; deadlineMs?: number;
+  /** Stops the run when nobody is waiting for it any more. */
+  signal?: AbortSignal;
 }): Promise<RunRecord> {
-  const { runId, mission, memory, now } = input;
+  const { runId, mission, memory, now, signal } = input;
   let seq = input.startSeq ?? 0;
   // Agents report concurrently; a chain keeps events in order for the reader.
   let tail: Promise<void> = Promise.resolve();
@@ -30,16 +38,19 @@ export async function executeRun(input: {
     tail = tail.then(() => input.emit(event));
     return tail;
   };
-  const checkDeadline = () => { if (input.deadlineMs && Date.now() > input.deadlineMs) throw new RunPausedError(); };
+  const checkpoint = () => {
+    signal?.throwIfAborted();
+    if (input.deadlineMs && Date.now() > input.deadlineMs) throw new RunPausedError();
+  };
 
   await emit('milestone', 'planning', `Working out where to look for ${mission.target}`, 0.03);
-  const entity = await resolveEntity({ target: mission.target, targetType: mission.target_type, mode: input.evidenceMode, http: input.http });
-  checkDeadline();
+  const entity = await resolveEntity({ target: mission.target, targetType: mission.target_type, mode: input.evidenceMode, http: input.http && signal ? stoppable(input.http, signal) : input.http });
+  checkpoint();
 
   let finished = input.done?.length ?? 0;
   const total = Object.keys(SOURCES).length;
   const results = await runAgents({
-    entity, mission, now, mode: input.evidenceMode, snapshot: memory.run_count, http: input.http, done: input.done,
+    entity, mission, now, mode: input.evidenceMode, snapshot: memory.run_count, http: input.http, done: input.done, signal,
     onStart: (source: SourceId) => emit('agent_update', 'fetching', SOURCES[source].activity, 0.05 + (finished / total) * 0.6, source, { state: 'started' }),
     onResult: async (r) => {
       finished++;
@@ -52,7 +63,7 @@ export async function executeRun(input: {
     },
   });
   await tail;
-  checkDeadline();
+  checkpoint();
 
   const sources = results.map(outcomeOf);
   const raw_signals = results.flatMap((r) => r.signals);
@@ -70,6 +81,7 @@ export async function executeRun(input: {
   const llm = getLlmClient('orchestrator');
   if (llm && raw_signals.length) {
     await emit('narration', 'finalizing', 'Writing it up in plain language', 0.93);
+    signal?.throwIfAborted();
     readout = await narrate({ mission, readout, output: model.output, llm });
   }
   const record: RunRecord = {

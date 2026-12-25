@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { HttpError } from '@/lib/api/http';
 import { supabaseAnonKey, supabaseServiceKey, supabaseUrl } from '@/lib/storage/config';
 
 const auth = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
@@ -22,5 +23,9 @@ export async function getUserFromRequest(req: Request): Promise<{ id: string } |
   const token = /^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1];
   if (!token) return null;
   const { data, error } = await createClient(url, anonKey, { auth }).auth.getUser(token);
-  return error || !data.user ? null : { id: data.user.id };
+  if (!error) return { id: data.user.id };
+  // Only a real rejection means "signed out". An unreachable or busy auth service says nothing about the user.
+  const { status = 0 } = error;
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429) return null;
+  throw new HttpError(503, 'We could not check your sign-in just now. Please try again.');
 }

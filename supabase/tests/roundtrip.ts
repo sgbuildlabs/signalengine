@@ -14,11 +14,13 @@ import { applyRunToMemory } from '@/lib/storage/memory-reducer';
 import { createSupabaseCache, createSupabaseLimiter } from '@/lib/storage/supabase-http';
 import { createSupabaseStore } from '@/lib/storage/supabase-store';
 import { emptyMemory, memoryEntityKey } from '@/lib/types/keys';
-import { agentResult, hypothesis, makeChallenge, makeRecord, mission, runId, USER_A, USER_B } from './fixtures';
+import { agentResult, hypothesis, makeChallenge, makeOutage, makeRecord, mission, runId, USER_A, USER_B } from './fixtures';
 
 function sql(query: string, vars: Record<string, string> = {}): any {
-  const args = ['-XqtA', '-v', 'ON_ERROR_STOP=1', ...Object.entries(vars).flatMap(([k, v]) => ['-v', `${k}=${v}`])];
-  const out = execFileSync('psql', args, { input: `set role service_role; select to_jsonb(q) from (${query}) q;`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  // Values travel in the script itself: a whole run record is too long for a command-line argument.
+  const filled = query.replace(/:'(\w+)'/g, (_, k: string) => `$value$${vars[k]}$value$`);
+  const input = `set role service_role; select to_jsonb(q) from (${filled}) q;`;
+  const out = execFileSync('psql', ['-XqtA', '-v', 'ON_ERROR_STOP=1'], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   return out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 const psqlClient = {
@@ -91,6 +93,11 @@ async function main() {
   assert.deepEqual(await load(), expected);
   ok('challenges are saved and never change memory');
 
+  assert.equal((await client.rpc('save_run_record', { p_user_id: USER_A, p_payload: { ...buildSavePayload(makeOutage(7, 102)), memory: forged.memory } })).error, null);
+  assert.equal(counts().n, before.n + 3);
+  assert.deepEqual(await load(), expected);
+  ok('a run without evidence is saved but never becomes the baseline');
+
   // Older evidence arriving late must not replace what newer evidence taught.
   await store.saveRecord(USER_A, makeRecord(5, 50));
   const late = await load();
@@ -115,9 +122,24 @@ async function main() {
   const left = await load();
   assert.deepEqual([left.run_count, left.forecasts.map((f) => f.run_id)], [1, [runId(1)]]);
   await store.deleteRun(USER_A, runId(1));
-  assert.deepEqual(await load(), emptyMemory());
+  assert.deepEqual(await load(), emptyMemory(), 'although the outage is still there');
+  await store.deleteRun(USER_A, runId(7));
   assert.deepEqual(counts(), { s: 0, m: 0, r: 0, o: 0, n: 0 });
   ok('deleting runs removes artifacts and, with the last one, the memory');
+
+  const month = { ...mission, horizon_days: 30 as const };
+  for (const [n, over] of [[1, {}], [2, { mission: month }], [3, { evidence_mode: 'demo' }], [4, { mission: { ...mission, business_question: 'risk' } }]] as const) {
+    await store.saveRecord(USER_A, makeRecord(n, n, over));
+  }
+  await store.saveRecord(USER_A, makeChallenge(5, 1));
+  await store.saveRecord(USER_B, makeRecord(6));
+  await store.deleteSubject({ userId: USER_A, entityKey: memoryEntityKey(mission.target, 'live'), missionType: 'growth' });
+  assert.deepEqual(sql('select run_id from public.runs order by 1').map((r: any) => r.run_id), [3, 4, 6].map(runId));
+  for (const t of ['beliefs', 'weights', 'forecasts', 'hypotheses']) assert.equal(sql(`select 1 from public.${t}`).length, 3, t);
+  for (const m of [mission, month]) assert.deepEqual(await store.loadMemory({ userId: USER_A, entityKey: memoryEntityKey(mission.target, 'live'), mission: m }), emptyMemory());
+  for (const n of [3, 4]) await store.deleteRun(USER_A, runId(n));
+  await store.deleteRun(USER_B, runId(6));
+  ok('deleting a subject covers every time window and leaves other subjects alone');
 
   await realRuns();
   if (viaPostgrest) await throughPostgrest();

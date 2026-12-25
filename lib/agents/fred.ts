@@ -69,6 +69,6 @@ export const fred: Agent = async (ctx) => {
     : r.value.m ? [] : [`incomplete: too few readings for ${r.value.s.id}`]));
   const used = ok.flatMap((r) => (r.m ? [{ ...r, m: r.m }] : []));
   return output(ctx, used.map((r) => r.m),
-    used.map((r) => evidence('FRED', r.s.id, `${r.s.title}, latest reading ${isoDate(Date.parse(r.m.timestamp))}`, r.url, r.m.timestamp)),
+    used.map((r) => evidence('FRED', r.s.id, `${r.s.title}, latest reading ${isoDate(Date.parse(r.m.timestamp))}`, r.url, r.m.timestamp, [r.s.type])),
     errors, ok.reduce((n, r) => n + r.examined, 0));
 };

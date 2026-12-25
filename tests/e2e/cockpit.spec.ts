@@ -94,3 +94,54 @@ test('nothing scrolls sideways', async ({ page }) => {
   await openTemplate(page);
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
+
+const askFor = async (page: Page, text: string) => { await page.getByLabel('Challenge this view').fill(text); await page.keyboard.press('Enter'); };
+
+test('replies to a question appear where the reader is looking', async ({ page }) => {
+  await openTemplate(page);
+  await page.getByRole('heading', { name: 'Why we think so' }).scrollIntoViewIfNeeded();
+  await askFor(page, 'sing me a song');
+  await expect(page.locator('.ask .notice')).toBeInViewport();
+  await askFor(page, 'show 90 days');
+  await expect(page.locator('.ask .notice')).toHaveText(/already looks 90 days ahead/);
+});
+
+test('a new result starts at the top with focus on its heading', async ({ page }) => {
+  await openTemplate(page);
+  await page.getByRole('button', { name: 'Why?' }).click();
+  await page.getByRole('button', { name: 'Run again' }).click();
+  await expect(page.getByText(/The overall picture (is unchanged|moved)/)).toBeVisible({ timeout: 20_000 });
+  await expect(h1(page)).toBeInViewport();
+  await expect(h1(page)).toBeFocused();
+});
+
+test('back, forward and stop never lose a readout', async ({ page }) => {
+  await openTemplate(page);
+  await askFor(page, 'look 180 days ahead');
+  await expect(h1(page)).toHaveText('Northwind Retail: 90 days and 180 days, side by side', { timeout: 20_000 });
+  await page.reload();
+  await expect(h1(page)).toHaveText('Northwind Retail: 90 days and 180 days, side by side');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible();
+  await page.goBack();
+  await expect(h1(page)).toHaveText('Know what is changing before you walk in');
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible();
+  await page.route('**/api/runs/stream', () => undefined);
+  await page.getByRole('button', { name: 'Run again' }).click();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible();
+});
+
+test('damaged saved data does not lock anyone out', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => { localStorage.setItem('signal-engine:runs:v1', '[{"run_id":"x","readout":{},"model":{}}]'); localStorage.setItem('signal-engine:memory:v1', '"oops"'); });
+  await openTemplate(page);
+});
+
+test('the page opens on the composer', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  await openSetup(page);
+  await expect(page.getByLabel('What are you walking into?')).toBeInViewport();
+});

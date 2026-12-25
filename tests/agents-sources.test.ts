@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { edgar, marginSeries, toQuarters, yearOnYear } from '@/lib/agents/edgar';
+import { edgar, marginSeries, mergeTags, toQuarters, yearOnYear } from '@/lib/agents/edgar';
 import { displayName, findWikipediaTitle, matchCompany, resolveEntity } from '@/lib/agents/entity';
 import { fedreg } from '@/lib/agents/fedreg';
 import { fred, parseFredCsv } from '@/lib/agents/fred';
@@ -8,6 +8,8 @@ import { gdelt, gdeltQuery } from '@/lib/agents/gdelt';
 import { github } from '@/lib/agents/github';
 import { hackernews, monthWindows } from '@/lib/agents/hackernews';
 import { outcomeOf, runAgents } from '@/lib/agents';
+import { createHttpClient } from '@/lib/agents/http';
+import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
 import { reddit } from '@/lib/agents/reddit';
 import { type Agent, countWindows, nameTokens, trailingWindows } from '@/lib/agents/shared';
 import { wikimedia } from '@/lib/agents/wikimedia';
@@ -68,6 +70,14 @@ test('company matching: exact names, share classes, tickers, and no guessing', (
   assert.equal(cik('Northwind Retail'), null);
   assert.equal(cik('!!'), null);
   assert.equal(matchCompany('Apple', []), null);
+});
+
+test('a company name wins over another company\'s ticker unless the ticker is marked', () => {
+  const rows = [{ cik_str: 47217, ticker: 'HPQ', title: 'HP INC' }, { cik_str: 46765, ticker: 'HP', title: 'Helmerich & Payne, Inc.' }];
+  assert.equal(matchCompany('HP', rows)?.ticker, 'HPQ');
+  assert.equal(matchCompany('HP', rows)?.byTicker, false);
+  assert.equal(matchCompany('$HP', rows)?.ticker, 'HP');
+  assert.equal(matchCompany('HPQ', rows)?.ticker, 'HPQ');
 });
 
 test('a one-word partial match is not trusted for a small company', () => {
@@ -198,6 +208,7 @@ test('EDGAR: three signals, native periods, links to filings', async () => {
   assert.ok(r.series.every((s) => s.points.length >= 8));
   assert.equal(r.evidence[0].url, 'https://www.sec.gov/Archives/edgar/data/1/000000000126000001/exm-1.htm');
   assert.match(r.evidence[1].title, /Leadership or board change \(8-K\)/);
+  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['material_events'], ['material_events'], ['material_events'], ['revenue_growth', 'operating_margin'], ['material_events']]);
   assert.ok(calls.every((c) => (c.init.headers as Record<string, string>)['User-Agent'].startsWith('test-agent')));
 });
 
@@ -207,6 +218,46 @@ test('EDGAR: periods older than the listed filings are unknown, not zero', async
   const r = await run(edgar, secHandler({ submissions: submissions(rows, [{ name: 'more.json' }]) }), listed).result;
   const events = r.series.find((s) => s.signal_type === 'material_events')!;
   assert.deepEqual(events.points.map((p) => p.value), [30, 30, 30, 30, 30]);
+});
+
+test('EDGAR: the latest periodic report is kept when newer announcements would crowd it out', async () => {
+  process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
+  const rows = [...Array.from({ length: 6 }, (_, i) => ({ form: '8-K', date: iso(TODAY - (i + 1) * DAY) })), { form: '10-Q', date: '2026-05-01' }, { form: '10-K', date: '2026-02-01' }];
+  const r = await run(edgar, secHandler({ submissions: submissions(rows) }), listed).result;
+  assert.equal(r.evidence.length, 5);
+  assert.deepEqual(r.evidence.filter((e) => e.signal_types!.includes('revenue_growth')).map((e) => e.published_at), ['2026-05-01']);
+});
+
+test('EDGAR: months before a new registrant owed any 8-K are unknown, not zero', async () => {
+  process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
+  const steady = (months: number) => [
+    ...Array.from({ length: months * 3 }, (_, i) => ({ form: '8-K', date: iso(TODAY - (i * 10 + 1) * DAY) })),
+    { form: 'S-1', date: iso(TODAY - 400 * DAY) }];
+  const four = await run(edgar, secHandler({ submissions: submissions(steady(4)) }), listed).result;
+  assert.ok(!four.signals.some((s) => s.signal_type === 'material_events'));
+  assert.ok(four.errors.some((e) => /^incomplete: .*filing history/.test(e)));
+  const seven = await run(edgar, secHandler({ submissions: submissions(steady(7)) }), listed).result;
+  assert.deepEqual(new Set(seven.series.find((s) => s.signal_type === 'material_events')!.points.map((p) => p.value)), new Set([3]));
+});
+
+test('EDGAR: a change of revenue tag keeps growth and margin; tags that disagree are never mixed', async () => {
+  process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
+  const value = (y: number, q: number) => 1000 * 1.1 ** (y - 2022) + q;
+  const old = quarterRows(2021, '2025-12-31', value);
+  const fresh: Row[] = [['2025-01-01', '2025-03-31', value(2025, 0), '2026-05-01'], ['2026-01-01', '2026-03-31', value(2026, 0), '2026-05-01']];
+  const tag = 'RevenueFromContractWithCustomerExcludingAssessedTax';
+  const r = await run(edgar, secHandler({ [tag]: concept(tag, old), Revenues: concept('Revenues', fresh) }), listed).result;
+  assert.equal(r.status, 'success', r.errors.join());
+  const growth = r.signals.find((s) => s.signal_type === 'revenue_growth')!;
+  assert.ok(Math.abs(growth.raw_value - 10) < 0.1);
+  assert.equal(r.series.find((s) => s.signal_type === 'revenue_growth')!.points.length, 12);
+  assert.ok(r.signals.some((s) => s.signal_type === 'operating_margin'));
+
+  const [a, b] = [toQuarters(facts(old)), toQuarters(facts(fresh))];
+  assert.equal(mergeTags([a, [], b]).length, a.length + 1);
+  assert.deepEqual(mergeTags([a.map((q) => ({ ...q, value: q.value * 1.05 })), b]), b);
+  assert.deepEqual(mergeTags([a.slice(0, 4), b]), b);
+  assert.deepEqual(mergeTags([[], []]), []);
 });
 
 test('EDGAR: missing figures or one failed call give a partial result; total failure throws', async () => {
@@ -245,7 +296,7 @@ test('GDELT: window means, tone weighted by coverage, today ignored, calls space
   assert.equal(r.series[0].points.length, 11);
   assert.deepEqual(r.evidence.map((e) => [e.url, e.published_at]), [['https://news.example/a', '2026-06-09T10:15:00.000Z']]);
   assert.equal(calls[0].url.searchParams.get('query'), '"Example Corp"');
-  assert.deepEqual(calls.map((c) => c.url.searchParams.get('mode')), ['timelinevol', 'timelinetone', 'artlist']);
+  assert.deepEqual(calls.map((c) => c.url.searchParams.get('mode')), ['timelinevol', 'artlist', 'timelinetone']);
   assert.equal(waits.length, 2);
   assert.ok(waits.every((w) => w >= 5000));
 });
@@ -260,6 +311,23 @@ test('GDELT: plain-text refusals, empty replies and late failures', async () => 
   const r = await run(gdelt, (u) => (u.searchParams.get('mode') === 'timelinevol' ? gdeltTimeline('v', () => 1) : new Response('', { status: 404 }))).result;
   assert.equal(r.status, 'partial');
   assert.deepEqual(r.signals.map((s) => s.signal_type), ['news_velocity']);
+});
+
+test('GDELT: a failing tone request costs neither the articles nor a link to the data, and the reverse', async () => {
+  const failing = (bad: string) => run(gdelt, (u) => {
+    const mode = u.searchParams.get('mode');
+    if (mode === bad) return new Response('', { status: 500 });
+    return mode === 'artlist' ? { articles: [{ url: 'https://news.example/a', title: 'Example story' }] } : gdeltTimeline('x', () => 1);
+  }).result;
+  const noTone = await failing('timelinetone');
+  assert.equal(noTone.status, 'partial');
+  assert.equal(noTone.evidence.length, 1);
+  const link = new URL(noTone.signals[0].source_url!);
+  assert.equal(link.hostname, 'api.gdeltproject.org');
+  assert.deepEqual(['mode', 'format', 'query'].map((k) => link.searchParams.get(k)), ['timelinevol', 'html', '"Example Corp"']);
+  const noArticles = await failing('artlist');
+  assert.equal(noArticles.status, 'partial');
+  assert.deepEqual(noArticles.signals.map((s) => s.signal_type), ['news_velocity', 'news_tone']);
 });
 
 test('GDELT: queries carry no operators', () => {
@@ -292,6 +360,7 @@ test('FRED: three indicators in their own rhythm, gaps ignored, no key needed', 
   assert.ok(by.credit_spread.points.every((p) => p.value >= 1.5 && p.value <= 2));
   assert.deepEqual(calls.map((c) => c.url.searchParams.get('id')).sort(), ['BAA10Y', 'INDPRO', 'JTS540099JOL']);
   assert.equal(r.evidence[0].url, 'https://fred.stlouisfed.org/series/INDPRO');
+  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['industrial_output'], ['credit_spread'], ['services_job_openings']]);
 });
 
 test('FRED: tolerates the older header, refuses a web page, survives one bad series', async () => {
@@ -331,7 +400,7 @@ test('Wikimedia: a feed that stopped counts as zero recent views; new pages and 
 test('Hacker News: quoted phrase, counts per window, hiring by month', async () => {
   const { result, calls } = run(hackernews, (u) => {
     const [from] = u.searchParams.get('numericFilters')!.match(/\d+/g)!.map(Number);
-    const current = from * 1000 >= TODAY - 31 * DAY;
+    const current = from * 1000 >= Date.parse('2026-05-08');
     return u.searchParams.get('tags') === 'comment' ? { nbHits: current ? 9 : 4, hits: [] }
       : { nbHits: from * 1000 >= TODAY - 14 * DAY ? 12 : 3, hits: u.searchParams.get('hitsPerPage') === '5' ? [{ objectID: '42', title: 'Example Corp opens its API', url: 'https://x.example', created_at: '2026-06-08T10:00:00Z', points: 88 }] : [] };
   });
@@ -342,17 +411,27 @@ test('Hacker News: quoted phrase, counts per window, hiring by month', async () 
   assert.equal(r.evidence[0].url, 'https://news.ycombinator.com/item?id=42');
   assert.equal(calls[0].url.searchParams.get('query'), '"Example Corp"');
   assert.equal(calls.length, 18);
+  assert.deepEqual(r.evidence[0].signal_types, ['community_discussion']);
+  // Each link repeats the search and period behind its own number.
+  const links = r.signals.map((s) => Object.fromEntries(new URL(s.source_url!).searchParams));
+  const secs = (d: string) => String(Date.parse(d) / 1000);
+  assert.deepEqual(links, [
+    { q: '"Example Corp"', type: 'story', dateRange: 'custom', dateStart: secs('2026-05-27'), dateEnd: secs('2026-06-10') },
+    { q: '"Example Corp" hiring', type: 'comment', dateRange: 'custom', dateStart: secs('2026-05-08'), dateEnd: secs('2026-06-08') }]);
 });
 
-test('Hacker News: month windows touch, and each holds exactly one first of the month', () => {
-  for (const day of ['2026-03-31', '2026-06-10', '2028-02-29', '2026-01-15']) {
+test('Hacker News: month windows touch, end by today, and each holds exactly one first-weekday thread', () => {
+  for (const [day, end] of [['2026-08-03', '2026-07-08'], ['2026-11-02', '2026-10-08'], ['2026-03-02', '2026-02-08'], ['2026-06-10', '2026-06-08'], ['2026-06-08', '2026-06-08'], ['2026-01-05', '2025-12-08'], ['2028-02-29', '2028-02-08']]) {
     const w = monthWindows(Date.parse(day), 8);
-    assert.equal(iso(w[0].end), day);
+    assert.equal(iso(w[0].end), end);
     for (let i = 0; i < w.length; i++) {
       if (i) assert.equal(w[i].end, w[i - 1].start, day);
-      let firsts = 0;
-      for (let d = w[i].start; d < w[i].end; d += DAY) if (new Date(d).getUTCDate() === 1) firsts++;
-      assert.equal(firsts, 1, `${day} window ${i}`);
+      let threads = 0;
+      for (let d = w[i].start; d < w[i].end; d += DAY) {
+        const [date, weekday] = [new Date(d).getUTCDate(), new Date(d).getUTCDay()];
+        if ((date === 1 && weekday >= 1 && weekday <= 5) || (weekday === 1 && (date === 2 || date === 3))) threads++;
+      }
+      assert.equal(threads, 1, `${day} window ${i}`);
     }
   }
 });
@@ -380,24 +459,43 @@ test('Federal Register: inclusive dates without today, quoted term, results may 
 
 // ---------- GitHub ----------
 const repos = (n: number, incomplete = false) => ({ total_count: n, incomplete_results: incomplete, items: [{ full_name: 'a/b', html_url: 'https://github.com/a/b', description: null, created_at: '2026-06-01T00:00:00Z' }] });
-test('GitHub: nine requests, no token needed, token used when present', async () => {
+test('GitHub: five requests without a token, nine with one', async () => {
   const anon = run(github, () => repos(5));
   const r = await anon.result;
   assert.equal(r.status, 'success');
-  assert.equal(anon.calls.length, 9);
+  assert.equal(anon.calls.length, 5);
+  assert.equal(r.series[0].points.length, 4);
   assert.equal(anon.waits.length, 0);
   assert.equal(anon.calls[0].url.searchParams.get('q'), '"Example Corp" created:2026-05-27..2026-06-09');
   assert.equal((anon.calls[0].init.headers as Record<string, string>).Authorization, undefined);
   process.env.GITHUB_TOKEN = 'test-token';
   const authed = run(github, () => repos(5));
   await authed.result;
+  assert.equal(authed.calls.length, 9);
   assert.equal((authed.calls[0].init.headers as Record<string, string>).Authorization, 'Bearer test-token');
+});
+
+test('GitHub: without a token two runs fit in a minute, and a later one waits for its turn', async () => {
+  let clock = 0;
+  const waits: number[] = [];
+  const now = () => clock;
+  const http = createHttpClient({
+    cache: createMemoryCache(now), limiter: createMemoryLimiter(now), now, fetch: async () => Response.json(repos(5)),
+    sleep: async (ms) => { waits.push(ms); clock += ms; },
+  });
+  for (const at of [0, 12_000, 24_000]) {
+    clock = at;
+    const r = await github({ entity: entity(`Corp ${at}`), mission: mission(), now: NOW, http });
+    assert.equal(r.status, 'success');
+    assert.equal(waits.length > 0, at === 24_000);
+  }
 });
 
 test('GitHub: truncated searches and a limit part-way are partial; an early limit is rate limited', async () => {
   assert.equal((await run(github, () => repos(5, true)).result).status, 'partial');
   const limited = () => new Response('', { status: 429, headers: { 'retry-after': '900' } });
   let n = 0;
+  process.env.GITHUB_TOKEN = 'test-token';
   const late = await run(github, () => (++n > 7 ? limited() : repos(n))).result;
   assert.equal(late.status, 'partial');
   assert.ok(late.series[0].points.length >= 4 && late.series[0].points.length < 8);
@@ -426,6 +524,21 @@ test('Reddit: needs credentials, never caches the token, and shortens windows fo
   })).result;
   assert.equal(busy.signals[0].window_days, 2);
   assert.deepEqual(new Set(busy.series[0].points.map((p) => p.value)), new Set([50]));
+});
+
+test('Reddit: a list that stops near the search cap is not read as complete history', async () => {
+  process.env.REDDIT_CLIENT_ID = 'id';
+  process.env.REDDIT_CLIENT_SECRET = 'secret';
+  // Five posts a day, but the search ends after 250 of them.
+  const r = await run(reddit, (u) => {
+    if (u.hostname === 'www.reddit.com') return { access_token: 't' };
+    const page = Number(u.searchParams.get('after') ?? 0);
+    const children = Array.from({ length: page === 2 ? 50 : 100 }, (_, i) => page * 100 + i)
+      .map((n) => ({ data: { id: `p${n}`, title: `Post ${n}`, permalink: `/r/x/${n}/`, created_utc: (TODAY - (n / 5) * DAY) / 1000 - 60 } }));
+    return { data: { after: page === 2 ? null : String(page + 1), children } };
+  }, entity(), { horizon_days: 30 }).result;
+  assert.equal(r.signals[0].window_days, 5);
+  assert.deepEqual([r.signals[0].raw_value, ...r.series[0].points.map((p) => p.value)], Array(9).fill(25));
 });
 
 // ---------- Everything together ----------
@@ -461,6 +574,7 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
   assert.deepEqual([by.EDGAR.status, by.GDELT.status, by.WIKIMEDIA.status, by.FEDREG.status, by.GITHUB.status, by.REDDIT.status],
     ['failed', 'failed', 'failed', 'success', 'failed', 'skipped']);
   assert.match(outcomeOf(by.EDGAR).message!, /^Not connected yet/);
+  assert.match(outcomeOf({ ...by.GITHUB, status: 'rate_limited', errors: ['rate_limited: x'] }).message!, /only a few requests a minute/);
   assert.equal(outcomeOf(by.FEDREG).message, null);
   for (const r of rs) assert.doesNotMatch(outcomeOf(r).message ?? '', /https?:|SEC_USER|REDDIT_|\bat \/|undefined/);
 });

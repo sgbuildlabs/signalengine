@@ -1,5 +1,6 @@
 // Pure and free of node imports: the browser folds its own runs into memory with this module.
 import type { EntityMemory, Forecast, Hypothesis, PriorRunSummary, RunRecord } from '@/lib/types/contracts';
+import { hasEvidence } from '@/lib/types/keys';
 
 export const MAX_OPEN_FORECASTS = 150;
 export const MAX_RESOLVED_FORECASTS = 50;
@@ -27,6 +28,8 @@ export const isoOrNull = (value: string | null | undefined): string | null => {
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const isChallenge = (r: Pick<RunRecord, 'modification' | 'parent_run_id'>) => r.modification != null || r.parent_run_id != null;
+/** False for a challenge, an unfinished run, or a run whose sources did not report: an outage is not a reading. */
+export const isBaseline = (r: RunRecord) => r.status === 'completed' && !isChallenge(r) && hasEvidence(r.model.output);
 
 export function priorRunOf(record: RunRecord): PriorRunSummary {
   return {
@@ -53,9 +56,9 @@ export function boundHypotheses(hypotheses: Hypothesis[]): Hypothesis[] {
     .slice(0, MAX_HYPOTHESES);
 }
 
-/** null when the run must not teach anything: a challenge, or a run that did not complete. */
+/** null when the run must not teach anything. */
 export function memoryDelta(record: RunRecord): MemoryDelta | null {
-  if (isChallenge(record) || record.status !== 'completed') return null;
+  if (!isBaseline(record)) return null;
   const finished = isoOrNull(record.completed_at) ?? isoOrNull(record.created_at)!;
 
   const newest = new Map<string, string>();
@@ -93,7 +96,7 @@ export function memoryDelta(record: RunRecord): MemoryDelta | null {
   };
 }
 
-/** Folds a finished run into memory. Challenges and repeats of the latest run leave it unchanged. */
+/** Folds a finished run into memory. Challenges, runs without evidence and repeats of the latest run leave it unchanged. */
 export function applyRunToMemory(memory: EntityMemory, record: RunRecord): EntityMemory {
   const delta = memoryDelta(record);
   if (!delta || memory.prior_run?.run_id === record.run_id) return memory;

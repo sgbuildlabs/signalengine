@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { EvidenceItem } from '@/lib/types/contracts';
 import { fetchJson, type HttpOptions } from './http';
 import {
-  type Agent, countMeasurement, countWindows, DAY, describeError, evidence, output, phrase, quoted, startOfDay, trailingWindows, type Window, windowDays,
+  type Agent, countMeasurement, countWindows, describeError, evidence, output, quoted, startOfDay, trailingWindows, type Window, windowDays,
 } from './shared';
 
 const searchSchema = z.object({
@@ -11,17 +11,13 @@ const searchSchema = z.object({
 });
 const HISTORY = 8;
 
-/**
- * Month-long windows ending today. Hiring talk is dominated by a thread posted once a month, so shorter
- * or fixed 30-day windows would swing on whether they happen to contain it.
- */
+/** Hiring talk is dominated by a thread posted on the first weekday of the month; by the 8th it has settled. */
+const SETTLED_DATE = 8;
+/** Complete months from the 8th to the 8th, so every window holds exactly one hiring thread whatever today's date is. */
 export function monthWindows(today: number, history: number): Window[] {
   const d = new Date(today);
-  const back = (months: number) => {
-    const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - months, 1));
-    const lastDate = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-    return first.setUTCDate(Math.min(d.getUTCDate(), lastDate));
-  };
+  const newest = d.getUTCMonth() - (d.getUTCDate() < SETTLED_DATE ? 1 : 0);
+  const back = (months: number) => Date.UTC(d.getUTCFullYear(), newest - months, SETTLED_DATE);
   return Array.from({ length: history + 1 }, (_, i) => ({ start: back(i + 1), end: back(i) }));
 }
 
@@ -30,6 +26,7 @@ export const hackernews: Agent = async (ctx) => {
   const days = windowDays(ctx.mission.horizon_days);
   const opts: HttpOptions = { source: 'HACKERNEWS', ttlSeconds: 12 * 3600, limit: { max: 120, windowSeconds: 60 }, signal: ctx.signal };
   const term = quoted(ctx.entity.name);
+  const hiringQuery = `${term} hiring`;
   const search = (query: string, tags: string, field: string, w: Window, hits: number) =>
     fetchJson(ctx.http, `https://hn.algolia.com/api/v1/search?${new URLSearchParams({
       query, tags, restrictSearchableAttributes: field, advancedSyntax: 'true', typoTolerance: 'false', hitsPerPage: String(hits),
@@ -44,25 +41,28 @@ export const hackernews: Agent = async (ctx) => {
       const r = await search(term, 'story', 'title', w, i === 0 ? 5 : 0);
       if (i === 0) {
         items = r.hits.filter((h) => h.title).map((h) =>
-          evidence('HACKERNEWS', h.objectID, h.title!, `https://news.ycombinator.com/item?id=${encodeURIComponent(h.objectID)}`, h.created_at ?? null));
+          evidence('HACKERNEWS', h.objectID, h.title!, `https://news.ycombinator.com/item?id=${encodeURIComponent(h.objectID)}`, h.created_at ?? null, ['community_discussion']));
       }
       return r.nbHits;
     }),
-    countWindows(months, async (w) => (await search(`${term} hiring`, 'comment', 'comment_text', w, 0)).nbHits),
+    countWindows(months, async (w) => (await search(hiringQuery, 'comment', 'comment_text', w, 0)).nbHits),
   ]);
   if (stories.status === 'rejected' && hiring.status === 'rejected') throw stories.reason;
 
   const errors: string[] = [];
   const found = [];
   let examined = 0;
-  const page = `https://hn.algolia.com/?${new URLSearchParams({ q: phrase(ctx.entity.name), dateRange: 'custom', dateStart: String((today - days * DAY) / 1000), dateEnd: String(today / 1000) })}`;
-  for (const [result, type, spans, length] of [
-    [stories, 'community_discussion', windows, days], [hiring, 'hiring_mentions', months, 30],
+  /** The same search on the public site, for the period behind the number. */
+  const page = (q: string, type: string, w: Window) =>
+    `https://hn.algolia.com/?${new URLSearchParams({ q, type, dateRange: 'custom', dateStart: String(w.start / 1000), dateEnd: String(w.end / 1000) })}`;
+  for (const [result, type, spans, length, url] of [
+    [stories, 'community_discussion', windows, days, page(term, 'story', windows[0])],
+    [hiring, 'hiring_mentions', months, 30, page(hiringQuery, 'comment', months[0])],
   ] as const) {
     if (result.status === 'rejected') { errors.push(describeError(result.reason).text); continue; }
     if (result.value.issue) errors.push(result.value.issue);
     examined += result.value.counts.reduce((a, b) => a + b, 0);
-    found.push(countMeasurement(type, spans, result.value.counts, length, page));
+    found.push(countMeasurement(type, spans, result.value.counts, length, url));
   }
   return output(ctx, found.filter((m) => m !== null), items, errors, examined);
 };

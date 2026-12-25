@@ -5,9 +5,8 @@ import type {
 } from '@/lib/types/contracts';
 import { signalKey } from '@/lib/types/keys';
 import { loadingOf } from './dimensions';
-import { byKey, clamp, normalCdf, stableId, sum } from './util';
+import { byKey, clamp, MOVING, normalCdf, stableId, sum } from './util';
 
-const MIN_INTENSITY = 0.25;
 const MEANINGFUL_CHANGE = 0.05;
 
 const CLAIMS: Record<DimensionId, { rising: string; easing: string }> = {
@@ -27,17 +26,20 @@ const CLAIMS: Record<DimensionId, { rising: string; easing: string }> = {
 const ORGANISATIONS: TargetType[] = ['client', 'prospect', 'competitor'];
 
 function claimFor(id: DimensionId, direction: 1 | -1, mission: Mission): string {
+  const verb = CLAIMS[id][direction === 1 ? 'rising' : 'easing'];
+  const target = mission.target.trim();
+  // A competitor is where the pressure comes from, not where it lands.
+  if (id === 'competitive_threat' && mission.target_type === 'competitor') return verb.replace('pressure', () => `pressure from ${target}`);
   const at = id !== 'sector_headwinds' && ORGANISATIONS.includes(mission.target_type) ? 'at' : 'around';
-  return `${CLAIMS[id][direction === 1 ? 'rising' : 'easing']} ${at} ${mission.target.trim()}`;
+  return `${verb} ${at} ${target}`;
 }
 
+/** Says only what updateHypotheses really checks: the drivers taken together, twice in a row, or a clear reversal. */
 function invalidationFor(id: DimensionId, evidenceFor: HypothesisEvidence[]): string[] {
+  const led = evidenceFor.slice(0, 2).map((e) => SIGNALS[e.signal_type].label).map((l) => l[0].toLowerCase() + l.slice(1)).join(' and ');
   return [
-    ...evidenceFor.slice(0, 2).map((e) => {
-      const label = SIGNALS[e.signal_type]?.label ?? 'This evidence';
-      return label.endsWith('s') ? `${label} return to their usual level` : `${label} returns to its usual level`;
-    }),
-    `New evidence points the other way on ${DIMENSIONS[id].label.toLowerCase()}`,
+    `The signals behind this, led by ${led}, together return to their usual level and stay there on the next fresh reading.`,
+    `New evidence on ${DIMENSIONS[id].label.toLowerCase()} points clearly the other way.`,
   ];
 }
 
@@ -72,13 +74,19 @@ export function updateHypotheses(input: {
     return clamp(support * (0.5 + 0.5 * runConfidence), 0.05, 0.95);
   };
 
+  /** Re-runs on evidence already absorbed must not count as a second reading. */
+  const hasFreshEvidence = (id: DimensionId) => signals.some((s) =>
+    loadingOf(s, id) !== 0 && (s.final_weight ?? 0) > 0 && beliefBySignal.get(signalKey(s))?.updated);
+
   return dimensions.flatMap((dim): Hypothesis[] => {
     const prior = live.find((h) => h.dimension === dim.id);
+    // Without fresh evidence a doubt already raised stands: it is neither confirmed nor cleared.
+    const carried: HypothesisStatus = prior?.status === 'weakening' ? 'weakening' : 'stable';
     // Nothing to judge it with this time: keep it in the ledger exactly where it stood.
-    if (dim.intensity === null) return prior ? [{ ...prior, status: 'stable', previous_confidence: prior.current_confidence }] : [];
+    if (dim.intensity === null) return prior ? [{ ...prior, status: carried, previous_confidence: prior.current_confidence }] : [];
 
     const intensity = dim.intensity;
-    const strong = Math.abs(intensity) >= MIN_INTENSITY;
+    const strong = Math.abs(intensity) >= MOVING;
     const evidence = (direction: 1 | -1) => {
       const all = dim.drivers.filter((d) => d.share !== 0)
         .map((d) => ({ source: d.source, signal_type: d.signal_type, contribution: d.share }));
@@ -103,8 +111,12 @@ export function updateHypotheses(input: {
     const flipped = strong && Math.sign(intensity) !== prior.direction;
     const current_confidence = confidenceIn(dim.id, prior.direction);
     const change = current_confidence - prior.current_confidence;
+    const fresh = hasFreshEvidence(dim.id);
+    // Back near normal once is a doubt, twice in a row ends the claim.
     // The tolerance keeps a change of exactly 0.05 from being lost to rounding error.
     const status: HypothesisStatus = flipped ? 'invalidated'
+      : fresh && !strong ? (prior.status === 'weakening' ? 'invalidated' : 'weakening')
+      : !fresh ? carried
       : Math.abs(change) < MEANINGFUL_CHANGE - 1e-9 ? 'stable' : change > 0 ? 'strengthening' : 'weakening';
     const ev = evidence(prior.direction);
     const updated: Hypothesis = {

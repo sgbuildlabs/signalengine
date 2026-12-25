@@ -11,6 +11,8 @@ const listingSchema = z.object({
 });
 const HISTORY = 8;
 const MAX_PAGES = 5;
+/** Search stops at a few hundred posts (about 250) without saying so; from here on the list may be cut off. */
+const POSSIBLY_CAPPED = 200;
 
 export const reddit: Agent = async (ctx) => {
   const id = process.env.REDDIT_CLIENT_ID?.trim();
@@ -47,7 +49,8 @@ export const reddit: Agent = async (ctx) => {
 
   // Reddit gives posts, not totals. When there are too many to page through, count over shorter equal windows instead.
   const all = [...posts.values()];
-  const reach = after ? Math.floor((today - Math.min(...all.map((p) => p.created_utc * 1000))) / DAY) : Infinity;
+  const complete = !after && posts.size < POSSIBLY_CAPPED;
+  const reach = complete ? Infinity : Math.floor((today - Math.min(...all.map((p) => p.created_utc * 1000))) / DAY);
   const days = Math.min(wanted, Math.floor(reach / (HISTORY + 1)));
   if (days < 1) throw new AgentIssue('no_results', `too many posts to count reliably, only ${Math.max(0, reach)} days reachable`);
   const windows = trailingWindows(today, days, HISTORY);

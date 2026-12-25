@@ -1,4 +1,4 @@
-import type { EntityMemory } from './contracts';
+import type { EntityMemory, ModelOutput } from './contracts';
 
 export const signalKey = (s: { source: string; signal_type: string }) => `${s.source}:${s.signal_type}`;
 export const entityKey = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -9,3 +9,5 @@ export const emptyMemory = (): EntityMemory => ({
 });
 /** Sample and live evidence never share memory: a sample run must not shape a real belief. */
 export const memoryEntityKey = (target: string, mode: 'live' | 'demo') => (mode === 'demo' ? `sample:${entityKey(target)}` : entityKey(target));
+/** True when at least one signal could be judged. Runs without evidence are kept but never become a baseline. */
+export const hasEvidence = (output: Pick<ModelOutput, 'explanation'>) => output.explanation.weighted_reliability > 0;

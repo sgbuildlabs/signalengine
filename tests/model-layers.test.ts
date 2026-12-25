@@ -181,6 +181,17 @@ test('L6 labels, minimum range, clamping and allowed numbers', () => {
   assert.ok(!o.allowed_numbers.includes(77));
 });
 
+test('L6 never calls a range that holds both pressure and momentum high confidence', () => {
+  const at = (score: number, dispersion: number, confidence = 0.8) =>
+    l6Package(composite({ score, confidence }), { dispersion, missingDataPenalty: 0 });
+  assert.equal(at(-1, 1.9).confidence_label, 'medium');
+  assert.equal(at(-1, 1.9).confidence, 0.8, 'the confidence number is untouched');
+  assert.equal(at(0, 1).confidence_label, 'medium', 'both band edges count');
+  assert.equal(at(1, 1).confidence_label, 'high');
+  assert.equal(at(-17, 1.4).confidence_label, 'high', 'wide but one-sided');
+  assert.equal(at(0, 3, 0.3).confidence_label, 'low');
+});
+
 test('score bands', () => {
   assert.deepEqual([0, 9.99, -9.99, 10, 24.9, 25, -10, -25].map(scoreBand),
     ['steady', 'steady', 'steady', 'early_momentum', 'early_momentum', 'strong_momentum', 'early_pressure', 'strong_pressure']);
@@ -201,14 +212,20 @@ const resolved = (baseline: number, predicted: number, actual: number | null): F
   predicted, baseline, made_at: NOW, horizon_end: NOW, actual, error: null, resolved_at: null,
 });
 
-test('track record: hits raise the weight up to the cap, misses lower it, no-calls are ignored', () => {
+test('track record: only beating return-to-normal raises the weight, misses lower it, no-calls are ignored', () => {
   assert.deepEqual(updateWeightState('GDELT', undefined, []), { hit_rate: null, sample_n: 0, observed_weight: null });
   assert.equal(updateWeightState('GDELT', undefined, [resolved(1, 1, 5), resolved(1, 2, 1), resolved(1, 2, null)]).sample_n, 0);
   const hit = updateWeightState('GDELT', undefined, [resolved(1, 2, 3)]);
-  assert.deepEqual(hit, { hit_rate: 1, sample_n: 1, observed_weight: 0.35 });
+  assert.deepEqual(hit, { hit_rate: 1, sample_n: 1, observed_weight: 0.22 }, 'one lucky call is not a track record');
   const mixed = updateWeightState('GDELT', { hit_rate: 0.5, sample_n: 3, observed_weight: 0.22 }, [resolved(1, 2, 0)]);
   near(mixed.hit_rate, 0.375, 1e-12);
   near(mixed.observed_weight, 0.165, 1e-12);
+  const after = (hit_rate: number, baseline?: number) =>
+    updateWeightState('GDELT', { hit_rate, sample_n: 99, observed_weight: null }, [resolved(1, 2, 3)], baseline).observed_weight!;
+  assert.equal(after(0.74), 0.22, 'the hit rate of pure noise earns nothing');
+  near(after(0.9), 0.22 * (0.901 / 0.75), 1e-12);
+  assert.equal(after(0.9, 0.95), 0.22, 'nor does a source that a simpler rule beats');
+  assert.equal(updateWeightState('FRED', { hit_rate: 1, sample_n: 99, observed_weight: null }, [{ ...resolved(1, 2, 3), source: 'FRED' }]).observed_weight! <= 0.3, true);
   assert.equal(updateWeightState('FRED', undefined, [resolved(1, 2, 3)]).sample_n, 0, 'other sources are untouched');
 });
 
@@ -246,7 +263,7 @@ test('backtest: future changes never alter earlier predictions, input order is i
 });
 
 test('backtest edge cases: empty, short, flat, dirty, duplicate dates', () => {
-  assert.deepEqual(backtest([]), { samples: 0, directional_accuracy: null, mean_abs_error: null, naive_mean_abs_error: null, by_signal: [] });
+  assert.deepEqual(backtest([]), { samples: 0, directional_accuracy: null, baseline_accuracy: null, mean_abs_error: null, naive_mean_abs_error: null, by_signal: [] });
   assert.equal(backtest(seriesOf([1, 2, 3, 4, 5])).samples, 0);
   const flat = backtest(seriesOf([2, 2, 2, 2, 2, 2, 2]));
   assert.deepEqual([flat.samples, flat.mean_abs_error, flat.directional_accuracy], [2, 0, null]);
@@ -254,6 +271,17 @@ test('backtest edge cases: empty, short, flat, dirty, duplicate dates', () => {
   const dup = seriesOf([1, 2, 3, 4, 5, 6]);
   dup[0].points.push({ ts: day(5), value: 7 });
   assert.equal(backtest(dup).samples, 2, 'both same-day targets train only on strictly earlier points');
+});
+
+test('backtest: the return-to-normal baseline shows that noise looks predictable', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const noise = Array.from({ length: 300 }, () => seriesOf(Array.from({ length: 13 }, random))[0]);
+  const r = backtest(noise);
+  near(r.baseline_accuracy, 0.74, 0.03);
+  assert.ok(r.directional_accuracy! > 0.68 && r.directional_accuracy! <= r.baseline_accuracy! + 0.01, 'no skill over the baseline');
+  // Steady climb: the model follows it up, the baseline always calls a fall.
+  assert.equal(backtest(seriesOf([0, 1, 2, 3, 4, 5, 3])).baseline_accuracy, 0.5);
 });
 
 test('leakage guard throws on same-time or later training points', () => {

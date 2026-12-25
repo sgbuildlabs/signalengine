@@ -28,6 +28,8 @@ export interface Signal {
   final_weight?: number | null;
   contribution?: number | null;
   confidence?: number | null;
+  /** Set by the model stack: false when history was too short or too flat to say what is usual. */
+  judged?: boolean;
   trace: string[];
 }
 
@@ -48,6 +50,8 @@ export interface EvidenceItem {
   url: string;
   published_at: string | null;
   external_id?: string | null;
+  /** Which signals this item supports. Absent: every signal from its source. */
+  signal_types?: string[];
 }
 
 export interface Outcome {
@@ -322,6 +326,8 @@ export interface ReadoutDimension {
   state: string;
   rationale: string;
   watch: WatchLevel;
+  /** Labels of the signals that move this dimension most. */
+  driven_by: string[];
   intensity: number | null;
   /** 'better' | 'worse' from the reader's viewpoint, for colour. */
   tone: 'favourable' | 'pressure' | 'neutral';
@@ -339,6 +345,8 @@ export interface ReadoutDriver {
   series: number[];
   current: number;
   evidence_ids: string[];
+  /** Public page or data behind the number, when there is one. */
+  source_url: string | null;
 }
 export interface Readout {
   headline: string;

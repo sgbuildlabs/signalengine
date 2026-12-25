@@ -2,15 +2,16 @@
 
 import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isCompany } from '@/lib/catalog/sources';
 import { defaultDimensions, missionSchema, type MissionTemplate } from '@/lib/catalog/missions';
-import { ApiError, challengeRun, listRuns, parseIntentRemote, removeRun, startRun } from '@/lib/client/api';
+import { ApiError, challengeRun, getRunById, listRuns, parseIntentRemote, removeSubject, startRun } from '@/lib/client/api';
 import type { AppConfig } from '@/lib/client/config';
 import { clearLocal } from '@/lib/client/history';
 import { modificationFor } from '@/lib/pipeline/challenge';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 import type { FollowUp } from '@/lib/llm/follow-up';
 import type { EvidenceMode, Mission, RunEvent, RunRecord } from '@/lib/types/contracts';
-import { AskBar } from './ask-bar';
+import { AskBar, exampleOther } from './ask-bar';
 import { Compare } from './compare';
 import { Flag } from './flag';
 import { MissionPanel } from './mission-panel';
@@ -21,10 +22,11 @@ import { sameSubject, Welcome } from './welcome';
 
 type View =
   | { kind: 'welcome' }
-  | { kind: 'running'; mission: Mission; events: RunEvent[]; compareWith: RunRecord | null }
-  | { kind: 'readout'; base: RunRecord; challenge: RunRecord | null }
-  | { kind: 'compare'; a: RunRecord; b: RunRecord }
-  | { kind: 'error'; message: string; retry: () => void };
+  | { kind: 'running'; mission: Mission; events: RunEvent[]; compareWith: RunRecord | null; back: Settled | null }
+  | Settled
+  | { kind: 'error'; message: string; retry: () => void; back: Settled | null };
+/** Views worth coming back to. */
+type Settled = { kind: 'readout'; base: RunRecord; challenge: RunRecord | null } | { kind: 'compare'; a: RunRecord; b: RunRecord };
 
 const ROLE_KEY = 'signal-engine:role';
 const firstMission: Mission = {
@@ -45,6 +47,7 @@ export function Cockpit({ config }: { config: AppConfig }) {
   const [setupOpen, setSetupOpen] = useState(true);
   const running = useRef<AbortController | null>(null);
   const stage = useRef<HTMLElement>(null);
+  const moveFocus = useRef(false);
   const signedOut = config.needsSignIn && !session;
 
   useEffect(() => {
@@ -62,37 +65,78 @@ export function Cockpit({ config }: { config: AppConfig }) {
   }, [config.needsSignIn]);
 
   const refresh = useCallback(async () => {
-    try { const runs = await listRuns(config); setRecent(runs); return runs; } catch (e) { setNotice({ text: messageOf(e), tone: 'problem' }); return []; }
+    try { setRecent(await listRuns(config)); } catch (e) { setNotice({ text: messageOf(e), tone: 'problem' }); }
+  }, [config]);
+
+  /** Every move between views clears old prompts and starts at the top. */
+  function show(next: View) {
+    setNotice(null); setFocus(null); setView(next);
+    // At the start the set-up panel comes first, which matters on a phone where it sits above.
+    requestAnimationFrame(() => (next.kind === 'welcome' ? scrollTo({ top: 0, behavior: 'instant' }) : stage.current?.scrollIntoView({ block: 'start', behavior: 'instant' })));
+  }
+  function settle(next: Settled) {
+    const shown = next.kind === 'readout' ? next.base : next.a;
+    setMission(shown.mission); setEvidenceMode(shown.evidence_mode); setSetupOpen(false);
+    show(next);
+  }
+
+  /** Shows whatever the address bar names. Used on load and for the browser's back and forward buttons. */
+  const restore = useCallback(async () => {
+    running.current?.abort();
+    const params = new URLSearchParams(location.search);
+    const [first, second] = [params.get('run'), params.get('with')];
+    try {
+      const a = first ? await getRunById(config, first) : null;
+      const b = a && second ? await getRunById(config, second) : null;
+      if (a) settle(b ? { kind: 'compare', a, b } : { kind: 'readout', base: a, challenge: null });
+      else { setSetupOpen(true); show({ kind: 'welcome' }); }
+    } catch (e) { show({ kind: 'welcome' }); setNotice({ text: messageOf(e), tone: 'problem' }); }
+    // settle and show only set state, so they are safe to leave out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config]);
 
   const userId = session?.user.id;
   useEffect(() => {
     if (config.needsSignIn && !userId) return;
-    void refresh().then((runs) => {
-      const wanted = new URLSearchParams(location.search).get('run');
-      const found = runs.find((r) => r.run_id === wanted);
-      if (found) open(found);
-    });
-    return () => running.current?.abort();
-    // `open` only sets state, so it is safe to leave out.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, config.needsSignIn, userId]);
+    void refresh();
+    void restore();
+    const onPop = () => { moveFocus.current = true; void restore(); };
+    addEventListener('popstate', onPop);
+    return () => { removeEventListener('popstate', onPop); running.current?.abort(); };
+  }, [refresh, restore, config.needsSignIn, userId]);
 
-  function remember(runId: string | null) {
+  // After a move the reader asked for, put keyboard and screen reader at the new heading.
+  const place = view.kind === 'readout' ? view.base.run_id : view.kind === 'compare' ? view.b.run_id : view.kind;
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    const heading = stage.current?.querySelector<HTMLElement>('h1');
+    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  }, [place]);
+
+  function go(runId: string | null, withId: string | null = null) {
     const url = new URL(location.href);
-    if (runId) url.searchParams.set('run', runId); else url.searchParams.delete('run');
-    history.replaceState(null, '', url);
+    url.search = '';
+    if (runId) url.searchParams.set('run', runId);
+    if (withId) url.searchParams.set('with', withId);
+    if (url.href !== location.href) history.pushState(null, '', url);
   }
-  function toTop() { requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'start' })); }
   function open(run: RunRecord) {
     running.current?.abort();
-    setMission(run.mission); setEvidenceMode(run.evidence_mode);
-    setView({ kind: 'readout', base: run, challenge: null });
-    setNotice(null); setSetupOpen(false); remember(run.run_id); toTop();
+    moveFocus.current = true;
+    settle({ kind: 'readout', base: run, challenge: null });
+    go(run.run_id);
   }
   function goHome() {
     running.current?.abort();
-    setView({ kind: 'welcome' }); setNotice(null); setSetupOpen(true); remember(null);
+    moveFocus.current = true;
+    show({ kind: 'welcome' }); setSetupOpen(true); go(null);
+  }
+  function goBack(back: Settled | null) {
+    running.current?.abort();
+    if (!back) return goHome();
+    moveFocus.current = true;
+    settle(back);
   }
 
   async function run(next: Mission, options: { compareWith?: RunRecord; mode?: EvidenceMode } = {}) {
@@ -106,25 +150,27 @@ export function Cockpit({ config }: { config: AppConfig }) {
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
+    const back: Settled | null = view.kind === 'readout' || view.kind === 'compare' ? view : view.kind === 'error' || view.kind === 'running' ? view.back : null;
     const compareWith = options.compareWith ?? null;
     const mode = options.mode ?? evidenceMode;
     if (!compareWith) setMission(parsed.data);
-    setNotice(null); setSetupOpen(false);
-    setView({ kind: 'running', mission: parsed.data, events: [], compareWith });
-    toTop();
+    setSetupOpen(false);
+    moveFocus.current = true;
+    show({ kind: 'running', mission: parsed.data, events: [], compareWith, back });
     try {
       const record = await startRun(config, {
         mission: parsed.data, evidenceMode: mode, signal: controller.signal,
         onEvent: (e) => setView((v) => (v.kind === 'running' && running.current === controller ? { ...v, events: [...v.events, e] } : v)),
       });
       if (running.current !== controller) return;
-      setView(compareWith ? { kind: 'compare', a: compareWith, b: record } : { kind: 'readout', base: record, challenge: null });
-      if (!compareWith) remember(record.run_id);
-      toTop();
+      moveFocus.current = true;
+      show(compareWith ? { kind: 'compare', a: compareWith, b: record } : { kind: 'readout', base: record, challenge: null });
+      if (compareWith) go(compareWith.run_id, record.run_id); else go(record.run_id);
       void refresh();
     } catch (e) {
       if (isAbort(e) || running.current !== controller) return;
-      setView({ kind: 'error', message: messageOf(e), retry: () => void run(next, options) });
+      moveFocus.current = true;
+      show({ kind: 'error', message: messageOf(e), retry: () => void run(next, options), back });
     }
   }
 
@@ -164,25 +210,39 @@ export function Cockpit({ config }: { config: AppConfig }) {
       case 'exclude': case 'only':
         try {
           const challenge = await challengeRun(config, base, modificationFor(f.kind, f.groups));
-          setView({ kind: 'readout', base, challenge }); toTop();
+          show({ kind: 'readout', base, challenge });
         } catch (e) { setNotice({ text: messageOf(e), tone: 'problem' }); }
         return;
-      case 'horizon': return run({ ...base.mission, horizon_days: f.horizon_days }, { mode: base.evidence_mode });
-      case 'compare': return run({ ...base.mission, target: f.target }, { compareWith: base, mode: base.evidence_mode });
+      case 'horizon': {
+        const now = base.mission.horizon_days;
+        if (f.horizon_days === now) {
+          return setNotice({ text: now === 180 ? 'This already looks 180 days ahead, the longest window.' : now === 30 ? 'This already looks 30 days ahead, the shortest window.' : 'This already looks 90 days ahead.', tone: 'info' });
+        }
+        return run({ ...base.mission, horizon_days: f.horizon_days }, { compareWith: base, mode: base.evidence_mode });
+      }
+      case 'compare': {
+        // An unlabelled name is most likely a company, whatever we were looking at before.
+        const target_type = f.target_type ?? (isCompany(base.mission.target_type) ? base.mission.target_type : 'client');
+        return run({ ...base.mission, target: f.target, target_type }, { compareWith: base, mode: base.evidence_mode });
+      }
       case 'compare_question':
         return run({ ...base.mission, business_question: f.question, selected_dimensions: defaultDimensions(base.mission.role, base.mission.business_situation, f.question) }, { compareWith: base, mode: base.evidence_mode });
       case 'why': return look('evidence');
       case 'would_change': return look('would-change');
       case 'what_changed': return look('ledger');
-      case 'reset': return setView({ kind: 'readout', base, challenge: null });
+      case 'reset': return show({ kind: 'readout', base, challenge: null });
       case 'unknown':
-        setNotice({ text: 'I can leave out or isolate a source, change the time window, compare with another name, or explain the view. Try "without news" or "compare with Meridian Bank".', tone: 'info' });
+        setNotice({ text: `I can leave out or isolate a source, change the time window, compare with another name, or explain the view. Try "without news" or "compare with ${exampleOther(base.mission.target)}".`, tone: 'info' });
     }
   }
 
   async function remove(run: RunRecord) {
     if (!confirm(`Remove ${run.mission.target} and its history?`)) return;
-    try { for (const r of recent.filter((x) => sameSubject(x, run))) await removeRun(config, r.run_id); await refresh(); } catch (e) { setNotice({ text: messageOf(e), tone: 'problem' }); }
+    try {
+      await removeSubject(config, run);
+      await refresh();
+      requestAnimationFrame(() => (document.getElementById('recent') ?? stage.current?.querySelector<HTMLElement>('h1'))?.focus());
+    } catch (e) { setNotice({ text: messageOf(e), tone: 'problem' }); }
   }
 
   if (session === undefined) return <main className="splash" aria-busy="true"><Flag group="logo" size={48} /></main>;
@@ -199,26 +259,27 @@ export function Cockpit({ config }: { config: AppConfig }) {
         account={session ? { email: session.user.email ?? 'Signed in', signOut: () => void getSupabaseBrowserClient()?.auth.signOut().then(goHome) } : null}
       />
       <main className="stage" id="stage" ref={stage} tabIndex={-1}>
+        <p className="sr" role="status">{view.kind === 'readout' && !view.challenge ? 'Readout ready.' : view.kind === 'compare' ? 'Comparison ready.' : ''}</p>
         <div className="notice-slot" role="status">
-          {notice && <p className={`notice ${notice.tone}`}>{notice.text}<button type="button" className="quiet" onClick={() => setNotice(null)}>Dismiss</button></p>}
+          {notice && view.kind !== 'readout' && <p className={`notice ${notice.tone}`}>{notice.text}<button type="button" className="quiet" onClick={() => setNotice(null)}>Dismiss</button></p>}
         </div>
         {view.kind === 'welcome' && (
           <Welcome recent={recent} evidenceMode={evidenceMode} savedOn={config.storage === 'browser' ? 'this browser' : 'your account'}
             onTemplate={useTemplate} onOpen={open} onRemove={remove}
             onClear={config.storage === 'browser' ? () => { clearLocal(); void refresh(); } : null} />
         )}
-        {view.kind === 'running' && <Progress mission={view.mission} events={view.events} compareWith={view.compareWith} onCancel={() => { running.current?.abort(); if (view.compareWith) open(view.compareWith); else goHome(); }} />}
+        {view.kind === 'running' && <Progress mission={view.mission} events={view.events} compareWith={view.compareWith} onCancel={() => goBack(view.back)} />}
         {view.kind === 'readout' && (
-          <Readout key={(view.challenge ?? view.base).run_id} record={view.challenge ?? view.base} base={view.challenge ? view.base : null} focus={focus}
+          <Readout key={(view.challenge ?? view.base).run_id} earlier={recent.filter((r) => r.run_id !== view.base.run_id && sameSubject(r, view.base))} onOpen={open} record={view.challenge ?? view.base} base={view.challenge ? view.base : null} focus={focus}
             onReset={() => followUp({ kind: 'reset' })} onRerun={() => void run(view.base.mission, { mode: view.base.evidence_mode })} />
         )}
         {view.kind === 'compare' && <Compare a={view.a} b={view.b} onOpen={open} />}
         {view.kind === 'error' && (
           <section className="problem"><h1>That run did not finish</h1><p>{view.message}</p>
-            <div className="row"><button type="button" className="primary" onClick={view.retry}>Try again</button><button type="button" className="plain" onClick={goHome}>Back to start</button></div>
+            <div className="row"><button type="button" className="primary" onClick={view.retry}>Try again</button><button type="button" className="plain" onClick={() => goBack(view.back)}>{view.back ? 'Back to the last readout' : 'Back to start'}</button></div>
           </section>
         )}
-        {view.kind === 'readout' && <AskBar record={view.base} challenged={Boolean(view.challenge)} onFollowUp={followUp} />}
+        {view.kind === 'readout' && <AskBar record={view.base} challenged={Boolean(view.challenge)} onFollowUp={followUp} notice={notice} onDismiss={() => setNotice(null)} />}
       </main>
     </div>
   );

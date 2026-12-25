@@ -1,4 +1,4 @@
-import type { EntityMemory, EvidenceMode, Mission, RunEvent, RunRecord, RunStatus } from '@/lib/types/contracts';
+import type { BusinessQuestion, EntityMemory, EvidenceMode, Mission, RunEvent, RunRecord, RunStatus } from '@/lib/types/contracts';
 
 export interface StoredRun {
   status: RunStatus;
@@ -20,7 +20,9 @@ export interface RunStore {
   /** Never overrides a completed run. */
   failRun(userId: string, runId: string, message: string): Promise<void>;
   getRun(userId: string, runId: string): Promise<StoredRun | null>;
-  /** Completed runs, newest first, challenges included. */
+  /** Completed runs, newest first. Challenges are left out: they belong to their parent run. */
   listRuns(userId: string, limit: number): Promise<RunRecord[]>;
   deleteRun(userId: string, runId: string): Promise<void>;
+  /** Deletes every run on a subject, over all time windows, and everything learned from them. */
+  deleteSubject(i: { userId: string; entityKey: string; missionType: BusinessQuestion }): Promise<void>;
 }

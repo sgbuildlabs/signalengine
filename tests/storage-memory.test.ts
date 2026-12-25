@@ -6,7 +6,7 @@ import {
 } from '@/lib/storage/memory-reducer';
 import { createMemoryStore } from '@/lib/storage/memory-store';
 import type { RunEvent } from '@/lib/types/contracts';
-import { forecast, hypothesis, makeChallenge, makeRecord, mission, runId, USER_A, USER_B } from '@/supabase/tests/fixtures';
+import { forecast, hypothesis, makeChallenge, makeOutage, makeRecord, mission, runId, USER_A, USER_B } from '@/supabase/tests/fixtures';
 
 const key = memoryEntityKey(mission.target, 'live');
 
@@ -30,6 +30,50 @@ test('challenges, unfinished runs and repeats leave memory unchanged', () => {
   assert.equal(applyRunToMemory(m, makeRecord(2, 0, { parent_run_id: runId(1) })), m);
   assert.equal(applyRunToMemory(m, makeRecord(2, 0, { status: 'failed' })), m);
   assert.equal(applyRunToMemory(m, makeRecord(1)), m);
+});
+
+test('an outage between two good runs is neither a baseline nor a lesson', async () => {
+  const good = applyRunToMemory(emptyMemory(), makeRecord(1));
+  assert.equal(applyRunToMemory(good, makeOutage(2, 1)), good);
+  assert.equal(memoryDelta(makeOutage(2, 1)), null);
+
+  const s = createMemoryStore();
+  const load = () => s.loadMemory({ userId: USER_A, entityKey: key, mission });
+  await s.saveRecord(USER_A, makeRecord(1));
+  await s.saveRecord(USER_A, makeOutage(2, 1));
+  assert.deepEqual(await load(), good);
+  assert.equal((await s.listRuns(USER_A, 5)).length, 2, 'it is still listed');
+  await s.saveRecord(USER_A, makeRecord(3, 2));
+  assert.deepEqual([(await load()).run_count, (await load()).prior_run?.run_id], [2, runId(3)]);
+  // With only the outage left, nothing the deleted runs taught may remain.
+  await s.deleteRun(USER_A, runId(1));
+  await s.deleteRun(USER_A, runId(3));
+  assert.deepEqual(await load(), emptyMemory());
+});
+
+test('store: challenges never push real runs off the list', async () => {
+  const s = createMemoryStore();
+  await s.saveRecord(USER_A, makeRecord(1));
+  for (let n = 2; n < 35; n++) await s.saveRecord(USER_A, makeChallenge(n, 1));
+  assert.deepEqual((await s.listRuns(USER_A, 30)).map((r) => r.run_id), [runId(1)]);
+});
+
+test('store: deleting a subject takes every time window, and nothing else', async () => {
+  const s = createMemoryStore();
+  const month = { ...mission, horizon_days: 30 as const };
+  await s.saveRecord(USER_A, makeRecord(1));
+  await s.saveRecord(USER_A, makeChallenge(2, 1));
+  await s.saveRecord(USER_A, makeRecord(3, 1, { mission: month }));
+  await s.createRun({ runId: runId(4), userId: USER_A, mission, evidenceMode: 'live' });
+  await s.saveRecord(USER_A, makeRecord(5, 1, { evidence_mode: 'demo' }));
+  await s.saveRecord(USER_A, makeRecord(6, 1, { mission: { ...mission, business_question: 'risk' } }));
+  await s.saveRecord(USER_A, makeRecord(7, 1, { mission: { ...mission, target: 'Other' } }));
+  await s.saveRecord(USER_B, makeRecord(8));
+  await s.deleteSubject({ userId: USER_A, entityKey: key, missionType: 'growth' });
+  for (const n of [1, 2, 3, 4]) assert.equal(await s.getRun(USER_A, runId(n)), null);
+  for (const m of [mission, month]) assert.deepEqual(await s.loadMemory({ userId: USER_A, entityKey: key, mission: m }), emptyMemory());
+  assert.deepEqual((await s.listRuns(USER_A, 9)).map((r) => r.run_id), [7, 6, 5].map(runId));
+  assert.equal((await s.loadMemory({ userId: USER_B, entityKey: key, mission })).run_count, 1);
 });
 
 test('beliefs that were not updated, or are not finite, are not stored', () => {
@@ -86,7 +130,7 @@ test('store: memory follows the last base run and ignores challenges and repeat 
   await s.saveRecord(USER_A, makeRecord(3, 1));
   m = await s.loadMemory({ userId: USER_A, entityKey: key, mission });
   assert.deepEqual([m.run_count, m.prior_run?.run_id, m.forecasts.length], [2, runId(3), 2]);
-  assert.deepEqual((await s.listRuns(USER_A, 2)).map((r) => r.run_id), [runId(3), runId(2)]);
+  assert.deepEqual((await s.listRuns(USER_A, 2)).map((r) => r.run_id), [runId(3), runId(1)]);
   // Another horizon, question, evidence mode or user shares nothing.
   assert.equal((await s.loadMemory({ userId: USER_A, entityKey: key, mission: { ...mission, horizon_days: 30 } })).run_count, 0);
   assert.equal((await s.loadMemory({ userId: USER_A, entityKey: memoryEntityKey(mission.target, 'demo'), mission })).run_count, 0);

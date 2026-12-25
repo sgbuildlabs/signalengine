@@ -1,5 +1,5 @@
 /** Rule-based follow-up parsing for the interrogation bar. Browser-safe: no SDK, no I/O. */
-import type { BusinessQuestion, HorizonDays, Mission, SourceGroup } from '@/lib/types/contracts';
+import type { BusinessQuestion, HorizonDays, Mission, SourceGroup, TargetType } from '@/lib/types/contracts';
 import { parseHorizon, stripTime } from './horizon';
 import { cleanIntentText, questionFromPhrase } from './intent-rules';
 import { extractTarget } from './target';
@@ -7,7 +7,8 @@ import { extractTarget } from './target';
 export type FollowUp =
   | { kind: 'exclude' | 'only'; groups: SourceGroup[] }
   | { kind: 'horizon'; horizon_days: HorizonDays }
-  | { kind: 'compare'; target: string }
+  /** target_type is absent when the name alone does not say what it is. */
+  | { kind: 'compare'; target: string; target_type?: TargetType }
   | { kind: 'compare_question'; question: BusinessQuestion }
   | { kind: 'why' }
   | { kind: 'would_change' }
@@ -98,7 +99,7 @@ function parseComparison(text: string, current: Mission): FollowUp | null {
   const found = extractTarget(candidate);
   // "What about ..." is loose talk unless it clearly names something; "compare with ..." always means a name.
   if (!found || (!strong && !/\p{Lu}|\p{N}/u.test(found.text) && !found.type)) return null;
-  return same(found.text) ? null : { kind: 'compare', target: found.text };
+  return same(found.text) ? null : { kind: 'compare', target: found.text, ...(found.type && { target_type: found.type }) };
 }
 
 const STEPS: HorizonDays[] = [30, 90, 180];

@@ -10,7 +10,7 @@ const mission: Mission = {
 const only = (...groups: string[]) => ({ kind: 'only', groups }) as FollowUp;
 const exclude = (...groups: string[]) => ({ kind: 'exclude', groups }) as FollowUp;
 const horizon = (horizon_days: 30 | 90 | 180): FollowUp => ({ kind: 'horizon', horizon_days });
-const compare = (target: string): FollowUp => ({ kind: 'compare', target });
+const compare = (target: string, target_type?: Mission['target_type']): FollowUp => ({ kind: 'compare', target, ...(target_type && { target_type }) });
 const ask = (question: Mission['business_question']): FollowUp => ({ kind: 'compare_question', question });
 const k = (kind: 'why' | 'would_change' | 'what_changed' | 'reset' | 'unknown'): FollowUp => ({ kind });
 
@@ -37,6 +37,9 @@ const cases: Array<[string, FollowUp]> = [
   ['exclude filings, news, economy, attention, community, regulation and innovation', k('unknown')],
   ['compare with Contoso', compare('Contoso')],
   ['compare with contoso', compare('contoso')],
+  ['compare with healthcare', compare('healthcare', 'sector')],
+  ['compare with cloud migration', compare('cloud migration', 'offering')],
+  ['what about Infosys?', compare('Infosys', 'competitor')],
   ['compare Unilever and Nestle', compare('Nestle')],
   ['how does this compare to Procter & Gamble?', compare('Procter & Gamble')],
   ['vs Nestle', compare('Nestle')],

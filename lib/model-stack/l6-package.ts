@@ -4,6 +4,12 @@ import { clamp } from './util';
 
 export const confidenceLabel = (c: number): ConfidenceLabel => (c < 0.45 ? 'low' : c < 0.75 ? 'medium' : 'high');
 
+/** A range that holds both pressure and momentum is never "high", however good the sources are. */
+function labelFor(confidence: number, low: number, high: number): ConfidenceLabel {
+  const label = confidenceLabel(confidence);
+  return label === 'high' && scoreBand(low).endsWith('pressure') && scoreBand(high).endsWith('momentum') ? 'medium' : label;
+}
+
 /** Every number in full precision and as it may be displayed with 0, 1 or 2 decimals. */
 export const displayForms = (numbers: number[]): number[] =>
   [...new Set(numbers.filter(Number.isFinite).flatMap((n) => [n, Math.round(n), Number(n.toFixed(0)), Number(n.toFixed(1)), Number(n.toFixed(2))]).map((n) => n + 0))]
@@ -39,7 +45,7 @@ export function l6Package(
     missing_sources: missing,
   };
   return {
-    score, confidence, band: scoreBand(score), confidence_label: confidenceLabel(confidence),
+    score, confidence, band: scoreBand(score), confidence_label: labelFor(confidence, low, high),
     score_range_low: low, score_range_high: high, explanation,
     allowed_numbers: displayForms([
       score, low, high, halfWidth, confidence, confidence * 100,

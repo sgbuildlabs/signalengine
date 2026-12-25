@@ -6,7 +6,12 @@ import { type FollowUp, parseFollowUp } from '@/lib/llm/follow-up';
 import type { HorizonDays, RunRecord } from '@/lib/types/contracts';
 
 /** Challenge the result in plain words, or tap a suggestion drawn from this particular run. */
-export function AskBar({ record, challenged, onFollowUp }: { record: RunRecord; challenged: boolean; onFollowUp(f: FollowUp): void | Promise<void> }) {
+/** A sample name to compare with that is never the one on screen. */
+export const exampleOther = (target: string) => (target.toLowerCase() === 'halden energy' ? 'Meridian Bank' : 'Halden Energy');
+
+export function AskBar({ record, challenged, notice, onFollowUp, onDismiss }: {
+  record: RunRecord; challenged: boolean; notice: { text: string; tone: string } | null; onFollowUp(f: FollowUp): void | Promise<void>; onDismiss(): void;
+}) {
   const [text, setText] = useState('');
   const top = record.readout.drivers[0];
   const other: HorizonDays = record.mission.horizon_days === 180 ? 30 : 180;
@@ -27,10 +32,11 @@ export function AskBar({ record, challenged, onFollowUp }: { record: RunRecord; 
   }
   return (
     <div className="ask no-print">
-      <div className="chips" aria-label="Suggested challenges">{suggestions.map(([label, f]) => <button key={label} type="button" className="chip" onClick={() => void onFollowUp(f)}>{label}</button>)}</div>
+      <div role="status">{notice && <p className={`notice ${notice.tone}`}>{notice.text}<button type="button" className="quiet" onClick={onDismiss}>Dismiss</button></p>}</div>
+      <div className="chips" role="group" aria-label="Suggested challenges">{suggestions.map(([label, f]) => <button key={label} type="button" className="chip" onClick={() => void onFollowUp(f)}>{label}</button>)}</div>
       <form onSubmit={submit}>
         <label className="sr" htmlFor="ask">Challenge this view</label>
-        <input id="ask" value={text} maxLength={200} autoComplete="off" onChange={(e) => setText(e.target.value)} placeholder="Challenge this: “ignore the news”, “compare with Halden Energy”" />
+        <input id="ask" value={text} maxLength={200} autoComplete="off" onChange={(e) => setText(e.target.value)} placeholder={`Challenge this: “ignore the news”, “compare with ${exampleOther(record.mission.target)}”`} />
         <button type="submit" disabled={!text.trim()}>Ask</button>
       </form>
     </div>

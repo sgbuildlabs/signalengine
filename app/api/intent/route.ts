@@ -12,8 +12,9 @@ const body = z.object({ text: z.string().trim().min(2, 'Say a little more about 
 
 export async function POST(req: Request) {
   try {
-    throttle(req, 'intent', 30);
-    if (isSupabaseConfigured() && !(await getUserFromRequest(req))) throw new HttpError(401, 'Please sign in to continue.');
+    const user = isSupabaseConfigured() ? await getUserFromRequest(req) : undefined;
+    if (user === null) throw new HttpError(401, 'Please sign in to continue.');
+    throttle(req, 'intent', 30, user?.id);
     const { text, role } = body.parse(await readJson(req));
     return NextResponse.json({ ok: true, ...(await parseIntent(text, role, getLlmClient('agent'))) });
   } catch (error) { return fail(error); }

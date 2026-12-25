@@ -114,7 +114,11 @@ a { color: var(--up-ink); }
 .recent li > button:first-child:hover strong { text-decoration: underline; text-underline-offset: 4px; }
 .recent span, .recent time { color: var(--muted); font-size: 15px; }
 .recent .stance { font-weight: 650; }
-.recent .stance::first-letter { text-transform: uppercase; }
+.recent .stance::first-letter, .earlier .stance::first-letter { text-transform: uppercase; }
+.earlier li { border-top: 1px solid var(--line); }
+.earlier button { display: grid; grid-template-columns: 90px 90px 1fr; gap: 12px; align-items: center; width: 100%; min-height: 46px; text-align: left; }
+.earlier button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.earlier .stance { font-weight: 650; }
 .stance.up { color: var(--up-ink); }
 .stance.down { color: var(--down-ink); }
 
@@ -156,6 +160,7 @@ a { color: var(--up-ink); }
 .rail .now { background: var(--ink); border: 4px solid var(--bg); box-shadow: 0 0 0 2px var(--ink); scale: 0.75; transition: left 0.6s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .rail .was { scale: 0.55; border: 4px dashed var(--ink); background: var(--bg); opacity: 0.75; }
 .track figcaption { display: flex; justify-content: space-between; margin-top: 16px; color: var(--muted); font-size: 14px; }
+.track.blank .rail { background: var(--line); }
 .track.compact { margin: 18px 0; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
 .implication p { font-size: 18px; }
@@ -230,8 +235,21 @@ td small { display: block; color: var(--muted); }
 .lit h2 { animation: lit 1.8s ease-out; }
 @keyframes lit { from { background: var(--yellow); color: #14181d; box-shadow: 0 0 0 6px var(--yellow); } }
 
+/* A rival's momentum is the reader's pressure, so the two colours trade places. */
+.track.rival .rail { background: linear-gradient(90deg, var(--up), var(--line) 42% 58%, var(--down)); }
+.rival .effect.supports_momentum { color: var(--down-ink); }
+.rival .effect.adds_pressure { color: var(--up-ink); }
+.rival .spark circle.supports_momentum { fill: var(--down); }
+.rival .spark circle.adds_pressure { fill: var(--up); }
+.from { color: var(--muted); text-decoration-color: var(--line); text-underline-offset: 3px; }
+.from:hover { color: var(--ink); text-decoration-color: currentColor; }
+.compare .pair section { display: grid; gap: 14px; align-content: start; justify-items: start; }
+.compare .pair h2, .compare .pair .meta { margin: 0; }
+.compare .track { width: 100%; }
+
 /* Ask bar */
 .ask { position: sticky; bottom: 0; z-index: 2; margin-top: 40px; padding: 12px 0 max(16px, env(safe-area-inset-bottom)); background: var(--bg); box-shadow: 0 -16px 16px -4px var(--bg); }
+.ask .notice { margin-bottom: 10px; }
 .ask .chips { flex-wrap: nowrap; overflow-x: auto; padding: 3px 3px 10px; scrollbar-width: none; }
 .ask .chip { flex: none; }
 .ask form { display: flex; border: 2px solid var(--ink); border-radius: 12px; padding: 4px; background: var(--bg); }

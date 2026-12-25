@@ -68,5 +68,12 @@ export function makeRecord(n: number, day = 0, over: Partial<RunRecord> = {}): R
     ...over,
   };
 }
+/** A run whose sources all failed: complete, but with nothing to judge. */
+export function makeOutage(n: number, day = 0): RunRecord {
+  const r = makeRecord(n, day);
+  r.model.output = { ...r.model.output, score: 0, band: 'steady', explanation: { ...r.model.output.explanation, weighted_reliability: 0 } };
+  r.model.dimensions = r.model.dimensions.map((d) => ({ ...d, intensity: null }));
+  return r;
+}
 export const makeChallenge = (n: number, parent: number, day = 0) =>
   makeRecord(n, day, { parent_run_id: runId(parent), modification: { exclude_sources: ['EDGAR'], label: 'without company filings' } });

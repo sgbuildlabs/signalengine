@@ -2,6 +2,7 @@ import { type MissionTemplate, QUESTIONS, TEMPLATES } from '@/lib/catalog/missio
 import { BAND_LABEL, bandDirection } from '@/lib/readout/copy';
 import { EXPECTED_SOURCES, SOURCES } from '@/lib/catalog/sources';
 import type { EvidenceMode, RunRecord } from '@/lib/types/contracts';
+import { hasEvidence } from '@/lib/types/keys';
 
 import { Flag } from './flag';
 
@@ -10,6 +11,13 @@ export const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undef
 /** Runs that answer the same question about the same name, on the same kind of evidence. */
 export const sameSubject = (a: RunRecord, b: RunRecord) =>
   a.mission.target.toLowerCase() === b.mission.target.toLowerCase() && a.mission.business_question === b.mission.business_question && a.evidence_mode === b.evidence_mode;
+/** The stance in words, or an honest blank when the run had nothing to go on. */
+export const stance = (r: RunRecord) => (hasEvidence(r.model.output) ? BAND_LABEL[r.model.output.band] : 'not enough evidence');
+/** Colour follows what it means for the reader: a rival's momentum is not good news. */
+export const stanceTone = (r: RunRecord) => {
+  const dir = hasEvidence(r.model.output) ? bandDirection(r.model.output.band) : 'flat';
+  return r.mission.target_type !== 'competitor' || dir === 'flat' ? dir : dir === 'up' ? 'down' : 'up';
+};
 
 export function Welcome({ recent, evidenceMode, savedOn, onTemplate, onOpen, onRemove, onClear }: {
   recent: RunRecord[]; evidenceMode: EvidenceMode; savedOn: string;
@@ -26,14 +34,14 @@ export function Welcome({ recent, evidenceMode, savedOn, onTemplate, onOpen, onR
       </ul>
       {latest.length > 0 && (
         <section aria-labelledby="recent">
-          <h2 id="recent">Your watchlist</h2>
+          <h2 id="recent" tabIndex={-1}>Your watchlist</h2>
           <ul className="recent">
             {latest.map((r) => (
               <li key={r.run_id}>
                 <button type="button" onClick={() => onOpen(r)}>
                   <strong>{r.mission.target}</strong>
                   <span>{QUESTIONS[r.mission.business_question].hint}{r.evidence_mode === 'demo' ? ', sample' : ''}</span>
-                  <span className={`stance ${bandDirection(r.model.output.band)}`}>{BAND_LABEL[r.model.output.band]}</span>
+                  <span className={`stance ${stanceTone(r)}`}>{stance(r)}</span>
                   <time dateTime={r.created_at}>{shortDate(r.created_at)}</time>
                 </button>
                 <button type="button" className="quiet" aria-label={`Remove ${r.mission.target}`} onClick={() => onRemove(r)}>Remove</button>

@@ -82,8 +82,8 @@ end $$;
 
 select test.ok(not has_function_privilege(r, p.oid, 'execute'), p.proname || ': not callable by ' || r)
   from pg_proc p, unnest(array['anon', 'authenticated']) r where p.pronamespace = 'public'::regnamespace and p.prosecdef;
-select test.ok(count(*) = 7 and bool_and(has_function_privilege('service_role', p.oid, 'execute') and p.proconfig @> array['search_path=""']),
-  'the 7 functions are callable by the service role and pin search_path') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef;
+select test.ok(count(*) = 8 and bool_and(has_function_privilege('service_role', p.oid, 'execute') and p.proconfig @> array['search_path=""']),
+  'the 8 functions are callable by the service role and pin search_path') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef;
 select test.ok(count(*) = 2, 'run_events and runs are published to Realtime') from pg_publication_tables where pubname = 'supabase_realtime' and tablename in ('runs', 'run_events');
 
 do $$ begin

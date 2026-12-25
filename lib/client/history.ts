@@ -12,11 +12,27 @@ function read<T>(key: string, fallback: T): T {
 }
 const memoryId = (m: Mission, mode: EvidenceMode) => JSON.stringify([memoryEntityKey(m.target, mode), m.business_question, m.horizon_days]);
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Stored data can be damaged or written by another version. A run missing what the pages read is dropped, not shown. */
+function isUsable(r: RunRecord): boolean {
+  return [r?.run_id, r?.mission?.target, r?.mission?.business_question, r?.model?.output?.band].every((v) => typeof v === 'string')
+    && !Number.isNaN(Date.parse(r.created_at)) && isObject(r.model.output.explanation)
+    && [r.sources, r.evidence, r.raw_signals, r.series, r.model.signals, r.model.dimensions, r.model.hypotheses, r.model.layers].every(Array.isArray)
+    && [r.readout?.dimensions, r.readout?.drivers, r.readout?.missing, r.readout?.next_checks, r.readout?.would_change,
+      r.readout?.what_changed, r.readout?.confidence_reasons].every(Array.isArray);
+}
 export const localRuns = (): RunRecord[] => {
   const runs = read<RunRecord[]>(RUNS, []);
-  return Array.isArray(runs) ? runs.filter((r) => r?.run_id && r.readout && r.model) : [];
+  return Array.isArray(runs) ? runs.filter(isUsable) : [];
 };
-export const localMemory = (m: Mission, mode: EvidenceMode): EntityMemory => read<Record<string, EntityMemory>>(MEMORY, {})[memoryId(m, mode)] ?? emptyMemory();
+/** Everything remembered, without entries that cannot be read. */
+function memories(): Record<string, EntityMemory> {
+  const all = read<Record<string, EntityMemory>>(MEMORY, {});
+  if (!isObject(all)) return {};
+  return Object.fromEntries(Object.entries(all).filter(([, m]) =>
+    isObject(m) && isObject(m.beliefs) && isObject(m.weights) && Array.isArray(m.forecasts) && Array.isArray(m.hypotheses)));
+}
+export const localMemory = (m: Mission, mode: EvidenceMode): EntityMemory => memories()[memoryId(m, mode)] ?? emptyMemory();
 
 function writeRuns(runs: RunRecord[]): boolean {
   let keep = runs.slice(0, MAX_RUNS);
@@ -32,24 +48,19 @@ function writeRuns(runs: RunRecord[]): boolean {
 export function saveLocalRun(record: RunRecord): boolean {
   const saved = writeRuns([record, ...localRuns().filter((r) => r.run_id !== record.run_id)]);
   try {
-    const all = read<Record<string, EntityMemory>>(MEMORY, {});
+    const all = memories();
     const id = memoryId(record.mission, record.evidence_mode);
     all[id] = applyRunToMemory(all[id] ?? emptyMemory(), record);
     localStorage.setItem(MEMORY, JSON.stringify(all));
     return saved;
   } catch { return false; }
 }
-/** Removing the last run on a subject also forgets what was learned from it, as the database does. */
-export function deleteLocalRun(runId: string): void {
-  const runs = localRuns();
-  const gone = runs.find((r) => r.run_id === runId);
-  if (!gone) return;
-  const rest = runs.filter((r) => r.run_id !== runId);
-  writeRuns(rest);
-  const id = memoryId(gone.mission, gone.evidence_mode);
-  if (rest.some((r) => memoryId(r.mission, r.evidence_mode) === id)) return;
-  const all = read<Record<string, EntityMemory>>(MEMORY, {});
-  delete all[id];
-  try { localStorage.setItem(MEMORY, JSON.stringify(all)); } catch { /* storage is unavailable, so nothing was kept anyway */ }
+/** Same target, question and kind of evidence, over all time windows. Older runs may already be shed, so memory is matched on its own. */
+export function deleteLocalSubject(run: RunRecord): void {
+  const subject = (m: Mission, mode: EvidenceMode) => JSON.stringify([memoryEntityKey(m.target, mode), m.business_question]);
+  const gone = subject(run.mission, run.evidence_mode);
+  writeRuns(localRuns().filter((r) => subject(r.mission, r.evidence_mode) !== gone));
+  const kept = Object.entries(memories()).filter(([id]) => !id.startsWith(`${gone.slice(0, -1)},`));
+  try { localStorage.setItem(MEMORY, JSON.stringify(Object.fromEntries(kept))); } catch { /* storage is unavailable, so nothing was kept anyway */ }
 }
 export function clearLocal(): void { localStorage.removeItem(RUNS); localStorage.removeItem(MEMORY); }

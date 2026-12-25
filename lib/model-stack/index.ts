@@ -1,9 +1,10 @@
 import { SIGNALS, SIGNAL_DEFS } from '@/lib/catalog/signals';
-import { EXPECTED_SOURCES, SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
+import { expectedSources, SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
 import type {
   AgentStatus, BeliefUpdate, EntityMemory, HistoryPoint, Mission, ModelRunResult, Signal, SignalSeries, SourceId,
 } from '@/lib/types/contracts';
 import { beliefKey, signalKey } from '@/lib/types/keys';
+import { backtest } from './backtest';
 import { scoreDimensions } from './dimensions';
 import { makeForecasts, resolveForecasts } from './forecasts';
 import { updateHypotheses } from './hypotheses';
@@ -28,6 +29,7 @@ export { l3CrossSignal } from './l3-cross-signal';
 export { l4BayesUpdate } from './l4-bayes';
 export { concentrationPenalty, l5Composite, l5Weigh, scoreBand } from './l5-composite';
 export { confidenceLabel, l6Package } from './l6-package';
+export { MOVING } from './util';
 export { effectiveWeight, missionRelevance, updateWeightState } from './weights';
 
 /**
@@ -119,7 +121,7 @@ export function runModelStack(input: ModelStackInput): ModelRunResult {
   const judged = (s: Signal) => signalKey(s) in baselines;
 
   // L1
-  signals = l1Normalize(signals, values);
+  signals = l1Normalize(signals, values).map((s) => ({ ...s, judged: judged(s) }));
   const unusual = signals.filter((s) => Math.abs(s.z_score ?? 0) >= 1).length;
   const unjudged = signals.filter((s) => !judged(s)).length;
   layers.push({
@@ -207,7 +209,9 @@ export function runModelStack(input: ModelStackInput): ModelRunResult {
   const resolved = resolveForecasts(ownForecasts, signals, history, nowIso);
   const weights: ModelRunResult['weights'] = Object.fromEntries(SOURCE_IDS.map((id) => {
     const { default_weight, default_weight_cap } = SOURCES[id];
-    const state = updateWeightState(id, memory.weights[id], resolved);
+    const own = resolved.filter((f) => f.source === id);
+    const baseline = own.length ? backtest(input.series.filter((s) => s.source === id)).baseline_accuracy : null;
+    const state = updateWeightState(id, memory.weights[id], own, baseline);
     return [id, { ...state, default_weight, effective_weight: effectiveWeight(default_weight, state.observed_weight, state.sample_n, default_weight_cap) }];
   }));
   for (const f of resolved) {
@@ -225,8 +229,9 @@ export function runModelStack(input: ModelStackInput): ModelRunResult {
     scale: EVIDENCE_SCALE,
   });
   const present = new Set(signals.map((s) => s.source));
-  const missingSources = EXPECTED_SOURCES.filter((id) => !present.has(id));
-  const missingDataPenalty = missingSources.length / EXPECTED_SOURCES.length;
+  const expected = expectedSources(mission.target_type);
+  const missingSources = expected.filter((id) => !present.has(id));
+  const missingDataPenalty = missingSources.length / expected.length;
 
   // Mean evidence quality, each source counted by its trust weight. Signals that cannot be judged add none.
   const perSource = (s: Signal) => signals.filter((o) => o.source === s.source).length;
@@ -246,14 +251,14 @@ export function runModelStack(input: ModelStackInput): ModelRunResult {
   layers.push({
     phase: 'l5_composite',
     detail: `Weighed the evidence by source quality and your question${
-      missingSources.length ? `; ${missingSources.length} of ${count(EXPECTED_SOURCES.length, 'expected source')} missing lowers confidence` : ''}`,
+      missingSources.length ? `; ${missingSources.length} of ${count(expected.length, 'expected source')} missing lowers confidence` : ''}`,
   });
 
   // L6
   const prior = memory.prior_run;
   const output = l6Package(composite, { dispersion: dispersionOf(signals), missingDataPenalty }, {
     weightedReliability, crossSignalAdjustment: composite.cross_signal_applied,
-    expectedSources: [...EXPECTED_SOURCES], missingSources,
+    expectedSources: expected, missingSources,
     emitted: [
       ...signals.map((s) => s.raw_value), horizon, present.size, memory.run_count,
       ...(prior ? [prior.score, composite.score - prior.score, prior.confidence, prior.confidence * 100] : []),

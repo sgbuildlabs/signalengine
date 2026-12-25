@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { outcomeOf, runAgents } from '@/lib/agents';
-import { demoTimestamp, storylineOf, unavailableSource } from '@/lib/agents/demo';
+import { demoSeries, demoTimestamp, storylineOf, unavailableSource } from '@/lib/agents/demo';
 import { TEMPLATES } from '@/lib/catalog/missions';
 import { SIGNALS } from '@/lib/catalog/signals';
 import { SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
@@ -100,6 +100,25 @@ test('evidence is labelled as sample material and links nowhere', async () => {
       assert.equal(e.url, '');
     }
   }
+});
+
+test('every sample signal has evidence tagged for it, whichever way the story leans', async () => {
+  for (const name of ['Northwind Retail', 'Meridian Bank', 'Corvus Digital', 'Birch Labs', 'Dune Group']) {
+    for (const r of await run(name)) {
+      for (const s of r.signals) {
+        assert.ok(r.evidence.some((e) => !e.signal_types || e.signal_types.includes(s.signal_type)), `${name} ${s.signal_type}`);
+      }
+      const tags = r.evidence.flatMap((e) => e.signal_types ?? []);
+      for (const t of tags) assert.equal(SIGNALS[t].source, r.agent);
+      if (['EDGAR', 'FRED', 'HACKERNEWS'].includes(r.agent)) assert.ok(r.evidence.every((e) => e.signal_types?.length), r.agent);
+    }
+  }
+});
+
+test('an absurd run count costs no more than a normal one', () => {
+  const start = performance.now();
+  for (const type of Object.keys(SIGNALS)) assert.equal(demoSeries('x', 90, type, 1_000_000).length, 13);
+  assert.ok(performance.now() - start < 500);
 });
 
 test('gaps are visible, explained and stable; themes have no filings', async () => {

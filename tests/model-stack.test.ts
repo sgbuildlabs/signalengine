@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SIGNAL_DEFS, SIGNALS } from '@/lib/catalog/signals';
 import { EXPECTED_SOURCES, SOURCES } from '@/lib/catalog/sources';
-import { EVIDENCE_SCALE, runModelStack, scoreBand, type ModelStackInput } from '@/lib/model-stack';
+import { EVIDENCE_SCALE, MOVING, runModelStack, scoreBand, type ModelStackInput } from '@/lib/model-stack';
 import type { EntityMemory, Forecast, Hypothesis, Mission, ModelRunResult, Signal, SignalSeries, SourceId } from '@/lib/types/contracts';
 import { beliefKey, emptyMemory, signalKey } from '@/lib/types/keys';
 
@@ -321,9 +321,13 @@ test('forecasts: made once, resolved only by evidence from after the horizon, an
   assert.equal(closed.resolved_at, at(92));
   assert.notEqual(done.forecasts.find((x) => x !== closed)!.forecast_id, f.forecast_id);
   assert.deepEqual([done.weights.GDELT.hit_rate, done.weights.GDELT.sample_n], [1, 1]);
-  assert.ok(done.weights.GDELT.effective_weight > SOURCES.GDELT.default_weight);
-  assert.ok(done.weights.GDELT.effective_weight <= SOURCES.GDELT.default_weight_cap);
-  assert.equal(lateRun(4, 91, 92).weights.GDELT.hit_rate, 0);
+  assert.ok(Math.abs(done.weights.GDELT.effective_weight - SOURCES.GDELT.default_weight) < 1e-12, 'one good call is not a track record');
+  const proven = { ...memory, weights: { GDELT: { hit_rate: 1, sample_n: 40, observed_weight: 0.22 } } };
+  const trusted = lateRun(0, 91, 92, { memory: proven }).weights.GDELT.effective_weight;
+  assert.ok(trusted >= SOURCES.GDELT.default_weight && trusted <= SOURCES.GDELT.default_weight_cap);
+  const wrong = lateRun(4, 91, 92).weights.GDELT;
+  assert.equal(wrong.hit_rate, 0);
+  assert.ok(wrong.effective_weight < SOURCES.GDELT.default_weight);
 
   const wrongSource: Forecast = { ...f, source: 'FRED' };
   assert.equal(lateRun(0, 91, 92, { memory: { ...memory, forecasts: [wrongSource] } }).forecasts.some((x) => x.source === 'FRED'), false);
@@ -364,4 +368,81 @@ test('weights: no low-reliability source outweighs its cap, all sources reported
   const r = run(all(() => 1), { memory });
   assert.equal(r.weights.REDDIT.effective_weight, SOURCES.REDDIT.default_weight_cap);
   for (const id of Object.keys(SOURCES) as SourceId[]) assert.equal(r.weights[id].default_weight, SOURCES[id].default_weight);
+});
+
+test('filings only count as missing for companies', () => {
+  const z = all(() => 1);
+  for (const target_type of ['sector', 'offering', 'capability', 'regulation', 'geography'] as const) {
+    const r = run(z, { mission: { ...mission, target_type }, excludeSources: ['EDGAR'] });
+    assert.equal(r.output.explanation.missing_data_penalty, 0, target_type);
+    assert.deepEqual(r.output.explanation.missing_sources, []);
+    assert.ok(!r.output.explanation.expected_sources.includes('EDGAR'));
+    assert.doesNotMatch(r.layers.find((l) => l.phase === 'l5_composite')!.detail, /missing/);
+  }
+  const one = run(z, { mission: { ...mission, target_type: 'sector' }, excludeSources: ['EDGAR', 'GDELT'] });
+  assert.ok(Math.abs(one.output.explanation.missing_data_penalty - 1 / 6) < 1e-12);
+});
+
+test('every returned signal says whether it could be judged', () => {
+  const i = input({ news_tone: 1, public_attention: 1, hiring_mentions: 1, regulatory_activity: 0 });
+  const points = (type: string, f: (p: { ts: string; value: number }[]) => { ts: string; value: number }[]) => {
+    const s = i.series.find((x) => x.signal_type === type)!;
+    s.points = f(s.points);
+  };
+  points('public_attention', (p) => p.slice(0, 2));
+  points('hiring_mentions', (p) => p.map((x) => ({ ...x, value: 0 })));
+  points('regulatory_activity', (p) => p.map((x) => ({ ...x, value: 10 })));
+  const judged = Object.fromEntries(runModelStack(i).signals.map((s) => [s.signal_type, s.judged]));
+  assert.deepEqual(judged, { news_tone: true, public_attention: false, hiring_mentions: false, regulatory_activity: true });
+});
+
+test('the ledger ends a claim when its drivers stay back at normal, counting only fresh readings', () => {
+  const step = (z: number, day: number, memory: EntityMemory) => {
+    const i = { ...input(finances(z), {}, -day), runId: `run-${day}`, memory, nowIso: at(day) };
+    const r = runModelStack(i);
+    return { i, h: budgetOf(r), memory: remember(memory, r, i.signals, i.runId) };
+  };
+  const first = step(-4, 0, emptyMemory());
+  assert.equal(first.h[0].status, 'new');
+  const quiet = step(0, 10, first.memory);
+  assert.equal(quiet.h[0].status, 'weakening');
+  const rerun = runModelStack({ ...quiet.i, memory: quiet.memory });
+  assert.equal(budgetOf(rerun)[0].status, 'weakening', 'the same evidence again proves nothing more');
+  const outage = runModelStack({ ...input({}), nowIso: at(11), memory: quiet.memory });
+  assert.equal(budgetOf(outage)[0].status, 'weakening', 'an outage does not clear the doubt');
+  const recovered = step(-4, 20, quiet.memory);
+  assert.notEqual(recovered.h[0].status, 'invalidated');
+  const ended = step(0, 20, quiet.memory);
+  assert.deepEqual(ended.h.map((h) => h.status), ['invalidated']);
+  assert.equal(step(0, 30, ended.memory).h.length, 0);
+});
+
+test('a claim is only made when its dimension counts as moving', () => {
+  let made = 0;
+  for (let z = 0; z <= 0.6; z += 0.01) {
+    const r = run(finances(-z));
+    for (const d of r.dimensions) {
+      const claimed = r.hypotheses.some((h) => h.dimension === d.id);
+      assert.equal(claimed, Math.abs(d.intensity!) >= MOVING, `${d.id} at ${d.intensity}`);
+      if (claimed) made++;
+    }
+  }
+  assert.equal(MOVING, 0.35);
+  assert.ok(made > 0);
+});
+
+test('claims and what would disprove them read as plain sentences', () => {
+  const claims = (target_type: Mission['target_type'], z: number) =>
+    run(all(() => z), { mission: { ...mission, target_type, target: 'Rival $& Co', selected_dimensions: ['competitive_threat'] } }).hypotheses;
+  const [rival] = [...claims('competitor', 2), ...claims('competitor', -2)].filter((h) => h.direction === 1);
+  assert.equal(rival.claim, 'Competitive pressure from Rival $& Co is building');
+  const [client] = [...claims('client', 2), ...claims('client', -2)].filter((h) => h.direction === 1);
+  assert.equal(client.claim, 'Competitive pressure is building at Rival $& Co');
+  for (const h of [...run(all(() => 2)).hypotheses, ...run(all(() => -2)).hypotheses]) {
+    for (const c of h.invalidation_conditions) assert.match(c, /^[A-Z][^.]+\.$/);
+  }
+  assert.deepEqual(budgetOf(run(finances(-2)))[0].invalidation_conditions, [
+    'The signals behind this, led by reported revenue growth and operating margin, together return to their usual level and stay there on the next fresh reading.',
+    'New evidence on budget pressure points clearly the other way.',
+  ]);
 });

@@ -13,7 +13,7 @@ const readout: Readout = {
   headline: 'Early momentum', bottom_line: 'Template bottom line.', role_implication: 'Template implication.', narration_source: 'template',
   confidence_text: 'Medium', confidence_reasons: [], dimensions: [],
   drivers: [{ source: 'GDELT', group: 'news', signal_type: 'news_tone', title: 'News tone', observed: '777', meaning: 'Warmer.', effect: 'supports_momentum',
-    strength: 'slight', series: [888], current: 999, evidence_ids: [] }],
+    strength: 'slight', series: [888], current: 999, evidence_ids: [], source_url: null }],
   missing: [], next_checks: [], would_change: [], what_changed: [],
 };
 const output: ModelOutput = {

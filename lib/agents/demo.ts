@@ -1,8 +1,9 @@
 import { SIGNAL_DEFS } from '@/lib/catalog/signals';
+import { isCompany } from '@/lib/catalog/sources';
 import { entityKey } from '@/lib/types/keys';
 import type { EvidenceItem, Mission, ResolvedEntity, SourceId } from '@/lib/types/contracts';
 import { HttpError, sleep } from './http';
-import { AgentIssue, type AgentOutput, DAY, evidence, isCompany, type Measurement, output, startOfDay, windowDays } from './shared';
+import { AgentIssue, type AgentOutput, DAY, evidence, type Measurement, output, startOfDay, windowDays } from './shared';
 
 /**
  * Synthetic evidence. Each signal is one endless series per (entity, horizon): steps -12..-1 are the "usual"
@@ -15,6 +16,8 @@ import { AgentIssue, type AgentOutput, DAY, evidence, isCompany, type Measuremen
  */
 const HISTORY = 12;
 const OLDEST_AGE_DAYS = 9;
+/** The run count comes from the client and path() walks every step, so the walk stops here. */
+const MAX_STEPS = 200;
 
 export function demoTimestamp(now: Date, snapshot: number): number {
   const n = Math.max(0, Math.floor(snapshot) || 0);
@@ -98,7 +101,7 @@ export function demoSeries(key: string, horizon: number, type: string, snapshot:
     : (story[type] ?? 0) * intensity(key) + noise(seed, type, 'start') * 0.3;
   const level = LEVELS[type];
   const size = level.scaled ? 0.4 + 2 * hash01(key, type, 'size') : 1;
-  const steps = [...usual(seed, type), ...path(seed, type, start, snapshot)];
+  const steps = [...usual(seed, type), ...path(seed, type, start, Math.min(snapshot, MAX_STEPS))];
   return steps.slice(-1 - HISTORY).map((z) => {
     const v = Number(((level.mean + level.sd * z) * size).toFixed(level.digits));
     return level.floor === undefined ? v : Math.max(level.floor, v);
@@ -113,16 +116,24 @@ export function unavailableSource(key: string): SourceId | null {
   return COULD_FAIL[Math.floor(hash01(key, 'gap source') * COULD_FAIL.length)];
 }
 
+const FRED_TITLES = ['Corporate credit spread, latest reading', 'Industrial production index, latest reading', 'Professional services job openings, latest reading'];
 type Titles = { up: string[]; down: string[]; flat: string[] };
 const TITLES: Partial<Record<SourceId, { lead: string } & Titles>> = {
-  EDGAR: { lead: 'revenue_growth', up: ['Quarterly report shows faster revenue growth', 'Filing describes new investment plans'], down: ['Quarterly report shows slower revenue growth', 'Filing describes a cost reduction programme'], flat: ['Quarterly report in line with earlier periods'] },
+  EDGAR: { lead: 'revenue_growth', up: ['Quarterly report shows faster revenue growth', 'Filing describes new investment plans'], down: ['Quarterly report shows slower revenue growth', 'Filing describes a cost reduction programme'], flat: ['Quarterly report in line with earlier periods', 'Filing with a routine announcement'] },
   GDELT: { lead: 'news_tone', up: ['Coverage of a well-received announcement', 'Interview about expansion plans', 'Analysis piece with a positive outlook'], down: ['Coverage of critical commentary', 'Article about mounting pressure', 'Analysis piece with a cautious outlook'], flat: ['Routine industry coverage'] },
-  FRED: { lead: 'credit_spread', up: ['Corporate credit spread, latest reading', 'Industrial production index, latest reading'], down: ['Corporate credit spread, latest reading'], flat: ['Corporate credit spread, latest reading'] },
+  FRED: { lead: 'credit_spread', up: FRED_TITLES, down: FRED_TITLES, flat: FRED_TITLES },
   WIKIMEDIA: { lead: 'public_attention', up: ['Reference page with rising views'], down: ['Reference page with falling views'], flat: ['Reference page with steady views'] },
-  HACKERNEWS: { lead: 'community_discussion', up: ['Busy thread comparing recent experience', 'Hiring thread with several mentions'], down: ['Short thread with few replies'], flat: ['Regular discussion thread'] },
+  HACKERNEWS: { lead: 'community_discussion', up: ['Busy thread comparing recent experience', 'Monthly hiring thread'], down: ['Short thread with few replies', 'Monthly hiring thread'], flat: ['Regular discussion thread', 'Monthly hiring thread'] },
   FEDREG: { lead: 'regulatory_activity', up: ['Proposed rule open for comment', 'Notice of a new reporting requirement', 'Final rule with a compliance date'], down: ['Routine notice'], flat: ['Routine notice', 'Meeting announcement'] },
   GITHUB: { lead: 'open_source_activity', up: ['New toolkit gaining followers', 'New integration project'], down: ['Small maintenance project'], flat: ['New example project'] },
 };
+
+/** Which signals a sample title backs, for sources with more than one; first match wins. */
+const SUPPORTS: Array<[RegExp, string[]]> = [
+  [/^Quarterly report/, ['revenue_growth', 'operating_margin']], [/^Filing/, ['material_events']],
+  [/credit spread/, ['credit_spread']], [/^Industrial production/, ['industrial_output']], [/job openings/, ['services_job_openings']],
+  [/hiring thread/, ['hiring_mentions']], [/thread/, ['community_discussion']],
+];
 
 function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: number): EvidenceItem[] {
   const titles = TITLES[source];
@@ -133,7 +144,8 @@ function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: 
   const move = lead.value - mean;
   const tone = Math.abs(move) < 0.5 * sd ? 'flat' : move > 0 ? 'up' : 'down';
   return titles[tone].map((t, i) =>
-    evidence(source, `sample-${new Date(timestamp).toISOString().slice(0, 10)}-${i + 1}`, `Sample: ${t}`, '', new Date(timestamp - i * DAY).toISOString()));
+    evidence(source, `sample-${new Date(timestamp).toISOString().slice(0, 10)}-${i + 1}`, `Sample: ${t}`, '', new Date(timestamp - i * DAY).toISOString(),
+      SUPPORTS.find(([re]) => re.test(t))?.[1]));
 }
 
 export interface DemoContext { entity: ResolvedEntity; mission: Mission; now: Date; snapshot: number; signal?: AbortSignal }

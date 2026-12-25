@@ -83,7 +83,7 @@ const MESSAGES: Record<IssueCode, string> = {
   no_page: 'No reference page clearly matches this name.',
   no_results: 'Nothing was found for this name.',
   too_short: 'This name is too short to search for reliably.',
-  rate_limited: 'The source asked us to slow down. Try again in a few minutes.',
+  rate_limited: 'This source allows only a few requests a minute. Try again in a minute.',
   timeout: 'The source took too long to answer.',
   unavailable: 'The source could not be reached.',
   unexpected: 'The source sent something we could not read.',

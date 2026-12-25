@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { isCompany } from '@/lib/catalog/sources';
 import type { EvidenceItem, HistoryPoint } from '@/lib/types/contracts';
 import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
 import { fetchJson, HttpError, type HttpOptions } from './http';
 import {
-  type Agent, AgentIssue, countMeasurement, DAY, describeError, evidence, isCompany, type Measurement, MIN_HISTORY, output, startOfDay,
+  type Agent, AgentIssue, countMeasurement, DAY, describeError, evidence, type Measurement, MIN_HISTORY, output, startOfDay,
   trailingWindows,
 } from './shared';
 
@@ -75,6 +76,22 @@ export function toQuarters(facts: Fact[]): Quarter[] {
   return [...quarters.values()].sort((a, b) => a.end - b.end);
 }
 
+const newestEnd = (quarters: Quarter[]) => quarters.at(-1)?.end ?? -Infinity;
+/**
+ * One revenue series from several tags: the tag with the newest quarter, extended with older quarters from
+ * tags that report the same figures where they overlap. Tags that disagree measure something else.
+ */
+export function mergeTags(tags: Quarter[][]): Quarter[] {
+  const [first = [], ...others] = tags.filter((t) => t.length > 0).sort((a, b) => newestEnd(b) - newestEnd(a));
+  return others.reduce((merged, tag) => {
+    const twin = (q: Quarter) => merged.find((m) => Math.abs(days(m.end, q.end)) <= 3);
+    const shared = tag.filter(twin);
+    const agree = shared.every((q) => Math.abs(twin(q)!.value - q.value) <= 0.01 * Math.abs(q.value));
+    if (shared.length === 0 || !agree) return merged;
+    return [...merged, ...tag.filter((q) => !twin(q))].sort((a, b) => a.end - b.end);
+  }, first);
+}
+
 /** Unbroken run of quarters ending with the newest. */
 function consecutive<T extends { end: number }>(quarters: T[]): T[] {
   let from = quarters.length - 1;
@@ -110,22 +127,36 @@ const EVENT_LABELS: Record<string, string> = {
 };
 const FORM_LABELS: Record<string, string> = { '10-K': 'Annual report', '10-Q': 'Quarterly report', '20-F': 'Annual report', '6-K': 'Company announcement', '8-K': 'Company announcement' };
 
+const PERIODIC = new Set(['10-K', '10-Q', '20-F']);
+/** Company announcements on form 6-K are worth reading but no signal is computed from them. */
+const supportedBy = (form: string) => (PERIODIC.has(form) ? ['revenue_growth', 'operating_margin'] : form === '8-K' ? ['material_events'] : []);
+
 function filingEvidence(cik: string, s: Submissions): EvidenceItem[] {
   const r = s.filings.recent;
-  return r.form.map((form, i) => ({ form, i })).filter(({ form }) => FORM_LABELS[form]).slice(0, 5).map(({ form, i }) => {
+  const listed = r.form.map((form, i) => ({ form, i })).filter(({ form }) => FORM_LABELS[form]);
+  const kept = listed.slice(0, 5);
+  // A run of announcements must not push out the report behind the revenue figures.
+  const report = listed.find(({ form }) => PERIODIC.has(form));
+  if (report && !kept.includes(report)) kept[kept.length - 1] = report;
+  return kept.map(({ form, i }) => {
     const accession = r.accessionNumber[i];
     const label = (r.items?.[i] ?? '').split(',').map((c) => EVENT_LABELS[c.trim()]).find(Boolean) ?? FORM_LABELS[form];
     const url = `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replace(/\D/g, '')}/${encodeURIComponent(r.primaryDocument[i] ?? '')}`;
-    return evidence('EDGAR', accession, `${s.name}: ${label} (${form})`, url, r.filingDate[i] ?? null);
+    return evidence('EDGAR', accession, `${s.name}: ${label} (${form})`, url, r.filingDate[i] ?? null, supportedBy(form));
   });
 }
 
-function materialEvents(s: Submissions, now: Date, url: string): Measurement | null {
+function materialEvents(s: Submissions, now: Date, url: string, errors: string[]): Measurement | null {
   const dates = s.filings.recent.filingDate.map((d) => Date.parse(d));
   // Older filings live in separate files, so windows before the oldest one listed here are unknown, not zero.
-  const oldest = s.filings.files?.length ? Math.min(...dates) : -Infinity;
+  // A complete list starts with registration papers, months before the company owes any 8-K.
+  const reporting = dates.filter((_, i) => ['8-K', '10-Q', '10-K'].includes(s.filings.recent.form[i]));
+  const oldest = Math.min(...(s.filings.files?.length ? dates : reporting));
   const windows = trailingWindows(startOfDay(now), EVENT_DAYS, EVENT_HISTORY).filter((w) => w.start >= oldest);
-  if (windows.length <= MIN_HISTORY) return null;
+  if (windows.length <= MIN_HISTORY) {
+    errors.push('incomplete: too little filing history');
+    return null;
+  }
   const events = dates.filter((_, i) => s.filings.recent.form[i] === '8-K');
   const counts = windows.map((w) => events.filter((d) => d >= w.start && d < w.end).length);
   return countMeasurement('material_events', windows, counts, EVENT_DAYS, url);
@@ -149,7 +180,6 @@ export const edgar: Agent = async (ctx) => {
       throw e;
     }
   };
-  const newest = (q: Quarter[]) => q.at(-1)?.end ?? -Infinity;
   const [filings, revenues, income] = await Promise.allSettled([
     fetchJson(ctx.http, `https://data.sec.gov/submissions/CIK${cik}.json`, submissionsSchema, opts),
     Promise.all(REVENUE_TAGS.map(concept)),
@@ -160,11 +190,11 @@ export const edgar: Agent = async (ctx) => {
   const page = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}`;
   const errors: string[] = [];
   const found: Array<Measurement | null> = [];
-  if (filings.status === 'fulfilled') found.push(materialEvents(filings.value, ctx.now, page));
+  if (filings.status === 'fulfilled') found.push(materialEvents(filings.value, ctx.now, page, errors));
   else errors.push(describeError(filings.reason).text);
 
   if (revenues.status === 'fulfilled') {
-    const revenue = revenues.value.reduce((best, q) => (newest(q) > newest(best) ? q : best));
+    const revenue = mergeTags(revenues.value);
     const growth = quarterly('revenue_growth', yearOnYear(revenue), ctx.now, page);
     if (!growth) errors.push('incomplete: no usable quarterly revenue');
     found.push(growth);

@@ -92,7 +92,7 @@ export function createSupabaseStore(client: SupabaseClient): RunStore {
 
     async listRuns(userId, limit) {
       const rows = unwrap(await client.from('runs').select('record')
-        .eq('user_id', userId).eq('status', 'completed').not('record', 'is', null)
+        .eq('user_id', userId).eq('status', 'completed').eq('is_challenge', false).not('record', 'is', null)
         .order('completed_at', { ascending: false }).limit(limit), 'list runs') as Array<Pick<StoredRun, 'record'>>;
       return rows.flatMap((r) => r.record ?? []);
     },
@@ -100,6 +100,10 @@ export function createSupabaseStore(client: SupabaseClient): RunStore {
     async deleteRun(userId, runId) {
       if (!isUuid(runId)) return;
       unwrap(await client.rpc('delete_run', { p_user_id: userId, p_run_id: runId }), 'delete run');
+    },
+
+    async deleteSubject({ userId, entityKey, missionType }) {
+      unwrap(await client.rpc('delete_subject', { p_user_id: userId, p_entity: entityKey, p_mission_type: missionType }), 'delete subject');
     },
   };
 }

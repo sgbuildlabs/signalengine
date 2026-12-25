@@ -8,13 +8,14 @@ const searchSchema = z.object({
   incomplete_results: z.boolean(),
   items: z.array(z.object({ full_name: z.string(), html_url: z.string(), description: z.string().nullish(), created_at: z.string().nullish() })),
 });
-/** One request per window: nine in all, inside the ten a minute allowed without a token. */
 const HISTORY = 8;
+/** One request per window. Without a token only ten a minute are allowed, so five each lets two runs share a minute. */
+const HISTORY_NO_TOKEN = 4;
 
 export const github: Agent = async (ctx) => {
   const token = process.env.GITHUB_TOKEN?.trim();
   const days = windowDays(ctx.mission.horizon_days);
-  const windows = trailingWindows(startOfDay(ctx.now), days, HISTORY);
+  const windows = trailingWindows(startOfDay(ctx.now), days, token ? HISTORY : HISTORY_NO_TOKEN);
   const term = quoted(ctx.entity.name);
   let items: EvidenceItem[] = [];
   let truncated = false;
@@ -23,7 +24,7 @@ export const github: Agent = async (ctx) => {
       q: `${term} created:${isoDate(w.start)}..${isoDate(w.end - DAY)}`, per_page: i === 0 ? '5' : '1', sort: 'stars', order: 'desc',
     });
     const r = await fetchJson(ctx.http, `https://api.github.com/search/repositories?${params}`, searchSchema, {
-      source: 'GITHUB', ttlSeconds: 12 * 3600, limit: { max: token ? 28 : 10, windowSeconds: 60 }, signal: ctx.signal,
+      source: 'GITHUB', ttlSeconds: 12 * 3600, limit: { max: token ? 28 : 10, windowSeconds: 60 }, signal: ctx.signal, ...(!token && { maxWaitMs: 40_000 }),
       headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(token && { Authorization: `Bearer ${token}` }) },
     });
     truncated ||= r.incomplete_results;

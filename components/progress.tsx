@@ -1,10 +1,11 @@
-import { GROUP_LABELS, SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
+import { expectedSources, GROUP_LABELS, SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
 import type { Mission, RunEvent, RunRecord } from '@/lib/types/contracts';
 import { Flag } from './flag';
 
 type Lane = { state: 'waiting' | 'working' | 'reported' | 'missing'; note: string };
 
 export function Progress({ mission, events, compareWith, onCancel }: { mission: Mission; events: RunEvent[]; compareWith: RunRecord | null; onCancel(): void }) {
+  const relevant = new Set(expectedSources(mission.target_type));
   const lanes = SOURCE_IDS.map((id) => {
     let lane: Lane = { state: 'waiting', note: 'Waiting' };
     for (const e of events) {
@@ -15,7 +16,7 @@ export function Progress({ mission, events, compareWith, onCancel }: { mission: 
       else lane = { state: 'reported', note: p.status === 'partial' ? 'Reported in part' : 'Reported' };
     }
     return { id, ...lane };
-  }).filter((l) => !SOURCES[l.id].optional || l.state === 'reported');
+  }).filter((l) => relevant.has(l.id) || (SOURCES[l.id].optional && l.state === 'reported'));
   const steps = events.filter((e) => e.kind === 'model_update' || e.kind === 'narration');
   const reported = lanes.filter((l) => l.state === 'reported').length;
   const missing = lanes.filter((l) => l.state === 'missing').length;

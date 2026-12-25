@@ -15,13 +15,17 @@ export function applyChallenge(base: RunRecord, modification: Modification, runI
   });
   const out = new Set(exclude);
   const evidence = base.evidence.filter((e) => !out.has(e.source));
+  const readout = buildReadout({
+    mission: base.mission, model, sources: base.sources, series: base.series, evidence,
+    prior: base.memory_before.prior_run, excluded: exclude,
+  });
+  // What moved since last time is a fact about the full evidence. Leaving a source out must not rewrite it.
+  readout.what_changed = base.readout.what_changed;
+  for (const d of readout.dimensions) d.change = base.readout.dimensions.find((x) => x.id === d.id)?.change ?? null;
   return {
     ...base, run_id: runId, parent_run_id: base.run_id, modification: { ...modification, exclude_sources: exclude },
     created_at: base.created_at, completed_at: nowIso, model,
-    readout: buildReadout({
-      mission: base.mission, model, sources: base.sources, series: base.series, evidence,
-      prior: base.memory_before.prior_run, excluded: exclude,
-    }),
+    readout,
   };
 }
 

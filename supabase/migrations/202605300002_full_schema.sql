@@ -33,8 +33,11 @@ alter table runs
   add constraint runs_run_user_key unique (run_id, user_id),
   -- Composite so a challenge can only hang off a run of the same user.
   add constraint runs_parent_fkey foreign key (parent_run_id, user_id) references runs(run_id, user_id) on delete cascade;
+-- False when no source gave anything to judge. Such a run is kept but never becomes a baseline. Same rule as hasEvidence().
+alter table runs add column has_evidence boolean generated always as
+  (coalesce((record #>> '{model,output,explanation,weighted_reliability}')::double precision, 0) > 0) stored;
 create index idx_runs_memory_key on runs(user_id, entity, mission_type, horizon_days, completed_at desc)
-  where status = 'completed' and not is_challenge;
+  where status = 'completed' and not is_challenge and has_evidence;
 create index idx_runs_parent on runs(parent_run_id) where parent_run_id is not null;
 create index idx_runs_mission on runs(mission_id) where mission_id is not null;
 

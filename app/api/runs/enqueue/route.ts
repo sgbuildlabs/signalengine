@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { fail, readJson, throttle } from '@/lib/api/http';
+import { fail, readJson, runsPerMinute, throttle } from '@/lib/api/http';
 import { runRequestSchema } from '@/lib/api/schemas';
 import { requireStore } from '@/lib/api/session';
 import { kickWorker } from '@/lib/jobs/kick';
@@ -12,8 +12,8 @@ export const maxDuration = 300;
 /** Queues a run and starts the worker. Without a database, use /api/runs/stream. */
 export async function POST(req: Request) {
   try {
-    throttle(req, 'run', 20);
     const { userId, store } = await requireStore(req);
+    throttle(req, 'run', runsPerMinute(), userId);
     const body = runRequestSchema.parse(await readJson(req));
     const runId = randomUUID();
     await store.createRun({ runId, userId, mission: body.mission, evidenceMode: body.evidence_mode });

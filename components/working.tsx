@@ -36,7 +36,7 @@ export function Working({ record }: { record: RunRecord }) {
           </table></div>
           <h3>Track record on this evidence</h3>
           <p>{track.samples === 0 ? 'Not enough history to test yet.'
-            : `Replaying history without peeking ahead, the direction was right ${pct(track.directional_accuracy)} of the time over ${track.samples} checks. A coin flip is 50%.`}</p>
+            : `Replaying history without peeking ahead, the direction was right ${pct(track.directional_accuracy)} of the time over ${track.samples} checks.${track.baseline_accuracy === null ? '' : ` Simply expecting a return to normal would have been right ${pct(track.baseline_accuracy)}.`}${track.mean_abs_error === null || track.naive_mean_abs_error === null ? '' : track.mean_abs_error < track.naive_mean_abs_error ? ` The typical miss was ${n(track.mean_abs_error)} against ${n(track.naive_mean_abs_error)} if you assume nothing changes, measured in distance from usual.` : ' The size of the typical miss was no better than assuming nothing changes.'}`}</p>
           <h3>Source weights</h3>
           <p>Weights move slowly, and only once enough forecasts have been checked.</p>
           <div className="scroll" tabIndex={0} role="region" aria-label="Source weights table"><table>

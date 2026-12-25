@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { isCompany } from '@/lib/catalog/sources';
 import { entityKey } from '@/lib/types/keys';
 import type { EvidenceMode, ResolvedEntity, TargetType } from '@/lib/types/contracts';
 import { fetchJson, type HttpClient, type HttpOptions } from './http';
-import { AgentIssue, isCompany, nameTokens, phrase, startsWithTokens } from './shared';
+import { AgentIssue, nameTokens, phrase, startsWithTokens } from './shared';
 
 // ---------- SEC ----------
 export const SEC_LIMIT = { max: 5, windowSeconds: 1 };
@@ -22,17 +23,17 @@ export function matchCompany(target: string, rows: Array<{ cik_str: number; tick
   const toCompany = (r: (typeof rows)[number], byTicker = false): Company =>
     ({ cik: String(r.cik_str).padStart(10, '0'), ticker: r.ticker, title: r.title, byTicker });
   const typed = target.trim().replace(/^\$/, '');
-  if (/^[A-Z][A-Z.-]{1,5}$/.test(typed)) {
-    const hit = rows.find((r) => r.ticker.toUpperCase() === typed.replace('.', '-'));
-    if (hit) return toCompany(hit, true);
-  }
+  const ticker = /^[A-Z][A-Z.-]{1,5}$/.test(typed) ? rows.find((r) => r.ticker.toUpperCase() === typed.replace('.', '-')) : undefined;
+  if (ticker && target.trim().startsWith('$')) return toCompany(ticker, true);
   const wanted = nameTokens(target);
   if (wanted.length === 0) return null;
   const named = rows.map((row, rank) => ({ row, rank, tokens: nameTokens(row.title) })).filter((r) => startsWithTokens(r.tokens, wanted));
   const distinct = (list: typeof named) => [...new Map(list.map((r) => [r.row.cik_str, r])).values()]
     .sort((a, b) => a.rank - b.rank);
   const exact = distinct(named.filter((r) => r.tokens.length === wanted.length));
+  // Names win over tickers: "HP" is HP Inc, although Helmerich & Payne trades as HP.
   if (exact.length > 0) return toCompany(firstShareClass(rows, exact[0].row));
+  if (ticker) return toCompany(ticker, true);
   const partial = distinct(named);
   if (partial.length !== 1) return null;
   const only = firstShareClass(rows, partial[0].row);

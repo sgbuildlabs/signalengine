@@ -65,7 +65,7 @@ function average(daily: Daily, w: Window, weight: (day: number) => number): numb
   return reported * 2 * DAY >= w.end - w.start && total > 0 ? sum / total : null;
 }
 
-function measure(type: string, daily: Daily, windows: Window[], days: number, weight: (day: number) => number = () => 1): Measurement | null {
+function measure(type: string, url: string, daily: Daily, windows: Window[], days: number, weight: (day: number) => number = () => 1): Measurement | null {
   const values: number[] = [];
   for (const w of windows) {
     const v = average(daily, w, weight);
@@ -75,7 +75,7 @@ function measure(type: string, daily: Daily, windows: Window[], days: number, we
   if (values.length <= MIN_HISTORY) return null;
   const newest = Math.max(...[...daily.keys()].filter((d) => d < windows[0].end));
   return {
-    type, value: values[0], timestamp: new Date(newest).toISOString(), windowDays: days, url: 'https://www.gdeltproject.org/',
+    type, value: values[0], timestamp: new Date(newest).toISOString(), windowDays: days, url,
     history: values.slice(1).map((value, i) => ({ ts: lastDay(windows[i + 1]), value })).reverse(),
   };
 }
@@ -97,13 +97,13 @@ export const gdelt: Agent = async (ctx) => {
   // One at a time: the service asks for a request every five seconds.
   const volume = toDaily(await ask({ mode: 'timelinevol', timespan: '1y' }, timelineSchema), today);
   if (![...volume.values()].some((v) => v > 0)) throw new AgentIssue('no_results', 'no coverage in the past year');
-  const found = [measure('news_velocity', volume, windows, days)];
+  /** The chart a reader can open to check a measure. */
+  const page = (mode: string) => url({ mode, timespan: '1y', format: 'html' });
+  const found = [measure('news_velocity', page('timelinevol'), volume, windows, days)];
   const errors: string[] = [];
   let items: EvidenceItem[] = [];
+  // Articles before tone: they are the evidence, and a struggling tone request can use up the time.
   try {
-    const tone = toDaily(await ask({ mode: 'timelinetone', timespan: '1y' }, timelineSchema), today);
-    // A day without articles is reported as tone 0, so days count in proportion to their coverage.
-    found.push(measure('news_tone', tone, windows, days, (d) => volume.get(d) ?? 0));
     const { articles = [] } = await ask({ mode: 'artlist', timespan: `${days}d`, maxrecords: '10', sort: 'hybridrel' }, articlesSchema);
     const seen = new Set<string>();
     items = articles.flatMap((a) => {
@@ -114,6 +114,13 @@ export const gdelt: Agent = async (ctx) => {
       const at = parseGdeltDate(a.seendate ?? '');
       return [evidence('GDELT', link, a.title, link, Number.isFinite(at) ? new Date(at).toISOString() : null)];
     }).slice(0, 5);
+  } catch (e) {
+    errors.push(describeError(e).text);
+  }
+  try {
+    const tone = toDaily(await ask({ mode: 'timelinetone', timespan: '1y' }, timelineSchema), today);
+    // A day without articles is reported as tone 0, so days count in proportion to their coverage.
+    found.push(measure('news_tone', page('timelinetone'), tone, windows, days, (d) => volume.get(d) ?? 0));
   } catch (e) {
     errors.push(describeError(e).text);
   }

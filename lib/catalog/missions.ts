@@ -92,14 +92,14 @@ const situationDims: Record<Situation, DimensionId[]> = {
   renewal_watch: ['renewal_timing', 'budget_pressure'], practice_planning: ['offering_demand', 'competitive_threat'],
   workforce_planning: ['talent_readiness', 'offering_demand'], leadership_update: ['executive_narrative', 'sector_headwinds'],
 };
-const questionDim: Record<BusinessQuestion, DimensionId> = {
+export const QUESTION_DIMENSION: Record<BusinessQuestion, DimensionId> = {
   growth: 'account_growth', risk: 'relationship_risk', demand: 'offering_demand', delivery_health: 'delivery_risk',
   competitive_pressure: 'competitive_threat', renewal_expansion: 'renewal_timing', talent_readiness: 'talent_readiness',
   regulatory_pressure: 'regulatory_pressure',
 };
 /** Question first, then situation, then role; at most seven so the readout stays scannable. */
 export function defaultDimensions(role: Role, situation: Situation, question: BusinessQuestion): DimensionId[] {
-  return [...new Set([questionDim[question], ...situationDims[situation], ...roleDims[role]])].slice(0, 7);
+  return [...new Set([QUESTION_DIMENSION[question], ...situationDims[situation], ...roleDims[role]])].slice(0, 7);
 }
 
 export interface MissionTemplate { id: string; title: string; blurb: string; sample: string; mission: Omit<Mission, 'target' | 'selected_dimensions'> }

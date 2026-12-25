@@ -19,7 +19,7 @@ export function readoutToMarkdown(r: RunRecord): string {
     section('What changed since last time', bullets(o.what_changed)),
     section('Ask next', bullets(o.next_checks)),
     section('What would change this view', bullets(o.would_change)),
-    section('Sources', bullets(links.map((e) => `[${e.title.replace(/[[\]]/g, '')}](${e.url.replace(/[()\s]/g, encodeURIComponent)})`))),
+    section('Sources', bullets(links.map((e) => `[${e.title.replace(/[[\]\\<]/g, '')}](${e.url.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29')).replace(/\s/g, encodeURIComponent)})`))),
     'Directional intelligence, not advice.',
   ].filter(Boolean).join('\n');
 }

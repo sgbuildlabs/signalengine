@@ -1,7 +1,7 @@
 import { SIGNALS } from '@/lib/catalog/signals';
 import { SOURCES } from '@/lib/catalog/sources';
 import type {
-  AgentStatus, EvidenceItem, HistoryPoint, HorizonDays, Mission, ResolvedEntity, Signal, SignalSeries, SourceId, TargetType,
+  AgentStatus, EvidenceItem, HistoryPoint, HorizonDays, Mission, ResolvedEntity, Signal, SignalSeries, SourceId,
 } from '@/lib/types/contracts';
 import { HttpError, type HttpClient } from './http';
 
@@ -46,8 +46,6 @@ export function statusFor(code: IssueCode): AgentStatus {
   if (code === 'not_listed' || code === 'no_page' || code === 'no_results' || code === 'too_short') return 'no_data';
   return 'failed';
 }
-
-export const isCompany = (t: TargetType) => t === 'client' || t === 'prospect' || t === 'competitor';
 
 // ---------- Time ----------
 export const DAY = 86_400_000;
@@ -163,5 +161,6 @@ export function nameTokens(s: string): string[] {
 export const startsWithTokens = (full: string[], prefix: string[]) =>
   prefix.length > 0 && prefix.length <= full.length && prefix.every((t, i) => full[i] === t);
 
-export const evidence = (source: SourceId, id: string, title: string, url: string, published: string | null): EvidenceItem =>
-  ({ id: `${source}:${id}`, source, title: cleanTitle(title), url, published_at: published, external_id: id });
+/** Leave `supports` out when the item backs every signal of its source. */
+export const evidence = (source: SourceId, id: string, title: string, url: string, published: string | null, supports?: string[]): EvidenceItem =>
+  ({ id: `${source}:${id}`, source, title: cleanTitle(title), url, published_at: published, external_id: id, ...(supports && { signal_types: supports }) });

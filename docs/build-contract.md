@@ -26,7 +26,7 @@ One file per layer, named as in `docs/architecture.md`, plus `index.ts` exportin
   In-memory implementations live in `lib/agents/http-memory.ts`; these interfaces live in `lib/agents/http.ts`.
 
 ## lib/storage, lib/jobs
-- `lib/storage/run-store.ts`: `interface RunStore { createRun(i: {runId; userId; mission; evidenceMode; parentRunId?}): Promise<void>; loadMemory(i: {userId; entityKey; mission}): Promise<EntityMemory>; appendEvents(userId, events: RunEvent[]): Promise<void>; listEvents(userId, runId, afterSeq): Promise<RunEvent[]>; saveRecord(userId, record: RunRecord): Promise<void>; failRun(userId, runId, message): Promise<void>; getRun(userId, runId): Promise<{status: RunStatus; mission: Mission; record: RunRecord|null; error: string|null}|null>; listRuns(userId, limit): Promise<RunRecord[]>; deleteRun(userId, runId): Promise<void> }`
+- `lib/storage/run-store.ts`: `interface RunStore { createRun(i: {runId; userId; mission; evidenceMode; parentRunId?}): Promise<void>; loadMemory(i: {userId; entityKey; mission}): Promise<EntityMemory>; appendEvents(userId, events: RunEvent[]): Promise<void>; listEvents(userId, runId, afterSeq): Promise<RunEvent[]>; saveRecord(userId, record: RunRecord): Promise<void>; failRun(userId, runId, message): Promise<void>; getRun(userId, runId): Promise<{status: RunStatus; mission: Mission; record: RunRecord|null; error: string|null}|null>; listRuns(userId, limit): Promise<RunRecord[]>; deleteRun(userId, runId): Promise<void>; deleteSubject(i: {userId; entityKey; missionType}): Promise<void> }`. `listRuns` leaves out saved what-ifs.
 - `lib/storage/supabase-store.ts`: `createSupabaseStore(client): RunStore`; `lib/storage/supabase-http.ts`: durable `CacheStore` and `RateLimiter`.
 - `lib/storage/config.ts`: `isSupabaseConfigured(): boolean`.
 - `lib/storage/memory-reducer.ts` (pure): `applyRunToMemory(memory: EntityMemory, record: RunRecord): EntityMemory`, used by the browser and by tests.
@@ -41,4 +41,13 @@ One file per layer, named as in `docs/architecture.md`, plus `index.ts` exportin
   `IntentResult = { mission: Mission; understood: string[]; method: 'rules'|'llm' }`; `mission.target` is '' when none was found.
 - `narrate.ts`: `narrate(input: { mission; readout: Readout; output: ModelOutput; llm }): Promise<Readout>`: rewrites `bottom_line` and `role_implication` only; validator gate, one retry, then returns the template readout unchanged.
 - `follow-up.ts`: `parseFollowUp(text: string, current: Mission): FollowUp` (pure, rules) where
-  `FollowUp = { kind: 'exclude'|'only'; groups: SourceGroup[] } | { kind: 'horizon'; horizon_days: HorizonDays } | { kind: 'compare'; target: string } | { kind: 'compare_question'; question: BusinessQuestion } | { kind: 'why' } | { kind: 'would_change' } | { kind: 'what_changed' } | { kind: 'reset' } | { kind: 'unknown' }`
+  `FollowUp = { kind: 'exclude'|'only'; groups: SourceGroup[] } | { kind: 'horizon'; horizon_days: HorizonDays } | { kind: 'compare'; target: string; target_type?: TargetType } | { kind: 'compare_question'; question: BusinessQuestion } | { kind: 'why' } | { kind: 'would_change' } | { kind: 'what_changed' } | { kind: 'reset' } | { kind: 'unknown' }`
+
+## Shared rules added after review
+- `expectedSources(target_type)` (`lib/catalog/sources.ts`) defines coverage; EDGAR only applies to companies. Selection is rule-based.
+- `Signal.judged` is set by `runModelStack`; unjudged signals never support a claim.
+- `hasEvidence(output)` (`lib/types/keys.ts`): runs without evidence never update memory, `prior_run` or `run_count`.
+- `MOVING = 0.35` is exported by `lib/model-stack`: the one threshold for "this dimension is moving".
+- `EvidenceItem.signal_types` says which signals an item supports.
+- `BacktestReport.baseline_accuracy: number | null`: hit rate of always predicting a return to the trailing mean, on the same points.
+- `executeRun` accepts `signal?: AbortSignal`.

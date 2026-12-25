@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { createMemoryCache } from '@/lib/agents/http-memory';
 import { getLlmClient } from '@/lib/llm';
+import { cachedClient } from '@/lib/llm/cached-client';
 import { GeminiClient } from '@/lib/llm/gemini-client';
+import type { LLMResponse } from '@/lib/llm/llm-client';
 import { OpenAIClient } from '@/lib/llm/openai-client';
 
 const NAMES = ['LLM_PROVIDER', 'LLM_AGENT_MODEL', 'LLM_ORCHESTRATOR_MODEL', 'GOOGLE_GENERATIVE_AI_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY'];
@@ -41,13 +44,50 @@ test('no client unless provider, key and model are all set', () => {
   assert.equal(getLlmClient('agent'), null);
 });
 
-test('selects the adapter by provider and the model by role', () => {
-  setEnv({ LLM_PROVIDER: 'gemini', GEMINI_API_KEY: 'k', LLM_AGENT_MODEL: 'm1' });
-  assert.ok(getLlmClient('agent') instanceof GeminiClient);
-  assert.equal(getLlmClient('orchestrator'), null);
-  setEnv({ LLM_PROVIDER: 'OpenAI', OPENAI_API_KEY: 'k', LLM_ORCHESTRATOR_MODEL: 'm2' });
-  assert.ok(getLlmClient('orchestrator') instanceof OpenAIClient);
-  assert.equal(getLlmClient('agent'), null);
+test('selects the adapter by provider and the model by role', async () => {
+  const realFetch = globalThis.fetch;
+  const { fn, calls } = stub((n) => (n === 1 ? gemini('g') : openai('o')));
+  globalThis.fetch = fn;
+  try {
+    setEnv({ LLM_PROVIDER: 'gemini', GEMINI_API_KEY: 'k', LLM_AGENT_MODEL: 'm1' });
+    assert.deepEqual([(await getLlmClient('agent')!.complete(input)).text, (await getLlmClient('agent')!.complete(input)).text], ['g', 'g']);
+    assert.equal(calls.length, 1, 'an identical request is answered from the cache');
+    assert.match(calls[0].url, /google.*m1/);
+    assert.equal(getLlmClient('orchestrator'), null);
+    setEnv({ LLM_PROVIDER: 'OpenAI', OPENAI_API_KEY: 'k', LLM_ORCHESTRATOR_MODEL: 'm2' });
+    assert.equal((await getLlmClient('orchestrator')!.complete(input)).text, 'o');
+    assert.match(calls[1].url, /openai/);
+    assert.ok(calls[1].body.includes('m2'));
+    assert.equal(getLlmClient('agent'), null);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test('cached answers last for hours, failures and unusable replies for a minute', async () => {
+  let t = 0;
+  let reply: () => LLMResponse = () => ({ text: '{}', json: {}, model: 'm' });
+  let calls = 0;
+  const client = cachedClient({ complete: async () => { calls++; return reply(); } }, 'p', 'm', createMemoryCache(() => t));
+  const ask = (system: string) => client.complete({ system, messages: input.messages, jsonSchema: schema });
+  await ask('a'); await ask('a');
+  assert.equal(calls, 1);
+  await ask('b');
+  await client.complete({ system: 'a', messages: input.messages });
+  assert.equal(calls, 3, 'another prompt or schema is another request');
+  t += 3_600_000;
+  await ask('a');
+  assert.equal(calls, 3);
+
+  reply = () => { throw new Error('down'); };
+  await assert.rejects(ask('c'), /down/);
+  await assert.rejects(ask('c'), /down/);
+  assert.equal(calls, 4);
+  reply = () => ({ text: 'not json', model: 'm' });
+  t += 61_000;
+  assert.equal((await ask('c')).text, 'not json');
+  t += 61_000;
+  reply = () => ({ text: '{}', json: {}, model: 'm' });
+  assert.deepEqual((await ask('c')).json, {});
+  assert.equal(calls, 6);
 });
 
 for (const [name, Client, wire] of [['gemini', GeminiClient, gemini], ['openai', OpenAIClient, openai]] as const) {

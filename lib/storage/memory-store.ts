@@ -1,6 +1,6 @@
 import type { EntityMemory, EvidenceMode, Mission, RunEvent } from '@/lib/types/contracts';
 import { emptyMemory, memoryEntityKey } from '@/lib/types/keys';
-import { applyRunToMemory, isChallenge } from './memory-reducer';
+import { applyRunToMemory, isBaseline, isChallenge } from './memory-reducer';
 import type { RunStore, StoredRun } from './run-store';
 
 interface Row extends StoredRun { runId: string; userId: string; evidenceMode: EvidenceMode; parentRunId: string | null; events: RunEvent[] }
@@ -17,7 +17,7 @@ export function createMemoryStore(): RunStore {
     const row = runs.get(runId);
     return row?.userId === userId ? row : undefined;
   };
-  const teaches = (row: Row) => row.status === 'completed' && !row.parentRunId && row.record !== null && !isChallenge(row.record);
+  const teaches = (row: Row) => row.status === 'completed' && !row.parentRunId && row.record !== null && isBaseline(row.record);
 
   function create({ runId, userId, mission, evidenceMode, parentRunId }: Parameters<RunStore['createRun']>[0]): Row {
     if (runs.has(runId)) throw new Error('Could not create run: it already exists');
@@ -61,7 +61,10 @@ export function createMemoryStore(): RunStore {
       return row ? structuredClone({ status: row.status, mission: row.mission, record: row.record, error: row.error }) : null;
     },
     async listRuns(userId, limit) {
-      return [...completed].reverse().flatMap((id) => own(userId, id)?.record ?? []).slice(0, limit).map((r) => structuredClone(r));
+      return [...completed].reverse().flatMap((id) => {
+        const row = own(userId, id);
+        return row?.record && !row.parentRunId && !isChallenge(row.record) ? row.record : [];
+      }).slice(0, limit).map((r) => structuredClone(r));
     },
     async deleteRun(userId, runId) {
       const row = own(userId, runId);
@@ -70,6 +73,14 @@ export function createMemoryStore(): RunStore {
       for (const [id, r] of runs) if (r.parentRunId === runId) runs.delete(id);
       const key = idOf(row);
       if (![...runs.values()].some((r) => teaches(r) && idOf(r) === key)) memories.delete(key);
+    },
+    async deleteSubject({ userId, entityKey, missionType }) {
+      for (const [id, r] of runs) {
+        if (r.userId === userId && memoryEntityKey(r.mission.target, r.evidenceMode) === entityKey && r.mission.business_question === missionType) {
+          runs.delete(id);
+          memories.delete(idOf(r));
+        }
+      }
     },
   };
 }

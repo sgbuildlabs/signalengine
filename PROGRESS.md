@@ -11,7 +11,8 @@ is not in the repo or Drive; the design docs restate its rules).
 - [x] M4 LLM client, intent parsing, numeric validator (`lib/llm`)
 - [x] M5 Pipeline, readout, challenge, API routes (`lib/pipeline`, `lib/readout`, `app/api`)
 - [x] M6 UX (cockpit, live lanes, readout, ledger, interrogation)
-- [ ] M7 Adversarial review, fixes, browser tests, docs, PR
+- [x] M7 Adversarial review (48 confirmed findings, all fixed or noted), browser tests, docs, draft PR
+- [ ] M8 Smoke test live sources, Supabase and a model with real access
 
 ## Decisions
 - One pure pipeline (`mission + memory -> RunRecord`). Storage is an adapter, so demo and Supabase modes share all logic.

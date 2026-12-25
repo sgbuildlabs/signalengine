@@ -81,3 +81,18 @@ export const CHECKS: Record<DimensionId, [string, string]> = {
 };
 
 export const STATE = { rise: 'Rising', edgeUp: 'Edging up', steady: 'Steady', edgeDown: 'Edging down', fall: 'Falling', none: 'No evidence' };
+
+/** Dimensions that describe the target's own health. A rival's good health is not good news for the reader. */
+export const RIVAL_FLIPS = new Set<DimensionId>([
+  'account_growth', 'budget_pressure', 'delivery_risk', 'relationship_risk', 'renewal_timing', 'executive_narrative', 'talent_readiness',
+]);
+export const COMPETITOR_CHECKS: Partial<Record<DimensionId, [string, string]>> = {
+  account_growth: ['Which of our accounts are they growing in?', 'Which of their accounts look open to a change?'],
+  budget_pressure: ['Where might they cut prices or people to protect margin?', 'Where could they now afford to invest against us?'],
+  delivery_risk: ['Which of their clients might be hearing about delivery trouble?', 'Where are their references getting stronger?'],
+  relationship_risk: ['Which of their client relationships could we get into now?', 'Which shared clients have warmed to them?'],
+  transformation_urgency: ['What are they reorganising around, and how fast?', 'Which of their big bets has gone quiet?'],
+  talent_readiness: ['Which skills are they strong in that we are short of?', 'Which of their people might be open to a move?'],
+  renewal_timing: ['Which of their contracts are they likely to lock in early?', 'Which of their contracts could come to market soon?'],
+  executive_narrative: ['What is their leadership promising the market now?', 'What have they stopped talking about?'],
+};

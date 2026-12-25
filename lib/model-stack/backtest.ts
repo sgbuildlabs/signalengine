@@ -7,6 +7,8 @@ export interface BacktestReport {
   /** Predictions scored for error. Accuracy covers only those where both forecast and outcome moved. */
   samples: number;
   directional_accuracy: number | null;
+  /** Hit rate of always calling a return to the trailing mean, on the same points. About 0.75 on pure noise, so 0.5 is no yardstick. */
+  baseline_accuracy: number | null;
   /** Overall errors are in units of each series' own spread, because raw units differ between signals. */
   mean_abs_error: number | null;
   naive_mean_abs_error: number | null;
@@ -28,6 +30,8 @@ export function backtest(series: SignalSeries[], opts: { minTrain?: number } = {
   const naiveScaled: number[] = [];
   let judged = 0;
   let allHits = 0;
+  let baselineCalls = 0;
+  let baselineHits = 0;
 
   const by_signal = [...series].sort((a, b) => byKey(signalKey(a), signalKey(b))).map((s) => {
     const points = cleanPoints(s.points);
@@ -47,8 +51,12 @@ export function backtest(series: SignalSeries[], opts: { minTrain?: number } = {
       scaled.push(error / scale);
       naiveScaled.push(Math.abs(target.value - last) / scale);
       const hit = directionHit(last, predicted, target.value);
-      if (hit !== null) calls++;
+      if (hit === null) continue;
+      calls++;
       if (hit) hits++;
+      const baselineHit = directionHit(last, stats(train.map((p) => p.value)).mu, target.value);
+      if (baselineHit !== null) baselineCalls++;
+      if (baselineHit) baselineHits++;
     }
     judged += calls;
     allHits += hits;
@@ -59,6 +67,7 @@ export function backtest(series: SignalSeries[], opts: { minTrain?: number } = {
   });
   return {
     samples: scaled.length, directional_accuracy: judged ? allHits / judged : null,
+    baseline_accuracy: baselineCalls ? baselineHits / baselineCalls : null,
     mean_abs_error: mean(scaled), naive_mean_abs_error: mean(naiveScaled), by_signal,
   };
 }

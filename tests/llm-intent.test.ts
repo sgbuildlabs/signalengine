@@ -66,6 +66,11 @@ const cases: Array<[string, Want]> = [
   ['U.S. Bank QBR', { target: 'U.S. Bank' }],
   ['i want to sell to santander', { target: 'santander', target_type: 'prospect' }],
   ['Need to staff 40 java developers by June, is the market tight?', { target: 'java developers', target_type: 'capability' }],
+  ['we might lose the vodafone account', { target: 'vodafone', target_type: 'client', business_question: 'risk' }],
+  ['we lost the Vodafone account', { target: 'Vodafone', business_question: 'risk' }],
+  ['we could lose to Infosys', { target: 'Infosys', target_type: 'competitor', business_question: 'competitive_pressure' }],
+  ['we keep losing deals to Contoso', { target: 'Contoso', target_type: 'competitor', business_question: 'competitive_pressure' }],
+  ['we lost the account to Contoso', { target: 'Contoso', target_type: 'competitor', business_question: 'competitive_pressure' }],
   ['growth in APAC', { target: 'APAC', target_type: 'geography' }],
 ];
 

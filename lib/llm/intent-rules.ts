@@ -57,14 +57,15 @@ const SITUATION_RULES: Array<[Situation, RegExp]> = [
 ];
 
 const REGULATION = "regulat(?:ion|ions|ory|or|ors|ed)|compliance|legislation|directives?|dora|gdpr|hipaa|sox|basel(?: iii| iv)?|psd[23]|csrd|nis ?2|mifid(?: ii)?|(?:ai|data) act|ccpa|fedramp|cbam|solvency ii";
+const LOSING_TO = '(?:lose|loses|lost|losing) (?:(?:the |our )?(?:deals?|work|business|account) )?to';
 const QUESTION_RULES: Array<[BusinessQuestion, RegExp]> = [
   ['renewal_expansion', has('renew(?:s|al|als|ing|ed)?|expan(?:d|ds|ding|sion|sions)|extend|extension|upsell(?:ing)?|cross-?sell(?:ing)?|white ?space|re-?competes?|rebids?')],
   ['talent_readiness', has('talent|hiring|recruit(?:s|ing|ment)?|staffing|workforce|headcount|bench|skills?|upskill(?:ing)?|reskill(?:ing)?|attrition')],
   ['regulatory_pressure', has(REGULATION)],
   ['delivery_health', has('delivery|deliver|escalations?|go-?live|slippage|milestones?')],
-  ['competitive_pressure', has("competit(?:or|ors|ion|ive)|compet(?:e|es|ing)|rivals?|up to|gaining ground|market share|taking share|displac(?:e|ed|ing)|incumbents?|losing (?:deals )?to|threats?")],
+  ['competitive_pressure', has(`${LOSING_TO}|competit(?:or|ors|ion|ive)|compet(?:e|es|ing)|rivals?|up to|gaining ground|market share|taking share|displac(?:e|ed|ing)|incumbents?|threats?`)],
   ['demand', has('demand|appetite|interest|adoption|traction|take-?up|heating up|hot|trend(?:s|ing)?')],
-  ['risk', has("risks?|risky|threaten(?:s|ing|ed)?|trouble|worr(?:y|ied|ying)|concern(?:s|ed|ing)?|lay-?offs?|cut(?:s|ting)?|churn|at stake|safe|unstable|struggling|distress(?:ed)?|leav(?:e|ing)|losing|pressure|headwinds?|red flags?|warning signs?|slow(?:ing|down)?")],
+  ['risk', has("risks?|risky|threaten(?:s|ing|ed)?|trouble|worr(?:y|ied|ying)|concern(?:s|ed|ing)?|lay-?offs?|cut(?:s|ting)?|churn|at stake|safe|unstable|struggling|distress(?:ed)?|leav(?:e|ing)|lose|loses|lost|losing|pressure|headwinds?|red flags?|warning signs?|slow(?:ing|down)?")],
   ['growth', has('grow(?:s|th|ing)?|opportunit(?:y|ies)|spend(?:ing)?|invest(?:ing|ment|ments)?|budgets?|room to|tailwinds?|upside|momentum|buying|sell')],
 ];
 
@@ -129,7 +130,7 @@ export function readFacts(rawText: string): IntentFacts {
 }
 
 function typeFromContext(context: string): TargetType | null {
-  if (has("competitors?|rivals?|(?:compet(?:e|ing)|up) against|losing (?:deals )?to|taking share").test(context)) return 'competitor';
+  if (has(`${LOSING_TO}|competitors?|rivals?|(?:compet(?:e|ing)|up) against|taking share`).test(context)) return 'competitor';
   if (has('prospects?|prospecting|pursuits?|pursu(?:e|ing)|pitch(?:es|ing)?|rfps?|rfis?|tenders?|new logo|break into|sell(?:ing)? (?:in)?to|bid(?:ding)?').test(context)) return 'prospect';
   if (has('clients?|customers?|accounts?|qbrs?|renew(?:s|al|als|ing)?').test(context)) return 'client';
   return null;

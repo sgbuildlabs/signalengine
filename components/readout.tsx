@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { HORIZONS, QUESTIONS, SITUATIONS } from '@/lib/catalog/missions';
-import { EXPECTED_SOURCES, GROUP_LABELS, SOURCES } from '@/lib/catalog/sources';
+import { expectedSources, GROUP_LABELS, SOURCES } from '@/lib/catalog/sources';
 import { BAND_LABEL } from '@/lib/readout/copy';
 import { readoutToMarkdown } from '@/lib/readout/markdown';
 import type { ReadoutDimension, ReadoutDriver, RunRecord } from '@/lib/types/contracts';
 import { Flag } from './flag';
 import { Ledger } from './ledger';
 import { Track } from './track';
-import { shortDate } from './welcome';
+import { shortDate, stance, stanceTone } from './welcome';
 import { Working } from './working';
 
 const WATCH = { act: 'Raise it', watch: 'Keep watching', steady: 'No action', unknown: 'Not enough evidence' };
@@ -52,7 +52,7 @@ export function Hoist({ record }: { record: RunRecord }) {
   const state = new Map(record.sources.map((s) => [s.source, s.status === 'success' || s.status === 'partial']));
   return (
     <ul className="hoisted" aria-label="Sources behind this view">
-      {EXPECTED_SOURCES.map((id) => {
+      {expectedSources(record.mission.target_type).map((id) => {
         const flying = state.get(id) === true && !excluded.has(id);
         return <li key={id} className={flying ? '' : 'missing'}><Flag group={SOURCES[id].group} size={30} missing={!flying} /><span>{GROUP_LABELS[SOURCES[id].group]}</span>{!flying && <span className="sr">{excluded.has(id) ? 'left out' : 'missing'}</span>}</li>;
       })}
@@ -60,8 +60,8 @@ export function Hoist({ record }: { record: RunRecord }) {
   );
 }
 
-export function Readout({ record, base, focus, onReset, onRerun }: {
-  record: RunRecord; base: RunRecord | null; focus: { section: string; at: number } | null; onReset(): void; onRerun(): void;
+export function Readout({ record, base, earlier, focus, onOpen, onReset, onRerun }: {
+  earlier: RunRecord[]; onOpen(r: RunRecord): void; record: RunRecord; base: RunRecord | null; focus: { section: string; at: number } | null; onReset(): void; onRerun(): void;
 }) {
   const { readout: o, mission: m, model } = record;
   const { label, copy } = useCopy();
@@ -94,7 +94,7 @@ export function Readout({ record, base, focus, onReset, onRerun }: {
         </p>
         <h1>{o.headline}</h1>
         <p className="question">{QUESTIONS[m.business_question].label}</p>
-        <Track output={model.output} previous={previous} />
+        <Track output={model.output} previous={previous} rival={m.target_type === 'competitor'} />
         <p className="bottom-line">{o.bottom_line}</p>
         <div className="row no-print">
           <button type="button" className="primary" onClick={() => copy('brief', readoutToMarkdown(record))}>{label('brief', 'Copy brief')}</button>
@@ -117,7 +117,7 @@ export function Readout({ record, base, focus, onReset, onRerun }: {
             <li key={d.id}>
               <strong>{d.label}</strong>
               <span className="state"><DimensionBar d={d} /><b className={d.tone}>{d.state}</b></span>
-              <p>{d.rationale}</p>
+              <p>{d.rationale}{d.driven_by.length > 0 && <> <a className="from" href="#evidence">From {d.driven_by.join(' and ').toLowerCase()}</a></>}</p>
               <span className="watch">{WATCH[d.watch]}{d.change && <small>{CHANGE[d.change]}</small>}</span>
             </li>
           ))}
@@ -134,7 +134,7 @@ export function Readout({ record, base, focus, onReset, onRerun }: {
 
       <section id="evidence" tabIndex={-1}>
         <h2>Why we think so</h2>
-        <ul className="drivers">
+        <ul className={`drivers ${m.target_type === 'competitor' ? 'rival' : ''}`}>
           {(all ? o.drivers : o.drivers.slice(0, TOP)).map((d) => (
             <li key={d.signal_type}><details>
               <summary>
@@ -144,7 +144,7 @@ export function Readout({ record, base, focus, onReset, onRerun }: {
                 <span className={`effect ${d.effect}`}>{d.effect === 'neutral' ? 'Little effect' : d.effect === 'adds_pressure' ? 'Adds pressure' : 'Supports momentum'}</span>
               </summary>
               <div className="proof">
-                <p>From {SOURCES[d.source].provider}.</p>
+                <p>From {SOURCES[d.source].provider}.{d.source_url?.startsWith('https://') && <> <a href={d.source_url} target="_blank" rel="noreferrer">See the source data</a></>}</p>
                 {d.evidence_ids.length > 0 && <ul>{d.evidence_ids.map((id) => evidence.get(id)).filter((e) => e !== undefined).map((e) => (
                   <li key={e.id}>{e.url.startsWith('https://') ? <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a> : e.title}{e.published_at && <time dateTime={e.published_at}> {shortDate(e.published_at)}</time>}</li>
                 ))}</ul>}
@@ -157,6 +157,11 @@ export function Readout({ record, base, focus, onReset, onRerun }: {
       </section>
 
       <Ledger record={record} />
+      {earlier.length > 0 && !base && (
+        <section className="no-print"><h2>Earlier looks</h2>
+          <ul className="earlier">{earlier.slice(0, 8).map((r) => <li key={r.run_id}><button type="button" onClick={() => onOpen(r)}><time dateTime={r.created_at}>{shortDate(r.created_at)}</time><span>{HORIZONS[r.mission.horizon_days].label}</span><span className={`stance ${stanceTone(r)}`}>{stance(r)}</span></button></li>)}</ul>
+        </section>
+      )}
       <Working record={record} />
       <p className="hint">Directional intelligence, not advice.</p>
     </article>

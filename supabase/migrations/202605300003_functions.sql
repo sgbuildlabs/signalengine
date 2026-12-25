@@ -130,8 +130,8 @@ begin
   values (p_user_id, v_in.run_id, v_in.entity, v_in.mission_type, v_in.horizon_days, 'model_stack', v_in.composite, v_in.confidence,
     v_in.score_range_low, v_in.score_range_high, p_payload -> 'explanation', p_payload -> 'allowed_numbers');
 
-  -- A challenge is a what-if. It must never teach the system anything, whatever the caller sent.
-  if v_run.is_challenge or v_memory is null or jsonb_typeof(v_memory) = 'null' then return 'saved'; end if;
+  -- A challenge is a what-if, and a run without evidence is an outage. Neither may teach the system anything, whatever the caller sent.
+  if v_run.is_challenge or not v_run.has_evidence or v_memory is null or jsonb_typeof(v_memory) = 'null' then return 'saved'; end if;
 
   insert into public.beliefs as b (user_id, entity, mission_type, signal_type, horizon_days, belief_key, prior_mean, prior_var, posterior_mean, posterior_var, last_obs_ts)
   select p_user_id, v_in.entity, v_in.mission_type, n.signal_type, v_in.horizon_days, n.belief_key, n.prior_mean, n.prior_var, n.posterior_mean, n.posterior_var, n.last_obs_ts
@@ -188,7 +188,7 @@ language sql stable security definer set search_path = '' as $$
   with base_runs as (
     select r.* from public.runs r
     where r.user_id = p_user_id and r.entity = p_entity and r.mission_type = p_mission_type and r.horizon_days = p_horizon_days
-      and r.status = 'completed' and not r.is_challenge and r.record is not null
+      and r.status = 'completed' and not r.is_challenge and r.has_evidence
   )
   select jsonb_build_object(
     'beliefs', coalesce((select jsonb_agg(to_jsonb(b) - 'user_id') from public.beliefs b
@@ -216,7 +216,7 @@ language sql stable security definer set search_path = '' as $$
   )
 $$;
 
--- Deletes a run with its artifacts and challenges. When it was the last run on its subject, what was learned from it goes too.
+-- Deletes a run with its artifacts and challenges. When it was the last run with evidence on its subject, what was learned from it goes too.
 create function public.delete_run(p_user_id uuid, p_run_id uuid)
 returns boolean
 language plpgsql security definer set search_path = '' as $$
@@ -226,7 +226,7 @@ begin
   if not found then return false; end if;
   if v.is_challenge or exists (select 1 from public.runs r
     where r.user_id = p_user_id and r.entity = v.entity and r.mission_type = v.mission_type and r.horizon_days = v.horizon_days
-      and r.status = 'completed' and not r.is_challenge) then
+      and r.status = 'completed' and not r.is_challenge and r.has_evidence) then
     return true;
   end if;
   foreach t in array array['beliefs', 'weights', 'forecasts', 'hypotheses'] loop
@@ -237,6 +237,20 @@ begin
   delete from public.outcomes o where o.user_id = p_user_id and o.entity = v.entity and o.mission_type = v.mission_type
     and o.horizon_days = v.horizon_days and o.raw_ref like 'forecast:%';
   return true;
+end $$;
+
+-- Deletes everything about one subject and question, over all time windows: runs in any state, their artifacts, and memory.
+create function public.delete_subject(p_user_id uuid, p_entity text, p_mission_type text)
+returns void
+language plpgsql security definer set search_path = '' as $$
+declare t text;
+begin
+  foreach t in array array['runs', 'beliefs', 'weights', 'forecasts', 'hypotheses'] loop
+    execute format('delete from public.%I where user_id = $1 and entity = $2 and mission_type = $3', t)
+      using p_user_id, p_entity, p_mission_type;
+  end loop;
+  delete from public.outcomes o where o.user_id = p_user_id and o.entity = p_entity and o.mission_type = p_mission_type
+    and o.raw_ref like 'forecast:%';
 end $$;
 
 -- Housekeeping, run by the worker.
@@ -254,7 +268,7 @@ begin
   foreach f in array array[
     'claim_job(int)', 'acquire_rate_limit(text, int, double precision)', 'set_rate_limit_backoff(text, timestamptz)',
     'save_run_record(uuid, jsonb)', 'load_entity_memory(uuid, text, text, int, int, int, int)',
-    'delete_run(uuid, uuid)', 'purge_operational_data()'] loop
+    'delete_run(uuid, uuid)', 'delete_subject(uuid, text, text)', 'purge_operational_data()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

@@ -4,6 +4,8 @@ export const DAY_MS = 86_400_000;
 /** Fewer trailing points than this cannot say what "usual" is. */
 export const MIN_HISTORY = 4;
 export const DEFAULT_ALPHA = 0.3;
+/** The one threshold for "this dimension is moving", shared by the ledger and the readout. */
+export const MOVING = 0.35;
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 export const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

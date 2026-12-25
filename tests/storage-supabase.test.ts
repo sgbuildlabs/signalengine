@@ -8,7 +8,7 @@ import { buildSavePayload } from '@/lib/storage/save-payload';
 import { createSupabaseCache, createSupabaseLimiter } from '@/lib/storage/supabase-http';
 import { createSupabaseStore } from '@/lib/storage/supabase-store';
 import { getUserFromRequest } from '@/lib/supabase/server';
-import { makeChallenge, makeRecord, mission, runId, USER_A } from '@/supabase/tests/fixtures';
+import { makeChallenge, makeOutage, makeRecord, mission, runId, USER_A } from '@/supabase/tests/fixtures';
 
 type Call = { url: URL; method: string; body: any };
 function stub(reply: (c: Call) => { status?: number; body?: unknown }) {
@@ -36,8 +36,16 @@ test('every service-role table query is limited to one user', async () => {
   await s.failRun(USER_A, runId(1), 'x');
   assert.equal(calls.length, 4);
   for (const c of calls) assert.equal(c.url.searchParams.get('user_id'), `eq.${USER_A}`, c.url.href);
+  assert.equal(calls[1].url.searchParams.get('is_challenge'), 'eq.false');
   assert.equal(calls[2].url.searchParams.get('seq'), 'gt.3');
   assert.equal(calls[3].url.searchParams.get('status'), 'in.(queued,running)');
+});
+
+test('deleting a subject names the user, the subject and the question', async () => {
+  const { client, calls } = stub(() => ({ body: undefined }));
+  await createSupabaseStore(client).deleteSubject({ userId: USER_A, entityKey: 'northwind example', missionType: 'growth' });
+  assert.ok(calls[0].url.pathname.endsWith('/rpc/delete_subject'));
+  assert.deepEqual(calls[0].body, { p_user_id: USER_A, p_entity: 'northwind example', p_mission_type: 'growth' });
 });
 
 test('a malformed run id never reaches the database', async () => {
@@ -74,6 +82,7 @@ test('save payload: memory only for base runs, unusable signals dropped, unfinis
   assert.equal(p.run.entity, 'northwind example');
   assert.equal(p.memory?.beliefs.length, 1);
   assert.equal(buildSavePayload(makeChallenge(2, 1)).memory, null);
+  assert.equal(buildSavePayload(makeOutage(2)).memory, null);
   assert.equal(buildSavePayload(makeRecord(1, 0, { evidence_mode: 'demo' })).run.entity, 'sample:northwind example');
   assert.throws(() => buildSavePayload(makeRecord(1, 0, { status: 'failed' })), TypeError);
 });
@@ -141,4 +150,16 @@ test('a bearer token is validated with Supabase Auth', async () => {
   assert.equal(await getUserFromRequest(request('Bearer forged')), null);
   assert.equal(await getUserFromRequest(request('Basic good')), null);
   assert.deepEqual(seen, ['https://p.example/auth/v1/user Bearer good', 'https://p.example/auth/v1/user Bearer forged']);
+});
+
+test('an auth service that is down or busy is not mistaken for a signed-out user', async () => {
+  env({ NEXT_PUBLIC_SUPABASE_URL: 'https://p.example', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon' });
+  const answer = (reply: () => Response) => {
+    globalThis.fetch = (async () => reply()) as typeof fetch;
+    return getUserFromRequest(request('Bearer t'));
+  };
+  const status = (code: number) => () => Response.json({ msg: 'x', code }, { status: code });
+  for (const code of [400, 401, 403]) assert.equal(await answer(status(code)), null, String(code));
+  for (const code of [408, 429, 500, 503]) await assert.rejects(answer(status(code)), { status: 503 }, String(code));
+  await assert.rejects(answer(() => { throw new TypeError('fetch failed'); }), { status: 503 });
 });

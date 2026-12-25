@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { fail, HttpError } from '@/lib/api/http';
 import { requireStore } from '@/lib/api/session';
 import { kickWorker } from '@/lib/jobs/kick';
+import { memoryEntityKey } from '@/lib/types/keys';
 
 export const maxDuration = 300;
 
@@ -23,11 +24,16 @@ export async function GET(req: Request, { params }: Ctx) {
   } catch (error) { return fail(error); }
 }
 
+/** Removes one run, or with ?scope=subject every run on the same target, question and kind of evidence. */
 export async function DELETE(req: Request, { params }: Ctx) {
   try {
     const runId = z.uuid().parse((await params).runId);
     const { userId, store } = await requireStore(req);
-    await store.deleteRun(userId, runId);
+    if (new URL(req.url).searchParams.get('scope') === 'subject') {
+      const record = (await store.getRun(userId, runId))?.record;
+      if (!record) throw new HttpError(404, 'We could not find that run.');
+      await store.deleteSubject({ userId, entityKey: memoryEntityKey(record.mission.target, record.evidence_mode), missionType: record.mission.business_question });
+    } else await store.deleteRun(userId, runId);
     return NextResponse.json({ ok: true });
   } catch (error) { return fail(error); }
 }

@@ -1,4 +1,4 @@
-import type { SourceGroup, SourceId } from '@/lib/types/contracts';
+import type { SourceGroup, SourceId, TargetType } from '@/lib/types/contracts';
 
 export interface SourceDef {
   id: SourceId;
@@ -28,6 +28,9 @@ export const SOURCES: Record<SourceId, SourceDef> = {
 };
 export const SOURCE_IDS = Object.keys(SOURCES) as SourceId[];
 export const EXPECTED_SOURCES = SOURCE_IDS.filter((id) => !SOURCES[id].optional);
+export const isCompany = (type: TargetType) => type === 'client' || type === 'prospect' || type === 'competitor';
+/** Sources that can say something about this kind of target. Only these count towards coverage. */
+export const expectedSources = (type: TargetType): SourceId[] => EXPECTED_SOURCES.filter((id) => id !== 'EDGAR' || isCompany(type));
 
 export const GROUP_LABELS: Record<SourceGroup, string> = {
   filings: 'Filings', news: 'News', macro: 'Economy', demand: 'Attention',
