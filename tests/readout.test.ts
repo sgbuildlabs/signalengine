@@ -36,6 +36,9 @@ test('across many names the words never contradict the evidence', async () => {
     }
     if (!up && !down && o.dimensions.some((d) => d.watch === 'act')) assert.match(o.role_implication, /Start there/);
     if (o.missing.some((x) => x.source === 'EDGAR')) assert.ok(['client', 'prospect', 'competitor'].includes(m.target_type));
+    if (/points both ways|Clear signals disagree/.test([o.bottom_line, ...o.confidence_reasons].join(' '))) {
+      for (const effect of ['adds_pressure', 'supports_momentum']) assert.ok(o.drivers.some((d) => d.effect === effect && d.strength !== 'slight'), m.target);
+    }
     if (model.output.confidence_label === 'high') assert.ok(!(model.output.score_range_low <= -10 && model.output.score_range_high >= 10));
     for (const d of o.drivers) for (const id of d.evidence_ids) assert.ok(id);
   }

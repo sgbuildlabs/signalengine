@@ -86,7 +86,9 @@ export const gdelt: Agent = async (ctx) => {
   const days = windowDays(ctx.mission.horizon_days);
   const windows = trailingWindows(today, days, HISTORY);
   const opts: HttpOptions = {
-    source: 'GDELT', ttlSeconds: 6 * 3600, limit: { max: 1, windowSeconds: 6 }, retries: 1, backoffMs: 12_000, signal: ctx.signal,
+    source: 'GDELT', ttlSeconds: 6 * 3600, limit: { max: 1, windowSeconds: 6 }, retries: 1, backoffMs: 12_000,
+    // It often takes more than ten seconds to answer, even just to refuse.
+    timeoutMs: 20_000, signal: ctx.signal,
   };
   const url = (params: Record<string, string>) =>
     `https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({ query, format: 'json', ...params })}`;

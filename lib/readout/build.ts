@@ -141,8 +141,15 @@ export function buildReadout(input: {
     .map((s) => ({ source: s.source, group: s.group, label: SOURCES[s.source].label, reason: s.message ?? 'Did not report this time.' }));
 
   const dir = bandDirection(output.band);
-  const lead = drivers.find((d) => d.effect === (dir === 'down' ? 'adds_pressure' : 'supports_momentum'));
-  const counter = drivers.find((d) => d.effect === (dir === 'down' ? 'supports_momentum' : 'adds_pressure'));
+  // A slight move is not a counterweight: both sides must be clear before the evidence is called split.
+  const clear = (d?: ReadoutDriver) => d !== undefined && d.strength !== 'slight';
+  const first = (effect: ReadoutDriver['effect']) => {
+    const matching = drivers.filter((d) => d.effect === effect);
+    return matching.find(clear) ?? matching[0];
+  };
+  const lead = first(dir === 'down' ? 'adds_pressure' : 'supports_momentum');
+  const counter = first(dir === 'down' ? 'supports_momentum' : 'adds_pressure');
+  const split = clear(lead) && clear(counter);
   const asked = dimensions.find((d) => d.id === QUESTION_DIMENSION[mission.business_question]);
   const askedMoves = asked && Math.abs(asked.intensity ?? 0) >= MOVING ? asked : undefined;
   // For a rival, their momentum is the reader's pressure.
@@ -158,8 +165,8 @@ export function buildReadout(input: {
   } else if (dir === 'flat') {
     const judged = model.signals.filter((s) => s.judged !== false);
     const quiet = judged.filter((s) => Math.abs(s.z_score ?? 0) < 1).length > judged.length / 2;
-    const only = lead ?? counter;
-    bottom = lead && counter ? `The evidence points both ways. ${lead.meaning} Against that, ${lowerFirst(counter.meaning)}`
+    const only = !clear(lead) && clear(counter) ? counter : lead ?? counter;
+    bottom = split && lead && counter ? `The evidence points both ways. ${lead.meaning} Against that, ${lowerFirst(counter.meaning)}`
       : `${quiet ? 'Most evidence sits close to its usual level.' : 'The evidence leans one way, but not enough to call.'}${only ? ` The clearest move: ${lowerFirst(only.meaning)}` : ''}`;
     const start = askedMoves ?? dimensions.find((d) => d.watch === 'act');
     role = start ? `The overall picture is mixed, but ${start.label.toLowerCase()} is ${moving(start)}. Start there.`
@@ -180,7 +187,7 @@ export function buildReadout(input: {
   const left = [...excluded].filter((s) => expected.has(s));
   if (left.length) reasons.push(`Left out at your request: ${listOf(left.map(sourceName))}. That lowers confidence too.`);
   if (output.explanation.concentration_penalty > 0) reasons.push('Much of the view rests on a single source.');
-  if (output.score_range_low <= -10 && output.score_range_high >= 10) reasons.push('Strong signals disagree with each other.');
+  if (split && output.score_range_low <= -10 && output.score_range_high >= 10) reasons.push('Clear signals disagree with each other.');
   const unjudged = model.signals.filter((s) => s.judged === false);
   if (unjudged.length) reasons.push(`Too little history to judge: ${listOf(unjudged.map((s) => lowerFirst(SIGNALS[s.signal_type].label)))}.`);
   const partial = present.filter((s) => s.status === 'partial');

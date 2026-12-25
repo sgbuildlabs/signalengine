@@ -13,6 +13,9 @@ is not in the repo or Drive; the design docs restate its rules).
 - [x] M6 UX (cockpit, live lanes, readout, ledger, interrogation)
 - [x] M7 Adversarial review (48 confirmed findings, all fixed or noted), browser tests, docs, draft PR
 - [ ] M8 Smoke test live sources, Supabase and a model with real access
+  - Done: SEC EDGAR and FRED answered with real data, run through the full pipeline (Microsoft, Nike).
+  - GDELT and Wikimedia: reached, but both rate-limited the shared cloud address. Success path not seen live.
+  - Not tried: Hacker News, Federal Register, Wikipedia title search (blocked by the development network), GitHub, Reddit, hosted Supabase, a real model.
 
 ## Decisions
 - One pure pipeline (`mission + memory -> RunRecord`). Storage is an adapter, so demo and Supabase modes share all logic.
