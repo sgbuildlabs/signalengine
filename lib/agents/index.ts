@@ -77,6 +77,8 @@ export async function runAgents(input: RunAgentsInput): Promise<AgentResult[]> {
     const result: AgentResult = {
       agent: source, ...out, records_returned: out.signals.length + out.evidence.length, started_at, completed_at: new Date().toISOString(),
     };
+    // Errors name the service and what went wrong, never a key or an address.
+    if (mode === 'live' && (out.status === 'failed' || out.status === 'partial' || out.status === 'rate_limited')) console.warn(`[source] ${source} ${out.status}: ${out.errors.join('; ')}`);
     await input.onResult?.(result);
     return result;
   }));
@@ -95,6 +97,7 @@ const MESSAGES: Record<IssueCode, string> = {
   timeout: 'The source took too long to answer.',
   unavailable: 'The source could not be reached.',
   unexpected: 'The source sent something we could not read.',
+  key_refused: 'The key for this source was not accepted. Check that it is activated and pasted in full.',
   incomplete: 'Some of the information was not available.',
 };
 const FALLBACK: Partial<Record<AgentResult['status'], IssueCode>> = { rate_limited: 'rate_limited', no_data: 'no_results', partial: 'incomplete' };
@@ -103,7 +106,7 @@ export function outcomeOf(r: AgentResult): SourceOutcome {
   const source = r.agent as SourceId;
   const code = r.errors[0]?.split(':')[0] as IssueCode | undefined;
   let message: string | null = null;
-  if (r.status === 'partial') message = MESSAGES.incomplete;
+  if (r.status === 'partial') message = r.errors.some((e) => e.startsWith('key_refused:')) ? 'Part of this source did not accept its key. Check that it is activated and pasted in full.' : MESSAGES.incomplete;
   else if (r.status !== 'success') message = (code && MESSAGES[code]) || MESSAGES[FALLBACK[r.status] ?? 'unavailable'];
   return {
     source, group: SOURCES[source].group, status: r.status, records_returned: r.records_returned, message,

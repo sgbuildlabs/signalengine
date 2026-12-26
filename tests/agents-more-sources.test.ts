@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, shareOfRevenue, toLevels, trailingYear } from '@/lib/agents/edgar';
+import { outcomeOf } from '@/lib/agents/index';
 import { industryOfName, industryOfSic } from '@/lib/agents/industries';
 import { keysOf, loadStaffing, staffingKey, tidy, vendorKeyOf, vendorStaffing, type StaffingData } from '@/lib/agents/lca';
 import { parseCensusTime, parseSurveyDate, sector } from '@/lib/agents/sector';
@@ -177,6 +178,7 @@ function keyed(u: URL, init: RequestInit): Reply {
   }
   if (u.hostname === 'api.census.gov') {
     assert.equal(u.searchParams.get('key'), 'census-secret');
+    assert.equal(u.searchParams.get('for'), 'us:*');
     const header = ['cell_value', 'category_code', 'data_type_code', 'seasonally_adj', 'time', 'category_code', 'data_type_code', 'seasonally_adj'];
     const echo = [u.searchParams.get('category_code'), u.searchParams.get('data_type_code'), u.searchParams.get('seasonally_adj')];
     if (u.pathname.endsWith('/qss')) {
@@ -206,6 +208,22 @@ test('sector: one refusal costs only its own signals and never repeats a key', a
   const r = await run(sector, refuse, entity('Grocery retail'), retail).result;
   assert.equal(r.status, 'partial');
   assert.deepEqual(r.signals.map((s) => s.signal_type), ['sector_outlook', 'sector_ai_use']);
+  assert.ok(!JSON.stringify(r).includes('secret'));
+});
+test('sector: a key that is wrong or not activated is named as the cause, for both services', async () => {
+  process.env.BLS_API_KEY = 'bls-secret';
+  process.env.CENSUS_API_KEY = 'census-secret';
+  const reply = (u: URL): Reply => {
+    if (u.hostname === 'api.bls.gov') return { status: 'REQUEST_NOT_PROCESSED', message: ['The key:bls-secret provided by the User is invalid.'], Results: {} };
+    if (u.hostname !== 'api.census.gov') return surveyReply(u);
+    const page = new Response('<html><title>Invalid Key</title></html>');
+    Object.defineProperty(page, 'url', { value: 'https://api.census.gov/data/invalid_key.html' });
+    return page;
+  };
+  const r = await run(sector, reply, entity('Grocery retail'), retail).result;
+  assert.equal(r.status, 'partial');
+  assert.deepEqual(r.errors.map((e) => e.split(' ').slice(0, 2).join(' ')), ['key_refused: api.bls.gov:', 'key_refused: api.census.gov:', 'key_refused: api.census.gov:']);
+  assert.match(outcomeOf({ agent: 'SECTOR', ...r, records_returned: 4 }).message!, /did not accept its key/);
   assert.ok(!JSON.stringify(r).includes('secret'));
 });
 test('sector: a refusal is not remembered, and one lost dataset or period costs only itself', async () => {

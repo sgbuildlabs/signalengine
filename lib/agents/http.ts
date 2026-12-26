@@ -46,7 +46,7 @@ export interface HttpDeps {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-export type HttpErrorKind = 'rate_limited' | 'timeout' | 'network' | 'http' | 'not_json' | 'schema' | 'too_large' | 'blocked';
+export type HttpErrorKind = 'key_refused' | 'rate_limited' | 'timeout' | 'network' | 'http' | 'not_json' | 'schema' | 'too_large' | 'blocked';
 /** Messages name the host only: URLs carry the user's target and could carry credentials. */
 export class HttpError extends Error {
   constructor(readonly kind: HttpErrorKind, message: string, readonly status: number | null = null, readonly body: string | null = null) {
@@ -152,7 +152,11 @@ export function createHttpClient(deps: HttpDeps): HttpClient {
           body: opts.body,
           signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
         });
-        if (res.url) checkUrl(res.url);
+        // The Census Bureau answers a wrong or inactive key with a redirect to a help page, not an error status.
+        if (res.url && /^\/data\/(invalid|missing)_key\.html$/.test(checkUrl(res.url).pathname)) {
+          await res.body?.cancel();
+          throw new HttpError('key_refused', `${host}: the key was not accepted`);
+        }
         if (res.ok) return await readCapped(res, host);
 
         const asked = requestedWait(res, now());
