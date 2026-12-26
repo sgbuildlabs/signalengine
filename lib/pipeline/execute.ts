@@ -1,8 +1,6 @@
 import { outcomeOf, resolveEntity, runAgents } from '@/lib/agents';
 import type { HttpClient } from '@/lib/agents/http';
 import { SOURCES } from '@/lib/catalog/sources';
-import { getLlmClient } from '@/lib/llm';
-import { narrate } from '@/lib/llm/narrate';
 import { runModelStack } from '@/lib/model-stack';
 import { buildReadout } from '@/lib/readout/build';
 import type {
@@ -29,7 +27,8 @@ export async function executeRun(input: {
   /** Stops the run when nobody is waiting for it any more. */
   signal?: AbortSignal;
 }): Promise<RunRecord> {
-  const { runId, mission, memory, now, signal } = input;
+  const { runId, memory, now, signal } = input;
+  let { mission } = input;
   let seq = input.startSeq ?? 0;
   // Agents report concurrently; a chain keeps events in order for the reader.
   let tail: Promise<void> = Promise.resolve();
@@ -45,6 +44,7 @@ export async function executeRun(input: {
 
   await emit('milestone', 'planning', `Working out where to look for ${mission.target}`, 0.03);
   const entity = await resolveEntity({ target: mission.target, targetType: mission.target_type, mode: input.evidenceMode, http: input.http && signal ? stoppable(input.http, signal) : input.http });
+  if (entity.is_topic) mission = { ...mission, target_type: 'offering' };
   checkpoint();
 
   let finished = input.done?.length ?? 0;
@@ -59,7 +59,7 @@ export async function executeRun(input: {
       const ok = r.status === 'success' || r.status === 'partial';
       await emit(ok ? 'agent_update' : 'agent_error', 'fetching',
         ok ? `${SOURCES[outcome.source].label} reported` : outcome.message ?? 'Did not report', 0.05 + (finished / total) * 0.6,
-        r.agent, { state: 'finished', status: r.status, records: r.records_returned });
+        r.agent, { state: 'finished', status: r.status, records: r.records_returned, found: r.evidence.slice(0, 1).map((e) => e.title) });
     },
   });
   await tail;
@@ -77,13 +77,7 @@ export async function executeRun(input: {
     await emit('model_update', layer.phase, layer.detail, 0.68 + (i / model.layers.length) * 0.22);
   }
 
-  let readout = buildReadout({ mission, model, sources, series, evidence, prior: memory.prior_run });
-  const llm = getLlmClient('orchestrator');
-  if (llm && raw_signals.length) {
-    await emit('narration', 'finalizing', 'Writing it up in plain language', 0.93);
-    signal?.throwIfAborted();
-    readout = await narrate({ mission, readout, output: model.output, llm });
-  }
+  const readout = buildReadout({ mission, model, sources, series, evidence, prior: memory.prior_run });
   const record: RunRecord = {
     run_id: runId, parent_run_id: input.parentRunId ?? null, modification: null, mission, entity,
     evidence_mode: input.evidenceMode, storage_mode: input.storageMode, status: 'completed',

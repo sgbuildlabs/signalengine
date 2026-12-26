@@ -4,20 +4,21 @@ import type { TargetType } from '@/lib/types/contracts';
 const list = (s: string) => s.split('|').map((w) => w.trim()).filter(Boolean);
 
 const REGULATIONS = list("dora|gdpr|hipaa|sox|basel iii|basel iv|basel|psd2|psd3|csrd|nis2|nis 2|mifid ii|mifid|eu ai act|ai act|eu data act|data act|ccpa|fedramp|cbam|solvency ii|digital operational resilience act|sarbanes-oxley|dodd-frank|tariffs|sanctions");
-const COMPETITORS = list("accenture|tcs|tata consultancy services|infosys|wipro|cognizant|capgemini|hcl|hcltech|hcl technologies|deloitte|ibm consulting|dxc|dxc technology|epam|globant|ntt data|tech mahindra|ltimindtree|atos|kyndryl|genpact|pwc|kpmg|ey|ernst & young|ernst and young|cgi|sopra steria|thoughtworks|mphasis|persistent systems|unisys|slalom|avanade");
-const SECTORS = list("financial services|public sector|life sciences|consumer goods|capital markets|wealth management|real estate|oil and gas|oil & gas|travel and hospitality|higher education|medical devices|banking|banks|insurance|insurers|retail|retailers|healthcare|health care|hospitals|manufacturing|manufacturers|energy|utilities|telecom|telecoms|telco|telcos|telecommunications|pharma|pharmaceuticals|automotive|automakers|airlines|aerospace|logistics|hospitality|education|media|mining|semiconductors|agriculture|construction|fintech|biotech|cpg|bfsi|fmcg|government|defence|defense|shipping|payments|lending");
+/** Firms with awkward names, listed so they are read whole. Being on it says nothing about who is a rival. */
+const FIRMS = list("accenture|tcs|tata consultancy services|infosys|wipro|cognizant|capgemini|hcl|hcltech|hcl technologies|deloitte|ibm consulting|dxc|dxc technology|epam|globant|ntt data|tech mahindra|ltimindtree|atos|kyndryl|genpact|pwc|kpmg|ey|ernst & young|ernst and young|cgi|sopra steria|thoughtworks|mphasis|persistent systems|unisys|slalom|avanade");
+const SECTORS = list("financial services|public sector|climate change|renewable energy|electric vehicles|food and drink|food and beverage|restaurants|hotels|fashion|beauty|luxury goods|gaming|video games|sports|entertainment|streaming|e-commerce|ecommerce|software|private equity|venture capital|asset management|chemicals|steel|packaging|furniture|toys|pet care|fitness|water utilities|trucking|railways|universities|schools|nonprofits|charities|law firms|life sciences|consumer goods|capital markets|wealth management|real estate|oil and gas|oil & gas|travel and hospitality|higher education|medical devices|banking|banks|insurance|insurers|retail|retailers|healthcare|health care|hospitals|manufacturing|manufacturers|energy|utilities|telecom|telecoms|telco|telcos|telecommunications|pharma|pharmaceuticals|automotive|automakers|airlines|aerospace|logistics|hospitality|education|media|mining|semiconductors|agriculture|construction|fintech|biotech|cpg|bfsi|fmcg|government|defence|defense|shipping|payments|lending");
 const SERVICES = list("cloud migration|cloud modernisation|cloud modernization|application modernisation|application modernization|legacy modernisation|legacy modernization|mainframe modernisation|mainframe modernization|digital transformation|managed services|artificial intelligence|generative ai|genai|gen ai|agentic ai|ai agents|machine learning|data analytics|data platforms|data governance|cyber security|cybersecurity|intelligent automation|process automation|robotic process automation|rpa|sap s/4hana|s/4hana migration|s/4hana|erp|crm|zero trust|quality engineering|customer experience|application support|infrastructure services|edge computing|quantum computing|digital twins|low-code|cloud|analytics|automation|blockchain|iot|devops|finops|observability|mainframe|ai");
 const SKILLS = list("data engineering|data engineers|data engineer|data scientists|data science|software engineers|software engineering|cloud architects|cloud engineers|ml engineers|ai engineers|ai skills|sap consultants|sap skills|java developers|java engineers|python developers|cobol developers|prompt engineering|prompt engineers|security analysts|security engineers|devops engineers|site reliability engineering|project managers|business analysts|testers|developers|architects|kubernetes|python|java|cobol|rust|golang|react|snowflake skills|databricks skills|salesforce developers|servicenow developers");
 const PLACES = list("u.s.|u.k.|united states|united kingdom|great britain|north america|latin america|south america|south africa|saudi arabia|middle east|southeast asia|south east asia|new zealand|south korea|hong kong|asia pacific|the nordics|nordics|benelux|dach|emea|apac|latam|europe|asia|africa|usa|uk|eu|uae|germany|france|spain|italy|portugal|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|ireland|poland|india|china|japan|singapore|australia|canada|mexico|brazil|argentina|chile|vietnam|indonesia|malaysia|philippines|thailand|israel|egypt|nigeria|kenya|turkey|california|texas|new york|london");
 
 /** Names built from everyday words, which the word lists below would otherwise break up. */
-const NAMES = list("best buy|delivery hero|capital one|jpmorgan chase|jp morgan chase|general motors|general electric|general mills|state street|american express|american airlines|united airlines|unitedhealth group|under armour|us bank|u.s. bank|standard chartered|national grid|home depot|dollar general|dollar tree|two sigma|check point|key bank|first solar|public storage|national australia bank|johnson and johnson|marks and spencer|procter and gamble|smith and nephew|standard and poor's|black and decker|bed bath and beyond|barnes and noble|legal and general|tate and lyle|trader joe's|dr reddy's|dr. reddy's|land's end|the home depot");
+const NAMES = list("best buy|delivery hero|capital one|jpmorgan chase|jp morgan chase|general motors|general electric|general mills|state street|american express|american airlines|united airlines|unitedhealth group|under armour|us bank|u.s. bank|standard chartered|national grid|home depot|dollar general|dollar tree|two sigma|check point|key bank|first solar|public storage|national australia bank|johnson and johnson|marks and spencer|procter and gamble|smith and nephew|standard and poor's|black and decker|bed bath and beyond|bed bath & beyond|waste management|barnes and noble|legal and general|tate and lyle|trader joe's|dr reddy's|dr. reddy's|land's end|the home depot");
 
 const THEMES = new Map<string, TargetType | null>([
   ...NAMES.map((w) => [w, null] as const),
   ...PLACES.map((w) => [w, 'geography'] as const), ...SECTORS.map((w) => [w, 'sector'] as const),
   ...SERVICES.map((w) => [w, 'offering'] as const), ...SKILLS.map((w) => [w, 'capability'] as const),
-  ...COMPETITORS.map((w) => [w, 'competitor'] as const), ...REGULATIONS.map((w) => [w, 'regulation'] as const),
+  ...FIRMS.map((w) => [w, null] as const), ...REGULATIONS.map((w) => [w, 'regulation'] as const),
 ]);
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const THEME_RE = new RegExp(`(?<![\\p{L}\\p{N}&-])(?:${[...THEMES.keys()].sort((a, b) => b.length - a.length).map(escape).join('|')})(?![\\p{L}\\p{N}&])`, 'giu');
@@ -30,12 +31,13 @@ a|an|the|this|that|these|those|it|its|he|she|they|them|their|theirs|we|us|our|ou
 is|are|was|were|be|been|being|am|do|does|did|doing|done|don|doesn|didn|isn|aren|wasn|dont|doesnt|isnt|won|wont|has|have|had|having|haven|hasn|can|cant|cannot|could|couldn|will|would|wouldn|should|shouldn|shall|may|might|must|let|lets|
 and|or|but|nor|so|if|then|than|as|because|while|whether|since|until|unless|though|although|vs|versus|not|no|yes|yeah|ok|okay|
 with|at|for|about|against|on|onto|in|into|of|off|to|from|by|over|under|around|across|between|among|within|without|through|during|before|after|above|below|out|up|down|near|per|via|re|regarding|concerning|towards|toward|upon|ahead|behind|beyond|
-hi|hello|hey|thanks|thank|please|pls|help|sorry|cheers|test|testing|
+senior|morning|afternoon|evening|hi|hello|hey|thanks|thank|please|pls|help|sorry|cheers|test|testing|
 any|anything|something|nothing|everything|anyone|someone|everyone|some|all|both|each|every|either|neither|none|other|others|another|same|such|own|only|just|also|too|very|really|quite|much|many|more|most|less|least|few|lot|lots|bit|enough|even|still|yet|already|again|ever|never|always|often|sometimes|maybe|perhaps|probably|likely|unlikely|actually|basically|generally|
 now|soon|later|recently|lately|currently|today|tomorrow|yesterday|here|there|early|late|long|short|term|time|times|date|day|days|week|weeks|month|months|quarter|quarters|quarterly|monthly|weekly|year|years|annual|annually|horizon|window|
 new|news|latest|recent|current|old|good|bad|better|worse|big|bigger|biggest|small|large|major|key|main|important|strategic|possible|potential|real|right|wrong|sure|free|ready|safe|stable|strong|weak|weaker|stronger|high|higher|low|lower|top|full|whole|general|overall|external|internal|public|upcoming|open|interesting|useful|worth|
 one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|
 get|gets|getting|got|give|gives|giving|go|goes|going|gonna|gone|come|comes|coming|came|make|makes|making|made|take|takes|taking|took|put|see|seeing|seen|saw|look|looks|looking|find|finding|found|know|knows|known|tell|telling|told|say|says|saying|said|show|shows|showing|think|thinking|thought|feel|feels|feeling|want|wants|wanted|wanna|need|needs|needed|like|likes|try|trying|keep|keeps|keeping|use|using|used|ask|asking|start|starting|stop|stopping|run|runs|running|turn|turning|move|moves|moving|moved|change|changes|changed|changing|happen|happens|happening|happened|matter|matters|mean|means|expect|expected|expecting|hit|hitting|affect|affects|affecting|impact|impacts|impacting|impacted|influence|reach|become|becoming|stay|staying|hold|holding|build|builds|building|form|forming|rise|rising|fall|falling|drop|dropping|slip|slipping|slow|slowing|heat|heating|cool|cooling|improve|improving|worsen|worsening|tighten|tightening|shift|shifts|shifting|
+interview|interviews|interviewing|interviewer|
 prep|prepare|prepares|preparing|prepping|plan|plans|planning|planned|review|reviews|reviewing|check|checking|watch|watching|track|tracking|monitor|monitoring|follow|following|analyse|analyze|analysis|assess|assessing|assessment|research|understand|scan|summarise|summarize|summary|explain|discuss|discussing|discussion|talk|talking|speak|speaking|meet|meets|meeting|meetings|call|calls|visit|visiting|present|presenting|presentation|brief|briefs|briefing|briefings|update|updates|updated|report|reports|readout|pack|deck|note|notes|agenda|workshop|session|catch|catchup|catch-up|intro|
 account|accounts|client|clients|customer|customers|prospect|prospects|prospecting|competitor|competitors|competition|competitive|competing|compete|competes|rival|rivals|incumbent|incumbents|vendor|vendors|supplier|partner|partners|relationship|relationships|stakeholder|stakeholders|company|companies|firm|firms|business|organisation|organization|team|teams|people|person|
 qbr|qbrs|rfp|rfps|rfi|rfis|sow|msa|sla|slas|kpi|kpis|steerco|deal|deals|pipeline|bid|bids|bidding|tender|tenders|proposal|proposals|pitch|pitches|pitching|pursuit|pursuits|pursue|pursuing|sell|selling|sale|sales|seller|sellers|buy|buying|win|wins|winning|lose|loses|losing|lost|leave|leaving|share|sharing|break|
@@ -77,7 +79,7 @@ interface Candidate { text: string; score: number; type: TargetType | null; inde
 
 export const stripPossessive = (s: string) => (POSSESSIVE_NAMES.has(s.toLowerCase()) ? s : s.replace(/'s$/i, ''));
 const contracted = (s: string) => s.replace(/'(?:s|re|ve|ll|d|t|m)$/, '');
-const isCap = (s: string) => /^\p{Lu}/u.test(s) || /^\p{N}+\p{Lu}/u.test(s) || /^\p{Ll}{1,2}\p{Lu}/u.test(s);
+const isCap = (s: string) => /^\p{Lu}/u.test(s) || /^\p{N}+-?\p{Lu}/u.test(s) || /^\p{Ll}{1,2}\p{Lu}/u.test(s);
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
@@ -110,7 +112,45 @@ const typeOfRun = (run: Token[]): TargetType | null => {
   return last.theme && last.theme !== 'competitor' && run.slice(0, -1).every((t) => t.theme || QUALIFIERS.has(t.lower)) ? last.theme : null;
 };
 
-export function extractTarget(text: string): { text: string; type: TargetType | null } | null {
+/** Last words of ordinary phrases, however they are capitalised: "Account Review", "Senior Leadership Team". */
+const NOT_A_NAME = new Set(list('review|reviews|plan|planning|team|teams|meeting|meetings|call|calls|account|accounts|client|clients|customer|customers|leadership|stakeholders|executives|board|renewal|renewals|contract|deal|deals|rfp|qbr|strategy|update|updates|report|brief|briefing|agenda|risk|risks|growth|demand|news|signals|help|me|you|morning|yes|no|thanks|please|today|tomorrow|week|month|quarter|year|project|programme|program|opportunity|opportunities|question|questions|manager|director|interview|outlook|trends|competitors|prospects|proposal|pitch'));
+const FUNCTION_WORD = /^(?:the|a|an|and|or|of|at|with|for|to|from|in|on|by|about|against|is|are|was|do|does|did|will|can|could|should|would|what|who|why|how|when|where|which|i|we|they|you|he|she|it|my|our|your|their|his|her|this|that|vs|versus|tell|give|show|find|get|make|help|prep|prepare|check|watch|track|meet|meeting|call|interview|let|please)$/;
+/** Ordinary words that are a company when they are all that was typed, or what is being sold to. */
+const COMPANY_ALONE = 'gap|visa|intel|target|block';
+const ALONE = new RegExp(`^(?:(?:.*\\b(?:sell(?:ing)?|pitch(?:ing)?) to|.*\\b(?:interview(?:ing)?|meeting|call) (?:at|with)) )?((?:${COMPANY_ALONE})(?: (?:inc|corp|corporation|plc)\\.?)?)[.?!]?$`, 'i');
+
+/** "https://www.nike.com/uk" -> "Nike", "$F" stays "$F". Neither can be anything else. */
+function writtenOut(text: string): string | null {
+  const host = /(?:https?:\/\/|\bwww\.)([\p{L}\p{N}.-]+\.\p{L}{2,})/iu.exec(text)?.[1].toLowerCase();
+  if (host) {
+    const labels = host.split('.').slice(0, -1);
+    if (labels.length > 1 && /^(?:co|com|org|net|ac|gov)$/.test(labels.at(-1)!)) labels.pop();
+    const name = labels.at(-1)!;
+    if (name.length > 1) return name[0].toUpperCase() + name.slice(1);
+  }
+  const ticker = /(?<![\p{L}\p{N}])\$([a-z]{1,5}(?:[.-][a-z])?)(?![\p{L}\p{N}])/iu.exec(text)?.[1];
+  return ticker ? `$${ticker.toUpperCase()}` : null;
+}
+
+const PERSON_AT = /\b(with|to) ((?:\p{Lu}[\p{L}'-]*\.? ){0,2}\p{Lu}[\p{L}'-]+),? (at|from|of) (?=(?:the )?[\p{Lu}\p{N}])(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:January|February|March|April|May|June|July|August|September|October|November|December)\b)/gu;
+/** "with Jane Doe at Google" is about Google. Nobody wants a brief on a private person. */
+function withoutPerson(text: string): string {
+  return text.replace(PERSON_AT, (whole: string, to: string, name: string, link: string, at: number) => {
+    const words = name.toLowerCase().split(' ');
+    if (words.some((w) => SUFFIX.has(w) || OF_HEADS.has(w) || THEMES.has(w))) return whole;
+    const rest = text.slice(at + whole.length).toLowerCase();
+    const place = /^(?:the )?(?:america|us\b|north|south|new)/.test(rest) || PLACES.some((p) => rest.startsWith(p));
+    if (link !== 'at' && (words.length < 2 || (link === 'of' && place))) return whole;
+    return `${to} `;
+  });
+}
+
+export function extractTarget(raw: string): { text: string; type: TargetType | null } | null {
+  const plain = writtenOut(raw);
+  if (plain) return { text: plain, type: null };
+  const text = withoutPerson(raw);
+  const alone = ALONE.exec(text.trim());
+  if (alone) return { text: alone[1], type: null };
   const quoted = /"([^"]{2,80})"|(?<![\p{L}\p{N}])'([^']{2,80})'(?![\p{L}\p{N}])/u.exec(text);
   if (quoted) {
     const name = (quoted[1] ?? quoted[2]).replace(/[\s,.]+$/, '').trim();
@@ -139,6 +179,21 @@ export function extractTarget(text: string): { text: string; type: TargetType | 
     if (t.stop && t.cap && !shouting && capsMatter && i > 0 && next && next.cap && !next.stop && !next.theme && joined(t, next) && t.lower.length > 3
       && !HARD_BEFORE_NAME.has(t.lower) && !CUE.has(t.lower) && !STRONG_CUE.has(t.lower)) t.stop = false;
   });
+
+  // "at Five Below", "First Horizon": capitals after "at" or "with", or a short request in capitals, are a name even when every word is an ordinary one.
+  const acronym = (t: Token) => t.stop && t.text.length > 1 && t.text === t.text.toUpperCase();
+  for (let i = 0; i < tokens.length && capsMatter; i++) {
+    const prev = tokens[i - 1]?.lower === 'the' ? tokens[i - 2] : tokens[i - 1];
+    const selling = prev?.lower === 'to' && /\b(?:sell|selling|pitch|pitching) to\b/i.test(text);
+    const opening = i === 0 ? bare && tokens.every((t) => t.cap || t.text === '&') : !!prev && (STRONG_CUE.has(prev.lower) || selling);
+    if (!opening || !tokens[i].cap || FUNCTION_WORD.test(tokens[i].lower)) continue;
+    let end = i;
+    while (tokens[end + 1] && !tokens[end].possessive && joined(tokens[end], tokens[end + 1])
+      && (tokens[end + 1].cap || (tokens[end + 1].text === '&' && tokens[end + 2]?.cap))) end += 1;
+    while (end > i && (NOT_A_NAME.has(tokens[end].lower) || acronym(tokens[end]) || FUNCTION_WORD.test(tokens[end].lower))) end -= 1;
+    if (end === i || NOT_A_NAME.has(tokens[end].lower)) continue;
+    for (const t of tokens.slice(i, end + 1)) if (!acronym(t) && !FUNCTION_WORD.test(t.lower)) t.stop = false;
+  }
 
   const isNumber = (t: Token) => /^[\d.,]+%?$/.test(t.text);
   const content = (t: Token) => !t.stop && t.text !== '&' && !isNumber(t);

@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { htmlToText, itemQuote, pickRelease, resultQuote, sentences, shorten } from '../lib/agents/filing-text';
+
+const filing = (item: string, body: string) => `<html><body><p>Item 8.01 Other Events</p><p>Nothing here.</p><p>Item ${item}</p>${body}<p>Item 9.01 Financial Statements and Exhibits</p><p>Exhibit 99.1</p><p>SIGNATURE</p></body></html>`;
+
+test('text is read out of filing pages without markup or scripts', () => {
+  assert.equal(htmlToText('<style>p{}</style><p>Sales&nbsp;rose &amp; <b>pro</b>fit fell</p><script>x()</script><div>Next&#8217;s</div>'), 'Sales rose & profit fell\nNext’s');
+});
+test('sentences survive titles and initials', () => {
+  assert.deepEqual(sentences('Mr. John A. Smith resigned from Example Inc. on Monday. The Board thanked him.').length, 2);
+});
+test('long quotes are cut between words', () => {
+  const s = shorten('word '.repeat(100).trim(), 50);
+  assert.ok(s.length <= 50 && /word…$/.test(s));
+});
+test('the telling sentence of an item is quoted, not its heading or legal pointers', () => {
+  const quote = itemQuote(htmlToText(filing('5.02', '<p>Departure of Directors or Certain Officers.</p><p>On May 1, 2026, Jane Doe notified the Company of her decision to resign as Chief Financial Officer.</p><p>A copy is attached hereto as Exhibit 99.1 and is incorporated by reference.</p>')), '5.02');
+  assert.equal(quote, 'On May 1, 2026, Jane Doe notified the Company of her decision to resign as Chief Financial Officer.');
+  assert.equal(itemQuote(htmlToText(filing('5.02', '<p>The information is incorporated by reference.</p>')), '5.02'), null);
+  assert.equal(itemQuote('No items at all', '2.05'), null);
+});
+test('company-wide revenue is read from a results release, and nothing is guessed', () => {
+  const found = resultQuote('Example Corp Reports Second Quarter Results\nSecond quarter revenues were $11.0 billion, down 11 percent compared to the prior year\nNet income was $0.9 billion');
+  assert.equal(found?.change, -11);
+  assert.match(found!.quote, /\$11\.0 billion/);
+  assert.equal(resultQuote('Example Corp today announced its results. Management will host a call.'), null);
+});
+test('the press release is told apart from other files', () => {
+  assert.equal(pickRelease(['R1.htm', 'ex-index.htm', 'exm-20261217.htm', 'exm-ex991_12.htm', 'exm-ex992_13.htm']), 'exm-ex991_12.htm');
+  assert.equal(pickRelease(['q2earningsrelease.htm', 'q2presentation-ex991.htm']), 'q2earningsrelease.htm');
+  assert.equal(pickRelease(['R1.htm', 'logo.jpg']), null);
+});
+test('only a change in revenue on a year earlier counts as growth', () => {
+  const read = (s: string) => { const q = resultQuote(s); return q && [q.change, q.yearly]; };
+  assert.deepEqual(read('Record revenue of $68.1 billion, up 20% from Q3 and up 73% from a year ago.'), [73, true]);
+  assert.deepEqual(read('Total revenue of $5.2 billion, up 3% sequentially and down 4% year over year.'), [-4, true]);
+  assert.deepEqual(read('Net sales were $4.0 billion and operating income increased 25% to $500 million.'), [null, false]);
+  assert.deepEqual(read('Total revenues decreased $50 million or 3% while net income increased 20%.'), [-3, false]);
+  assert.deepEqual(read('Total net revenue increased 3 percent to $16.3 billion.'), [3, false]);
+  assert.equal(read('Fiscal 2026 net sales increased 5.2 percent compared with the prior year.'), null);
+});
+test('sentences broken over lines are put back together', () => {
+  const q = resultQuote('Net revenues were $18.68 billion for the third quarter of 2026, 23% higher than\nthe third quarter of 2025 and 5% lower than the prior quarter.');
+  assert.equal(q?.change, 23);
+  assert.match(q!.quote, /prior quarter\.$/);
+  assert.equal(resultQuote('Net revenues were $18.68 billion for the third quarter of 2026, 23% higher than'), null);
+  assert.match(itemQuote('Item 5.02\nOn May 1, 2026, Jane Doe told the\nGovernance Committee of the Board that she would retire from the Board and will not be nominated.', '5.02')!, /^On May 1/);
+});

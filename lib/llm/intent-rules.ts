@@ -1,5 +1,6 @@
 /** Rule-based intent parsing. Browser-safe: no SDK, no I/O. */
 import { defaultDimensions, QUESTIONS, ROLES, SITUATIONS, TARGET_TYPES } from '@/lib/catalog/missions';
+import type { Goal } from '@/lib/readout/brief-copy';
 import type { BusinessQuestion, HorizonDays, Mission, Role, Situation, TargetType } from '@/lib/types/contracts';
 import { parseHorizon, stripTime } from './horizon';
 import { extractTarget, stripPossessive } from './target';
@@ -9,6 +10,8 @@ export interface IntentResult {
   /** Short phrases for what was actually picked up; defaults are not listed. */
   understood: string[];
   method: 'rules' | 'llm';
+  /** Why they are looking, when they said so. It only changes which questions are suggested. */
+  goal: Goal | null;
 }
 
 /** What the text itself says. null means it was silent and a default applies. */
@@ -69,6 +72,18 @@ const QUESTION_RULES: Array<[BusinessQuestion, RegExp]> = [
   ['growth', has('grow(?:s|th|ing)?|opportunit(?:y|ies)|spend(?:ing)?|invest(?:ing|ment|ments)?|budgets?|room to|tailwinds?|upside|momentum|buying|sell')],
 ];
 
+const GOAL_RULES: Array<[Goal, RegExp]> = [
+  ['join', has("interview(?:s|ing)?|job|joining|join|apply(?:ing)?|application|offer from|work(?:ing)? (?:at|for)|career")],
+  ['buy', has('negotiat(?:e|ing|ion)|suppliers?|vendors?|procure(?:ment)?|sourcing|(?:buy|buying|purchase|purchasing) (?:[a-z]+ ){0,3}from')],
+  ['compete', has('compet(?:e|es|ing|itors?|ition|itive)|rivals?|los(?:e|ing|t) (?:[a-z]+ )?to|versus|vs|up against|market share')],
+  ['sell', has('sell(?:ing)?|pitch(?:es|ing)?|rfps?|rfis?|tenders?|bid(?:s|ding)?|pursuits?|prospects?|clients?|customers?|accounts?|qbrs?|renew(?:s|al|als|ing)?|upsell(?:ing)?')],
+];
+/** Read from the words around the name, so that "Best Buy" is not buying. */
+export function readGoal(rawText: string, target: string): Goal | null {
+  const text = cleanIntentText(rawText);
+  return find(GOAL_RULES, target ? text.replace(target, ' , ') : text);
+}
+
 const DEFAULT_FOR_ROLE: Record<Role, [Situation, BusinessQuestion]> = {
   client_partner: ['account_review', 'growth'], delivery_leader: ['delivery_governance', 'delivery_health'],
   practice_lead: ['practice_planning', 'demand'], sales_leader: ['pursuit_planning', 'growth'],
@@ -112,7 +127,9 @@ export function readFacts(rawText: string): IntentFacts {
     rest = rest.replace(re, ' , ');
     break;
   }
-  const found = extractTarget(stripTime(rest));
+  // "craft beer industry": a whole request that says what kind of thing it names.
+  const field = /^(?:the\s+)?([\p{L}&' -]{3,60}?)\s+(?:industry|sector|market)$/iu.exec(rest);
+  const found = field ? { text: field[1], type: 'sector' as const } : extractTarget(stripTime(rest));
   // Words inside the name say nothing about the question ("Best Buy" is not buying).
   const context = found ? rest.replace(found.text, ' , ') : rest;
 
@@ -181,7 +198,7 @@ export function describeFacts(f: IntentFacts): string[] {
 
 export function parseIntentRules(text: string, fallback: Role): IntentResult {
   const facts = readFacts(text);
-  return { mission: completeMission(facts, fallback), understood: describeFacts(facts), method: 'rules' };
+  return { mission: completeMission(facts, fallback), understood: describeFacts(facts), method: 'rules', goal: readGoal(text, facts.target) };
 }
 
 /** Whole-phrase question names, used by the follow-up parser ("compare with risk"). */

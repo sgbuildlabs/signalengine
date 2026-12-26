@@ -9,7 +9,7 @@ export default function HomePage() {
   const config: AppConfig = {
     storage: saved ? 'supabase' : 'browser',
     needsSignIn: saved && Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
-    defaultEvidence: process.env.DEFAULT_EVIDENCE === 'live' || (saved && process.env.DEFAULT_EVIDENCE !== 'demo') ? 'live' : 'demo',
+    defaultEvidence: process.env.DEFAULT_EVIDENCE === 'demo' ? 'demo' : 'live',
   };
   return <Cockpit config={config} />;
 }

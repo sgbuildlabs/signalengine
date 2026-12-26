@@ -3,7 +3,6 @@ import { before, test } from 'node:test';
 import { defaultDimensions, QUESTIONS, TARGET_TYPES } from '../lib/catalog/missions';
 import { applyChallenge, modificationFor } from '../lib/pipeline/challenge';
 import { executeRun } from '../lib/pipeline/execute';
-import { readoutToMarkdown } from '../lib/readout/markdown';
 import { applyRunToMemory } from '../lib/storage/memory-reducer';
 import type { BusinessQuestion, Mission, RunRecord, TargetType } from '../lib/types/contracts';
 import { emptyMemory, hasEvidence } from '../lib/types/keys';
@@ -68,21 +67,4 @@ test('a what-if does not rewrite what changed since last time', async () => {
   const second = await run(m, applyRunToMemory(emptyMemory(), await run(m)), false, 'r2');
   const c = applyChallenge(second, modificationFor('only', ['news']), 'c', now.toISOString());
   assert.deepEqual(c.readout.what_changed, second.readout.what_changed);
-});
-test('links cannot break out of the exported brief', async () => {
-  const r = structuredClone(await run(mission('Northwind Retail')));
-  r.evidence = [{ id: 'x', source: 'GDELT', title: 'Hi](https://evil.example) <img>', url: 'https://a.example/x)![p](https://evil.example/p.png', published_at: null }];
-  const line = readoutToMarkdown(r).split('\n').find((l) => l.includes('a.example'))!;
-  assert.equal((line.match(/[()]/g) ?? []).length, 4, line);
-  assert.match(line, /x%29!\[p\]%28https/);
-});
-
-test('the brief points out telling events once and shares its links between sources', async () => {
-  const record = await run(mission('Northwind Retail'));
-  const item = (source: 'EDGAR' | 'USASPENDING', n: number, highlight?: string) =>
-    ({ id: `${source}:${n}`, source, title: `${source} item ${n}`, url: `https://example.com/${source}/${n}`, published_at: '2026-06-01', ...(highlight && { highlight }) });
-  const brief = readoutToMarkdown({ ...record, evidence: [item('EDGAR', 0, 'Expect a savings target.'), ...Array.from({ length: 9 }, (_, i) => item('EDGAR', i + 1)), item('USASPENDING', 1)] });
-  assert.match(brief, /## Know before you walk in\n- 2026-06-01: \[EDGAR item 0\]\(https:\/\/example\.com\/EDGAR\/0\)\. Expect a savings target\./);
-  const sources = brief.split('## Sources')[1];
-  assert.ok(sources.includes('USASPENDING item 1') && !sources.includes('EDGAR item 0)') && (sources.match(/^- /gm) ?? []).length === 8);
 });

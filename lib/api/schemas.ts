@@ -34,7 +34,7 @@ export function parseMemory(value: unknown): EntityMemory {
   return r.success ? r.data : emptyMemory();
 }
 
-const evidenceMode = z.enum(['live', 'demo']).default('demo');
+const evidenceMode = z.enum(['live', 'demo']).default('live');
 export const runRequestSchema = z.object({ mission: missionSchema, evidence_mode: evidenceMode, memory: z.unknown().optional() });
 export const challengeSchema = z.object({
   run_id: z.uuid(), label: z.string().trim().min(1).max(120),

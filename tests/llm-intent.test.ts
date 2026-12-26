@@ -11,7 +11,7 @@ type Want = Partial<Omit<Mission, 'selected_dimensions'>>;
 const cases: Array<[string, Want]> = [
   ['Prepping a QBR with Unilever next week, are they likely to expand?', { target: 'Unilever', target_type: 'client', business_situation: 'qbr', business_question: 'renewal_expansion', horizon_days: 90 }],
   ['is anything going to hit delivery at Meridian Bank over the next 30 days', { target: 'Meridian Bank', business_situation: 'delivery_governance', business_question: 'delivery_health', horizon_days: 30 }],
-  ['what is Accenture up to in cloud', { target: 'Accenture', target_type: 'competitor', business_question: 'competitive_pressure' }],
+  ['what is Accenture up to in cloud', { target: 'Accenture', target_type: 'client' }],
   ['talent demand for data engineers over six months', { target: 'data engineers', target_type: 'capability', business_situation: 'workforce_planning', business_question: 'talent_readiness', horizon_days: 180 }],
   ['DORA regulation impact on banks', { target: 'DORA', target_type: 'regulation', business_question: 'regulatory_pressure' }],
   ['renewal at Acme Corp in Q3', { target: 'Acme Corp', business_situation: 'renewal_watch', business_question: 'renewal_expansion', horizon_days: 90 }],
@@ -192,6 +192,18 @@ test('files the browser imports never reach the AI SDK', () => {
       if (base && existsSync(`${base}.ts`)) visit(`${base}.ts`);
     }
   };
-  for (const f of ['intent-rules', 'intent', 'follow-up']) visit(join(root, 'lib/llm', `${f}.ts`));
+  for (const f of ['lib/llm/intent-rules.ts', 'lib/llm/intent.ts', 'components/cockpit.tsx', 'components/news.tsx']) visit(join(root, f));
   assert.ok(seen.size >= 6);
+});
+
+test('names made of ordinary words, addresses and tickers are read whole, and people are not researched', () => {
+  const cases: Record<string, string> = {
+    'interview at Old Dominion': 'Old Dominion', 'Interview at New Balance': 'New Balance', 'Old Navy': 'Old Navy', 'Interview at Five Below': 'Five Below', 'First Horizon': 'First Horizon',
+    'Interview at 7-Eleven': '7-Eleven', 'Interview at The New York Times': 'New York Times', 'Interview at Air Products': 'Air Products', 'Interview at Bed Bath & Beyond': 'Bed Bath & Beyond',
+    'gap inc': 'gap inc', 'selling to gap': 'gap', 'https://www.nike.com': 'Nike', 'https://www.example.co.uk/a?b=c': 'Example', '$F': '$F', 'Waste Management': 'Waste Management',
+    'meeting with John Smith at Pfizer tomorrow': 'Pfizer', 'interview with Jane Doe at Google': 'Google', 'call with Sarah Chen from Adobe tomorrow': 'Adobe',
+    'meeting with Bank of America': 'Bank of America', 'meeting with Commonwealth Bank of Australia': 'Commonwealth Bank of Australia', 'meeting with Nike Account Team': 'Nike',
+    Interview: '', 'Quarterly Review': '', 'Prepare for my meeting with Senior Leadership Team': '', 'climate change': 'climate change',
+  };
+  for (const [text, target] of Object.entries(cases)) assert.equal(parseIntentRules(text, 'client_partner').mission.target, target, text);
 });

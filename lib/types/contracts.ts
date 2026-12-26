@@ -56,6 +56,24 @@ export interface EvidenceItem {
   signal_types?: string[];
   /** Set for events worth knowing before a meeting: what it can mean, in one plain sentence. */
   highlight?: string;
+  /** What happened, as a code the brief understands: an 8-K item number such as "5.02". */
+  event?: string;
+  /** The company's own words. Always shown as a quotation, never as our finding. */
+  quote?: string;
+  /** An amount with the same period a year earlier. */
+  figure?: Figure;
+}
+export interface Figure {
+  kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts';
+  /** Missing when the source gave only the change. */
+  value: number | null;
+  prior: number | null;
+  /** Percent change on a year earlier. */
+  change: number | null;
+  currency: string;
+  period: 'quarter' | 'year';
+  /** Last day of the period, or null when the source did not say. */
+  end: string | null;
 }
 
 export interface Outcome {
@@ -90,6 +108,12 @@ export interface ResolvedEntity {
   ticker?: string | null;
   cik?: string | null;
   wikipedia_title?: string | null;
+  /** The name as registered, "NIKE, Inc.". */
+  legal_name?: string | null;
+  /** One or two sentences on who or what this is, from the page above. */
+  description?: string | null;
+  /** Taken for a company at first, but its page describes a subject such as a technology or an industry. */
+  is_topic?: boolean;
 }
 
 // ---------- Mission ----------

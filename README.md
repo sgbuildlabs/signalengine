@@ -1,8 +1,8 @@
 # Signal Engine
 
-Know what is changing around an account before you walk into the room.
+Type a name. Get one page: what changed, what it usually means and what to ask, with a link to every source.
 
-Signal Engine turns free public evidence into a short brief for IT services leaders: what moved, why it matters to your role, how sure we are, what to ask next, and what would change the view. Every number comes from fixed formulas. A language model may help with wording, never with figures.
+It works for a company, an industry or a topic, and for whoever is asking: someone selling, buying, competing, interviewing or just curious. Facts come from free public records. Headlines and figures are picked by fixed rules, never written by a language model.
 
 ## Run it
 ```bash
@@ -11,33 +11,35 @@ npm install
 ```bash
 npm run dev
 ```
-Open http://localhost:3000. No keys are needed: you get sample data and your readouts are remembered in the browser.
+Open http://localhost:3000. No keys are needed: live public sources answer, and your briefs are remembered in the browser. "See an example brief" shows a made-up company without calling anything.
 
 ## Turn things on
 Copy `.env.example` to `.env.local`. Every setting is optional and explained there.
 
 | To get | Set |
 |---|---|
-| Company filings in live mode | `SEC_USER_AGENT` with a contact, as the SEC requires |
-| Economic data in live mode on a hosted site | `FRED_API_KEY`, [free](https://fred.stlouisfed.org/docs/api/api_key.html). Without it the public download is used, which does not answer every hosting provider (Vercel timed out) |
+| Company filings, the most useful source | `SEC_USER_AGENT` with a contact, as the SEC requires |
+| Economic data on a hosted site | `FRED_API_KEY`, [free](https://fred.stlouisfed.org/docs/api/api_key.html). Without it the public download is used, which does not answer every hosting provider (Vercel timed out) |
 | Steadier innovation data | `GITHUB_TOKEN` with no permissions, for a higher limit |
 | Accounts, saved runs, background jobs | the Supabase values and `CRON_SECRET`, then apply `supabase/migrations` |
-| Plain-language parsing and write-up by a model | `LLM_PROVIDER`, its key, and both model names |
+| Reading unusual requests with a model instead of rules | `LLM_PROVIDER`, its key, and both model names |
 
-Other live sources (GDELT, Wikimedia, Hacker News, Federal Register, GitHub) need no key.
+Other live sources (GDELT, Wikimedia, Hacker News, Federal Register, GitHub) need no key. GDELT often refuses hosted servers, so the reader's browser asks it again when the server got no headlines.
 
 ## How it works
-`mission + memory -> sources in parallel -> model stack L1 to L6 -> readout -> memory`
+`mission + memory -> sources in parallel -> model stack L1 to L6 -> saved run`, then `saved run -> brief` when the page is shown.
+
+`lib/readout/brief.ts` decides what leads the page: each fact gets points for how much it matters and how recent it is. The words are all in `lib/readout/brief-copy.ts`. The scores of the model stack are still worked out and saved, but the page does not show them.
 
 | Folder | Job |
 |---|---|
-| `components`, `app` | The cockpit and API routes |
+| `components`, `app` | The page and API routes |
 | `lib/catalog` | Roles, situations, dimensions, signals, sources, templates |
-| `lib/agents` | One file per public source, plus the sample-data generator |
+| `lib/agents` | One file per public source, the reader of filing text, and the sample-data generator |
 | `lib/model-stack` | Deterministic scoring, beliefs, weights, forecasts, backtest, hypotheses |
-| `lib/readout` | Numbers to plain language |
-| `lib/pipeline` | Runs a mission; re-scores a run when you challenge it |
-| `lib/llm` | Optional wording and intent parsing, with a check that rejects any number we did not compute |
+| `lib/readout` | The brief: which facts lead, their wording, and the copied text |
+| `lib/pipeline` | Runs a request |
+| `lib/llm` | Works out who or what a request is about and why, by rules or an optional model |
 | `lib/storage`, `lib/jobs`, `supabase` | Saved runs, queue, schema with row-level security |
 
 Two ways to run, one pipeline:

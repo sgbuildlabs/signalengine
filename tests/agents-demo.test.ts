@@ -94,7 +94,7 @@ test('guided samples lean both ways', async () => {
 test('evidence is labelled as sample material and links nowhere', async () => {
   for (const r of await run('Northwind Retail')) {
     if (r.agent === 'REDDIT') continue;
-    assert.ok(r.evidence.length >= 1 && r.evidence.length <= 3, r.agent);
+    assert.ok(r.evidence.length >= 1 && r.evidence.length <= (r.agent === 'EDGAR' ? 5 : 3), r.agent);
     for (const e of r.evidence) {
       assert.match(e.title, /^Sample: /);
       assert.equal(e.url, '');

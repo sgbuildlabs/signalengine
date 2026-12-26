@@ -3,7 +3,8 @@ import { before, test } from 'node:test';
 import { defaultDimensions, TEMPLATES } from '../lib/catalog/missions';
 import { applyChallenge, modificationFor } from '../lib/pipeline/challenge';
 import { executeRun, RunPausedError } from '../lib/pipeline/execute';
-import { readoutToMarkdown } from '../lib/readout/markdown';
+import { buildBrief } from '../lib/readout/brief';
+import { briefToMarkdown } from '../lib/readout/markdown';
 import { applyRunToMemory } from '../lib/storage/memory-reducer';
 import type { AgentResult, EntityMemory, Mission, RunEvent, RunRecord } from '../lib/types/contracts';
 import { emptyMemory } from '../lib/types/keys';
@@ -34,8 +35,9 @@ test('every template yields a complete, jargon-free readout', async () => {
     assert.ok(record.readout.next_checks.length >= 3);
     assert.ok(record.readout.would_change.length >= 1);
     assert.ok(record.readout.headline.includes(TEMPLATES[i].sample));
-    assert.doesNotMatch(readoutToMarkdown(record), JARGON);
-    assert.match(readoutToMarkdown(record), /Not real evidence/);
+    const text = briefToMarkdown(buildBrief(record), record);
+    assert.doesNotMatch(text, JARGON);
+    assert.match(text, /Not real evidence/);
   }
 });
 test('events are ordered, numbered and end at a readable progress', async () => {

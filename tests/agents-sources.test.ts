@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, marginSeries, mergeTags, toQuarters, yearOnYear } from '@/lib/agents/edgar';
+import { isRecipient } from '@/lib/agents/usaspending';
 import { displayName, findWikipediaTitle, matchCompany, resolveEntity } from '@/lib/agents/entity';
 import { fedreg } from '@/lib/agents/fedreg';
 import { fred, parseFredCsv } from '@/lib/agents/fred';
-import { gdelt, gdeltQuery } from '@/lib/agents/gdelt';
+import { gdelt } from '@/lib/agents/gdelt';
+import { gdeltQuery, headlinesUrl } from '@/lib/agents/headlines';
 import { github, orgCandidates } from '@/lib/agents/github';
 import { hackernews, monthWindows } from '@/lib/agents/hackernews';
 import { outcomeOf, runAgents } from '@/lib/agents';
@@ -16,7 +18,7 @@ import { wikimedia } from '@/lib/agents/wikimedia';
 import { SOURCE_IDS } from '@/lib/catalog/sources';
 import type { AgentResult, Mission, ResolvedEntity } from '@/lib/types/contracts';
 import tickers from './fixtures/company_tickers.json';
-import { concept, DAY, entity, fakeHttp, gdeltTimeline, iso, mission, NOW, pageviews, type Reply, submissions, TODAY, wikiPage } from './fixtures/builders';
+import { concept, DAY, entity, fakeHttp, iso, mission, NOW, pageviews, type Reply, submissions, TODAY, wikiPage } from './fixtures/builders';
 
 const ENV = ['SEC_USER_AGENT', 'FRED_API_KEY', 'BLS_API_KEY', 'CENSUS_API_KEY', 'GITHUB_TOKEN', 'REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET'] as const;
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
@@ -134,10 +136,10 @@ test('resolveEntity never throws, stays offline in demo mode, and keeps the type
   process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
   const live = fakeHttp((u) => (u.hostname === 'www.sec.gov' ? tickers : wikiPage('Apple Inc.', 'Technology company')));
   const e = await resolveEntity({ target: 'AAPL', targetType: 'client', mode: 'live', http: live.http });
-  assert.deepEqual(e, { key: 'aapl', name: 'Apple', cik: '0000320193', ticker: 'AAPL', wikipedia_title: 'Apple Inc.' });
+  assert.deepEqual(e, { key: 'aapl', name: 'Apple', cik: '0000320193', ticker: 'AAPL', legal_name: 'Apple Inc.', wikipedia_title: 'Apple Inc.', description: null });
   for (const c of live.calls) {
     const ua = (c.init.headers as Record<string, string>)['User-Agent'];
-    assert.equal(ua, c.url.hostname.endsWith('sec.gov') ? 'test-agent contact@example.com' : 'signal-engine/1.0');
+    assert.equal(ua, c.url.hostname.endsWith('sec.gov') ? 'test-agent contact@example.com' : 'SignalEngine/1.0 (+https://signalengine-five.vercel.app)');
   }
 });
 
@@ -210,7 +212,9 @@ test('EDGAR: three signals, native periods, links to filings', async () => {
   assert.equal(r.evidence[0].url, 'https://www.sec.gov/Archives/edgar/data/1/000000000126000001/exm-1.htm');
   assert.match(r.evidence[1].title, /Leadership or board change \(8-K\)/);
   assert.deepEqual(r.evidence.map((e) => e.signal_types), [['material_events'], ['material_events', 'leadership_changes'], ['material_events'],
-    ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level'], ['material_events']]);
+    ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level'], ['material_events'], ['revenue_growth'], ['operating_margin']]);
+  const sales = r.evidence.find((e) => e.figure?.kind === 'sales')!.figure!;
+  assert.ok(Math.abs(sales.change! - by.revenue_growth.raw_value) < 1e-9 && sales.end === '2026-03-31' && sales.period === 'quarter');
   assert.ok(calls.every((c) => (c.init.headers as Record<string, string>)['User-Agent'].startsWith('test-agent')));
 });
 
@@ -226,8 +230,8 @@ test('EDGAR: the latest periodic report is kept when newer announcements would c
   process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
   const rows = [...Array.from({ length: 6 }, (_, i) => ({ form: '8-K', date: iso(TODAY - (i + 1) * DAY) })), { form: '10-Q', date: '2026-05-01' }, { form: '10-K', date: '2026-02-01' }];
   const r = await run(edgar, secHandler({ submissions: submissions(rows) }), listed).result;
-  assert.equal(r.evidence.length, 5);
-  assert.deepEqual(r.evidence.filter((e) => e.signal_types!.includes('revenue_growth')).map((e) => e.published_at), ['2026-05-01']);
+  assert.equal(r.evidence.filter((e) => !e.figure).length, 5);
+  assert.deepEqual(r.evidence.filter((e) => !e.figure && e.signal_types!.includes('revenue_growth')).map((e) => e.published_at), ['2026-05-01']);
 });
 
 test('EDGAR: months before a new registrant owed any 8-K are unknown, not zero', async () => {
@@ -281,82 +285,26 @@ test('EDGAR: not connected, not applicable, not listed', async () => {
 });
 
 // ---------- GDELT ----------
-test('GDELT: window means, tone weighted by coverage, today ignored, calls spaced out', async () => {
-  const { result, calls, waits } = run(gdelt, (u) => {
-    const mode = u.searchParams.get('mode');
-    if (mode === 'timelinevol') return gdeltTimeline('Volume Intensity', (ago) => (ago === 0 ? 99 : ago <= 7 ? 0.4 : ago <= 14 ? 0 : 0.1));
-    if (mode === 'timelinetone') return gdeltTimeline('Average Tone', (ago) => (ago === 0 ? 99 : ago <= 7 ? -3 : ago <= 14 ? 0 : 1));
-    return { articles: [
-      { url: 'https://news.example/a', title: 'Example story', seendate: '20260609T101500Z', domain: 'news.example' },
-      { url: 'https://other.example/b', title: 'example story ', seendate: '20260609T101500Z' }, { url: 'javascript:alert(1)', title: 'Bad link' }] };
-  });
+test('GDELT: one question, headlines about the target only, each story once', async () => {
+  const { result, calls } = run(gdelt, () => ({ articles: [
+    { url: 'https://news.example/a', title: 'Example Corp opens a plant - News Example', seendate: '20260609T101500Z' },
+    { url: 'https://other.example/b', title: 'Example Corp opens a plant', seendate: '20260609T111500Z' },
+    { url: 'https://other.example/c', title: 'Markets close higher' }, { url: 'javascript:alert(1)', title: 'Example Corp bad link' }] }));
   const r = await result;
   assert.equal(r.status, 'success', r.errors.join());
-  assert.ok(Math.abs(r.signals[0].raw_value - 0.2) < 1e-9);
-  assert.ok(Math.abs(r.signals[1].raw_value + 3) < 1e-9);
-  assert.equal(r.signals[0].timestamp.slice(0, 10), '2026-06-09');
-  assert.equal(r.series[0].points.length, 11);
-  assert.deepEqual(r.evidence.map((e) => [e.url, e.published_at]), [['https://news.example/a', '2026-06-09T10:15:00.000Z']]);
-  assert.equal(calls[0].url.searchParams.get('query'), '"Example Corp"');
-  assert.deepEqual(calls.map((c) => c.url.searchParams.get('mode')), ['timelinevol', 'artlist', 'timelinetone']);
-  assert.ok(waits.length >= 2);
+  assert.deepEqual(r.evidence.map((e) => [e.url, e.title, e.published_at]), [['https://news.example/a', 'Example Corp opens a plant', '2026-06-09T10:15:00.000Z']]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.searchParams.get('query'), 'Example sourcelang:english');
 });
 
-test('GDELT: slow answers overlap, but questions still start at least five seconds apart', async () => {
-  // Virtual time: sleepers and slow replies wake in order.
-  let clock = Number(NOW);
-  const timers: Array<{ at: number; go: () => void }> = [];
-  const after = (ms: number) => new Promise<void>((go) => { timers.push({ at: clock + ms, go }); });
-  const starts: number[] = [];
-  const now = () => clock;
-  const http = createHttpClient({
-    cache: createMemoryCache(now), limiter: createMemoryLimiter(now), now, sleep: after,
-    fetch: (async (input: string) => {
-      starts.push(clock - Number(NOW));
-      await after(11_000);
-      return Response.json(new URL(input).searchParams.get('mode') === 'artlist' ? { articles: [] } : gdeltTimeline('x', () => 1));
-    }) as typeof fetch,
-  });
-  let finished = false;
-  const running = gdelt({ entity: entity(), mission: mission(), now: NOW, http }).finally(() => { finished = true; });
-  while (!finished) {
-    await new Promise((r) => { setImmediate(r); });
-    const next = timers.sort((a, b) => a.at - b.at).shift();
-    if (next) { clock = Math.max(clock, next.at); next.go(); }
-  }
-  assert.equal((await running).status, 'success');
-  assert.equal(starts.length, 3);
-  assert.ok(starts.every((t, i) => i === 0 || t - starts[i - 1] >= 5000), starts.join());
-  assert.ok(clock - Number(NOW) <= 25_000, 'fits the time a run allows');
-});
-
-test('GDELT: plain-text refusals, empty replies and late failures', async () => {
+test('GDELT: refusals and empty replies are told apart', async () => {
   const text = (body: string, status = 200) => run(gdelt, () => new Response(body, { status })).result;
   await assert.rejects(text('Please limit requests to one every 5 seconds or contact us.'), { kind: 'rate_limited' });
   await assert.rejects(text('Please limit requests to one every 5 seconds.', 429), { kind: 'rate_limited' });
   await assert.rejects(text('The specified phrase is too short.'), { code: 'too_short' });
   await assert.rejects(text('One or more of your keywords contained an illegal character.'), { kind: 'schema' });
   await assert.rejects(run(gdelt, () => ({})).result, { code: 'no_results' });
-  const r = await run(gdelt, (u) => (u.searchParams.get('mode') === 'timelinevol' ? gdeltTimeline('v', () => 1) : new Response('', { status: 404 }))).result;
-  assert.equal(r.status, 'partial');
-  assert.deepEqual(r.signals.map((s) => s.signal_type), ['news_velocity']);
-});
-
-test('GDELT: a failing tone request costs neither the articles nor a link to the data, and the reverse', async () => {
-  const failing = (bad: string) => run(gdelt, (u) => {
-    const mode = u.searchParams.get('mode');
-    if (mode === bad) return new Response('', { status: 500 });
-    return mode === 'artlist' ? { articles: [{ url: 'https://news.example/a', title: 'Example story' }] } : gdeltTimeline('x', () => 1);
-  }).result;
-  const noTone = await failing('timelinetone');
-  assert.equal(noTone.status, 'partial');
-  assert.equal(noTone.evidence.length, 1);
-  const link = new URL(noTone.signals[0].source_url!);
-  assert.equal(link.hostname, 'api.gdeltproject.org');
-  assert.deepEqual(['mode', 'format', 'query'].map((k) => link.searchParams.get(k)), ['timelinevol', 'html', '"Example Corp"']);
-  const noArticles = await failing('artlist');
-  assert.equal(noArticles.status, 'partial');
-  assert.deepEqual(noArticles.signals.map((s) => s.signal_type), ['news_velocity', 'news_tone']);
+  await assert.rejects(run(gdelt, () => ({ articles: [{ url: 'https://news.example/a', title: 'Markets close higher' }] })).result, { code: 'no_results' });
 });
 
 test('GDELT: queries carry no operators', () => {
@@ -365,7 +313,8 @@ test('GDELT: queries carry no operators', () => {
   assert.equal(gdeltQuery('F-16'), '"F-16"');
   assert.equal(gdeltQuery('OR'), '"OR"');
   assert.equal(gdeltQuery('foo" domain:evil.com (x) -y'), '"foo domain evil com x y"');
-  assert.throws(() => gdeltQuery('X'), { code: 'too_short' });
+  assert.equal(gdeltQuery('X'), null);
+  assert.equal(headlinesUrl('X'), null);
 });
 
 // ---------- FRED ----------
@@ -700,4 +649,19 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
 test('runAgents: callback errors reach the caller', async () => {
   process.env.SIGNAL_DEMO_DELAY = '0';
   await assert.rejects(runAgents({ entity: entity(), mission: mission(), now: NOW, mode: 'demo', snapshot: 0, onResult: () => { throw new Error('checkpoint failed'); } }), /checkpoint failed/);
+});
+
+test('contracts of a namesake are not the company\'s own', () => {
+  assert.equal(isRecipient('Zoom', 'ZOOM GROUP INC', 'Zoom Communications, Inc.'), false);
+  assert.equal(isRecipient('Zoom', 'ZOOM INC.', 'Zoom Communications, Inc.'), false);
+  assert.equal(isRecipient('Zoom', 'ZOOM COMMUNICATIONS, INC.', 'Zoom Communications, Inc.'), true);
+  assert.equal(isRecipient('Boeing', 'THE BOEING COMPANY', 'BOEING CO'), true);
+  assert.equal(isRecipient('Dell', 'DELL FEDERAL SYSTEMS L.P.', 'Dell Technologies Inc.'), true);
+});
+test('initials a small company trades under are not taken for it', () => {
+  const rows = Array.from({ length: 2000 }, (_, i) => ({ cik_str: i + 1, ticker: `T${i}`, title: `Filler ${i} Corp` }));
+  rows.push({ cik_str: 9001, ticker: 'BCGX', title: 'Binah Capital Group, Inc.' });
+  assert.equal(matchCompany('BCGX', rows), null);
+  assert.equal(matchCompany('$BCGX', rows)?.title, 'Binah Capital Group, Inc.');
+  assert.equal(matchCompany('$NOPE', rows), null);
 });

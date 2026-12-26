@@ -14,8 +14,7 @@
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",
     "@ai-sdk/openai": "^4.0.144",
-    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
-    "@fontsource-variable/spline-sans-mono": "^5.3.1",
+    "@fontsource-variable/hanken-grotesk": "^6.0.0",
     "@supabase/supabase-js": "^2.50.0",
     "ai": "^7.1.20",
     "next": "^16.2.7",
