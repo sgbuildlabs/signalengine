@@ -91,6 +91,8 @@ export const vendorStaffing = (load: () => Promise<StaffingData>): Agent => asyn
   const empty = () => data.quarters.map(() => 0);
   const spread = (list: Array<[number, number]>) => { const out = empty(); for (const [q, v] of list) out[q] += v; return out; };
   const name = coreName(ctx.entity.name);
+  // Vendors write "GE" and "General Electric", "Ford" and "Ford Motor".
+  const names = [name, ...(ctx.entity.legal_name ? [coreName(ctx.entity.legal_name)] : [])];
   const rival = ctx.mission.target_type === 'competitor';
 
   // A rival is looked at as a vendor: at which clients does it place people? Anyone else as a client: who places people there?
@@ -102,13 +104,13 @@ export const vendorStaffing = (load: () => Promise<StaffingData>): Agent => asyn
     others.set(key, { name: known?.name ?? label, series: known ? add(known.series, series) : series });
   };
   if (rival) {
-    const own = vendorKeyOf(name, Object.keys(data.vendors));
+    const own = names.map((x) => vendorKeyOf(x, Object.keys(data.vendors))).find((k) => k !== null);
     if (own) [company, total] = [tidy(data.vendors[own][0]), data.vendors[own][1]];
     for (const [key, [label, , vendors]] of Object.entries(data.clients)) {
       for (const [v, list] of vendors) if (v === own) note(key, label, spread(list));
     }
   } else {
-    for (const k of keysOf(name, Object.keys(data.clients))) {
+    for (const k of new Set(names.flatMap((x) => keysOf(x, Object.keys(data.clients))))) {
       const [, series, vendors] = data.clients[k];
       total = add(total, series);
       for (const [v, list] of vendors) note(v, data.vendors[v]?.[0] ?? v, spread(list));
@@ -123,10 +125,10 @@ export const vendorStaffing = (load: () => Promise<StaffingData>): Agent => asyn
   const last = points.at(-1)!;
   const year = { start: span(data.quarters[Math.max(0, n - 4)]).start, end: span(data.quarters[n - 1]).end };
   // Before calling a vendor new, look under every spelling that starts alike, on both sides.
-  const place = staffingKey(name).replaceAll(' ', '');
+  const places = names.map((x) => staffingKey(x).replaceAll(' ', ''));
   const seenBefore = (other: string) => Object.entries(data.clients).some(([c, [, , vendors]]) =>
-    (rival ? firstWord(c) === firstWord(other) : c.replaceAll(' ', '').startsWith(place))
-    && vendors.some(([v, list]) => firstWord(v) === firstWord(rival ? staffingKey(name) : other) && list.some(([q]) => q < n - 4)));
+    (rival ? firstWord(c) === firstWord(other) : places.some((p) => c.replaceAll(' ', '').startsWith(p)))
+    && vendors.some(([v, list]) => firstWord(v) === firstWord(rival ? staffingKey(company) : other) && list.some(([q]) => q < n - 4)));
   const items = [...others].map(([key, o]) => ({ key, name: o.name, recent: sum(o.series.slice(-4)), before: sum(o.series.slice(0, -4)) }))
     .filter((o) => o.recent > 0).sort((a, b) => b.recent - a.recent || a.name.localeCompare(b.name)).slice(0, MAX_NAMED)
     .map((o, i) => {

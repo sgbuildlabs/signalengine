@@ -104,10 +104,17 @@ export interface AgentResult {
 export interface ResolvedEntity {
   /** Stable lower-case key used for memory. */
   key: string;
+  /** The name shown and searched for everywhere: "Microsoft", also when "microsft" was typed. */
   name: string;
+  /** What was typed, when that is a different name and not just another spelling of capitals or the legal form. */
+  typed?: string;
   ticker?: string | null;
+  /** null: we read the list of listed companies and this is none of them. Missing: the list did not come. */
   cik?: string | null;
+  /** null: there is no matching page. Missing: Wikipedia did not answer. */
   wikipedia_title?: string | null;
+  /** A well-known company spelled almost like this. Only offered, because we could not check whether the name as typed exists. */
+  maybe?: string;
   /** The name as registered, "NIKE, Inc.". */
   legal_name?: string | null;
   /** One or two sentences on who or what this is, from the page above. */

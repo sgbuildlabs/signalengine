@@ -23,7 +23,7 @@ export function Source({ label, url, date }: { label: string; url: string; date?
 
 const W = 240;
 const H = 52;
-/** The last few readings as bars from zero; the newest one carries the colour. */
+/** The last few readings as bars from zero; the newest one carries the colour. The caption comes first, because the bars are not the big number above. */
 export function Trend({ trend, tone }: { trend: NonNullable<Tile['trend']>; tone: Tone }) {
   const values = trend.points.map((p) => p.value);
   const top = Math.max(0, ...values);
@@ -33,6 +33,7 @@ export function Trend({ trend, tone }: { trend: NonNullable<Tile['trend']>; tone
   const say = (v: number) => `${v.toFixed(1)}${trend.unit}`;
   return (
     <figure className="trend">
+      <figcaption>{trend.label}</figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${trend.label}: ${values.map(say).join(', ')}`}>
         {values.map((v, i) => (
           <rect key={trend.points[i].ts} className={i === values.length - 1 ? tone : ''} x={i * step + 2} width={step - 4} y={Math.min(y(v), y(0))} height={Math.max(2, Math.abs(y(v) - y(0)))} rx="1.500">
@@ -41,7 +42,6 @@ export function Trend({ trend, tone }: { trend: NonNullable<Tile['trend']>; tone
         ))}
         <line x1="0" x2={W} y1={y(0)} y2={y(0)} />
       </svg>
-      <figcaption>{trend.label}</figcaption>
     </figure>
   );
 }

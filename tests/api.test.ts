@@ -158,7 +158,7 @@ test('removing a subject looks up the run and deletes it under every question ev
 test('news answers with nothing when it is not set up, and refuses bad or excessive requests', async () => {
   delete process.env.CURRENTS_API_KEY;
   const res = await news(post({ name: 'Nike', topic: false }, 'news-a'));
-  assert.deepEqual([res.status, await res.json(), res.headers.get('cache-control')], [200, { ok: true, headlines: [] }, 'no-store']);
+  assert.deepEqual([res.status, await res.json(), res.headers.get('cache-control')], [200, { ok: true, headlines: [], answered: false }, 'no-store']);
   assert.equal((await news(post({ name: '', topic: false }, 'news-a'))).status, 400);
   let last = 0;
   for (let i = 0; i < 11; i++) last = (await news(post({ name: 'Nike', topic: false }, 'news-b'))).status;
@@ -170,7 +170,9 @@ test('a news failure is logged without the key and leaves the brief alone', asyn
   process.env.CURRENTS_API_KEY = 'secret-key';
   globalThis.fetch = (async () => new Response('{"msg":"Invalid token"}', { status: 401 })) as typeof fetch;
   try {
-    assert.deepEqual(await (await news(post({ name: 'Nike', topic: false }, 'news-c'))).json(), { ok: true, headlines: [] });
+    assert.deepEqual(await (await news(post({ name: 'Nike', topic: false }, 'news-c'))).json(), { ok: true, headlines: [], answered: false });
+    globalThis.fetch = (async () => Response.json({ status: 'ok', news: [] })) as typeof fetch;
+    assert.deepEqual(await (await news(post({ name: 'Nike', topic: false, ticker: 'NKE' }, 'news-c'))).json(), { ok: true, headlines: [], answered: true }, 'finding nothing is an answer');
     assert.match(String(warn.mock.calls[0].arguments[0]), /CURRENTS failed: .*401/);
     assert.doesNotMatch(String(warn.mock.calls[0].arguments[0]), /secret|Nike/);
   } finally { globalThis.fetch = realFetch; warn.mock.restore(); delete process.env.CURRENTS_API_KEY; }

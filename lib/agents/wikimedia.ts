@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { findWikipediaTitle, WIKI_HEADERS, WIKI_LIMIT } from './entity';
+import { pageFor, WIKI_HEADERS, WIKI_LIMIT } from './entity';
 import { fetchJson, HttpError } from './http';
 import { type Agent, AgentIssue, DAY, evidence, isoDate, lastDay, MIN_HISTORY, output, startOfDay, trailingWindows, windowDays } from './shared';
 
@@ -7,8 +7,8 @@ const viewsSchema = z.object({ items: z.array(z.object({ timestamp: z.string(), 
 const HISTORY = 12;
 
 export const wikimedia: Agent = async (ctx) => {
-  const title = ctx.entity.wikipedia_title
-    ?? await findWikipediaTitle(ctx.entity.name, ctx.mission.target_type, ctx.http, ctx.signal);
+  // Ask again only if the first lookup got no answer. "No such page" is an answer.
+  const title = ctx.entity.wikipedia_title === undefined ? (await pageFor(ctx.entity, ctx.mission.target_type, ctx.http, ctx.signal)).title : ctx.entity.wikipedia_title;
   if (!title) throw new AgentIssue('no_page', 'no confident article match');
 
   const today = startOfDay(ctx.now);

@@ -16,7 +16,7 @@ function Change({ fact, topic, fresh, said }: { fact: Fact; topic: boolean; fres
       {fact.detail && <p>{fact.detail}</p>}
       {fact.quote && <blockquote>“{fact.quote}”</blockquote>}
       {!said && <p className="so">{fact.soWhat}</p>}
-      <Source label={fact.source} url={fact.url} date={fact.date} />
+      <Source label={fact.source} url={fact.url} date={fact.published} />
     </li>
   );
 }
@@ -39,6 +39,9 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
     const b = buildBrief(last);
     return new Set([...b.changes, ...b.more].map((f) => f.title + f.date));
   }, [earlier, record]);
+  /** Nothing from the records to lead with, so the news does. */
+  const newsLeads = brief.changes.length === 0;
+  const live = record.evidence_mode === 'live';
   const more = brief.more.filter((f) => f.points > 0);
   async function copy() {
     try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record, news.credit ? 'Powered by [Currents News API](https://currentsapi.services)' : '')); setCopied('yes'); } catch { setCopied('failed'); }
@@ -50,13 +53,20 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   }
   const age = Math.floor((Date.now() - Date.parse(record.created_at)) / 86_400_000);
   const names = (ids: typeof brief.sources.used) => ids.map((id) => SOURCES[id].provider).join(', ');
+  // The reader's own browser may have reached the news service that did not answer our server.
+  const reached = news.gdelt && brief.sources.failed.includes('GDELT');
+  const showsGdelt = reached && !news.credit && news.lines.some((l) => l.source !== 'Hacker News');
+  const used = [names(brief.sources.used), news.credit && 'Currents News API', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
+  const checked = names([...brief.sources.other, ...(reached && !showsGdelt ? ['GDELT' as const] : [])]);
+  const failed = names(brief.sources.failed.filter((id) => id !== 'GDELT' || !reached));
   return (
     <article className="brief">
       {record.evidence_mode === 'demo' && <p className="example">{record.mission.target === EXAMPLE ? 'This is an example with a made-up company. Type any real name above.' : 'These are sample figures, not real evidence.'}</p>}
       {unsaved && <p className="example">Your browser could not save this brief. Copy it before you leave the page.</p>}
       <header className="head">
         <p className="meta"><strong>{name}</strong>{record.entity.ticker && <span>{record.entity.ticker}</span>}<time dateTime={record.created_at}>{shortDate(record.created_at)}</time>
-          {(age >= 1 || brief.sources.failed.includes('EDGAR')) && <button type="button" className="lnk no-print" onClick={onRefresh}>Check again</button>}</p>
+          {(age >= 1 || brief.recheck) && <button type="button" className="lnk no-print" onClick={onRefresh}>Check again</button>}</p>
+        {brief.typed && <p className="note">Showing {name} for “{brief.typed}”. {live && <button type="button" className="lnk no-print" onClick={onRetype}>Look up “{brief.typed}” as {topic ? 'a company' : 'a topic'} instead</button>}</p>}
         <h1>{brief.headline}</h1>
         <p className="lede">{brief.summary}</p>
         <div className="acts no-print">
@@ -67,20 +77,20 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         {copied === 'failed' && <p className="problem" role="alert">Your browser did not allow copying.</p>}
       </header>
 
-      {brief.changes.length > 0 && (
+      {newsLeads ? <News news={news} brief={brief} link={live} lead /> : (
         <section className="changes" aria-labelledby="changed">
           <h2 id="changed">What changed</h2>
           <ol data-n={brief.changes.length}>{brief.changes.map((f) => <Change key={f.id} fact={f} topic={topic} said={brief.summary.includes(f.soWhat)} fresh={before !== null && !before.has(f.title + f.date)} />)}</ol>
         </section>
       )}
 
-      <aside className="questions" aria-labelledby="questions">
+      {brief.questions.length > 0 && <aside className="questions" aria-labelledby="questions">
         <h2 id="questions">Ask this</h2>
         {!topic && (
           <label className="goal no-print">I am <select value={goal} onChange={(e) => onGoal(e.target.value as Goal)}>{(Object.keys(GOALS) as Goal[]).map((g) => <option key={g} value={g}>{GOALS[g].toLowerCase()}</option>)}</select></label>
         )}
         <ol>{brief.questions.map((q) => <li key={q.text}><p>{q.text}</p>{q.because && <span>Because: {midSentence(q.because)}</span>}</li>)}</ol>
-      </aside>
+      </aside>}
 
       {brief.tiles.length > 0 && (
         <section className="numbers" aria-labelledby="numbers">
@@ -95,29 +105,32 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
       )}
 
       <div className="cols">
-        <News news={news} brief={brief} link={record.evidence_mode === 'live'} />
+        {!newsLeads && <News news={news} brief={brief} link={live} />}
         <section aria-labelledby="about">
           <h2 id="about">{topic ? 'What it is' : 'Who they are'}</h2>
-          {brief.about ? <><p>{brief.about.text}</p><Source label="Wikipedia" url={brief.about.url} /></> : <p className="note">{record.evidence_mode === 'demo' ? (record.mission.target === EXAMPLE ? 'A made-up retailer, used to show what a brief looks like.' : 'Sample data has no description.') : brief.sources.failed.includes('WIKIMEDIA') ? 'Wikipedia did not answer this time.' : 'No Wikipedia page clearly matches this name.'}</p>}
+          {brief.about ? <><p className={brief.about.text ? undefined : 'note'}>{brief.about.text ?? 'Wikipedia has a page, but its summary did not come through this time.'}</p><Source label="Wikipedia" url={brief.about.url} /></> : <p className="note">{record.evidence_mode === 'demo' ? (record.mission.target === EXAMPLE ? 'A made-up retailer, used to show what a brief looks like.' : 'Sample data has no description.') : brief.sources.failed.includes('WIKIMEDIA') ? 'Wikipedia did not answer this time.' : 'No Wikipedia page clearly matches this name.'}</p>}
           {brief.gap && <p className="gap note">{brief.gap}</p>}
+          {brief.filing && <><p className="gap">Newest filing: {brief.filing.text}</p><Source label={brief.filing.source} url={brief.filing.url} date={brief.filing.date} /></>}
         </section>
       </div>
 
       <section className="further" aria-label="More detail">
-        {more.length > 0 && <details><summary>Also on record <span>{more.length}</span></summary><ul className="lines">{more.map((f) => <li key={f.id}><p><strong>{f.title}.</strong> {f.detail} {f.quote && `“${f.quote}”`}</p><Source label={f.source} url={f.url} date={f.date} /></li>)}</ul></details>}
-        {brief.around.length > 0 && <details open={topic}><summary>{topic ? 'Conditions right now' : 'Their industry'} <span>{brief.around.length}</span></summary><ul className="lines">{brief.around.map((l) => <li key={l.text}><p>{l.text}</p><Source label={l.source} url={l.url} date={l.date} /></li>)}</ul></details>}
+        {more.length > 0 && <details><summary>Also on record <span>{more.length}</span></summary><ul className="lines">{more.map((f) => <li key={f.id}><p><strong>{f.title}.</strong> {f.detail} {f.quote && `“${f.quote}”`}</p><Source label={f.source} url={f.url} date={f.published} /></li>)}</ul></details>}
+        {brief.around.length > 0 && <details open={topic}><summary>{topic ? 'Conditions right now' : 'Their industry in the US'} <span>{brief.around.length}</span></summary><ul className="lines">{brief.around.map((l) => <li key={l.text}><p>{l.text}</p><Source label={l.source} url={l.url} date={l.date} /></li>)}</ul></details>}
         {brief.suppliers && (
           <details><summary>{brief.suppliers.title} <span>{brief.suppliers.rows.length}</span></summary>
             <p className="note">{brief.suppliers.note}</p>
-            <ul className="bars">{brief.suppliers.rows.map((r) => <li key={r.name}><span>{r.name}</span><i style={{ width: `${(r.count / Math.max(...brief.suppliers!.rows.map((x) => x.count))) * 100}%` }} /><b>{r.count}</b></li>)}</ul>
+            <ul className="bars">{brief.suppliers.rows.map((r) => <li key={r.name}><span>{r.name}</span><i style={{ width: `${(r.count / Math.max(20, ...brief.suppliers!.rows.map((x) => x.count))) * 100}%` }} /><b>{r.count}</b></li>)}</ul>
             <Source label="US Department of Labor" url={brief.suppliers.url} />
           </details>
         )}
         <details><summary>Where this came from</summary>
           <dl className="where">
-            {brief.sources.used.length > 0 && <div><dt>Had something</dt><dd>{names(brief.sources.used)}</dd></div>}
-            {brief.sources.empty.length > 0 && <div><dt>Had nothing on this name</dt><dd>{names(brief.sources.empty)}</dd></div>}
-            {brief.sources.failed.length > 0 && <div><dt>Did not answer</dt><dd>{names(brief.sources.failed)}</dd></div>}
+            {used && <div><dt>On this page</dt><dd>{used}</dd></div>}
+            {checked && <div><dt>Checked, nothing worth showing</dt><dd>{checked}</dd></div>}
+            {brief.sources.empty.length > 0 && <div><dt>Had nothing under this name</dt><dd>{names(brief.sources.empty)}</dd></div>}
+            {failed && <div><dt>Did not answer</dt><dd>{failed}</dd></div>}
+            {brief.sources.noIndustry && <div><dt>Not checked</dt><dd>Industry figures, because we could not tell which industry this is</dd></div>}
           </dl>
           <p className="note">Facts and figures are taken from these records and linked. The lines on what they usually mean, and the questions, are general guidance and not advice.</p>
         </details>
@@ -127,7 +140,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
       <footer className="next no-print">
         {comparable && <form onSubmit={compare}><label htmlFor="compare">Put {name} next to</label><input id="compare" value={other} maxLength={120} autoComplete="off" placeholder="Another name" aria-invalid={compareProblem ? true : undefined} aria-describedby={compareProblem ? 'compare-problem' : undefined} onChange={(e) => setOther(e.target.value)} /><button className="sec" disabled={busy || !other.trim()}>{busy ? 'One moment' : 'Compare'}</button>
           {compareProblem && <p id="compare-problem" className="problem" role="alert">{compareProblem}</p>}</form>}
-        {record.evidence_mode === 'live' && <p className="note">Looked up as {topic ? 'an industry or topic' : 'a company or organisation'}. <button type="button" className="lnk" onClick={onRetype}>Look it up as {topic ? 'a company' : 'an industry or topic'} instead</button></p>}
+        {live && <p className="note">Looked up as {topic ? 'an industry or topic' : 'a company or organisation'}. <button type="button" className="lnk" onClick={onRetype}>Look it up as {topic ? 'a company' : 'an industry or topic'} instead</button></p>}
       </footer>
     </article>
   );

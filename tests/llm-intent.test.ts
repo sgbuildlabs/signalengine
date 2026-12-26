@@ -64,7 +64,7 @@ const cases: Array<[string, Want]> = [
   ['7-Eleven', { target: '7-Eleven' }],
   ["Walmart's CFO just resigned, does that threaten our contract?", { target: 'Walmart', business_question: 'risk' }],
   ['How is the Dutch government spending on IT', { target: 'Dutch government', target_type: 'sector' }],
-  ['quarterly review for A.P. Moller - Maersk', { target: 'A.P. Moller', business_situation: 'qbr' }],
+  ['quarterly review for A.P. Moller - Maersk', { target: 'A.P. Moller - Maersk', business_situation: 'qbr' }],
   ['U.S. Bank QBR', { target: 'U.S. Bank' }],
   ['i want to sell to santander', { target: 'santander', target_type: 'prospect' }],
   ['Need to staff 40 java developers by June, is the market tight?', { target: 'java developers', target_type: 'capability' }],
@@ -206,4 +206,107 @@ test('names made of ordinary words, addresses and tickers are read whole, and pe
     Interview: '', 'Quarterly Review': '', 'Prepare for my meeting with Senior Leadership Team': '', 'climate change': 'climate change',
   };
   for (const [text, target] of Object.entries(cases)) assert.equal(parseIntentRules(text, 'client_partner').mission.target, target, text);
+});
+
+// ---------- What was typed is the subject ----------
+const SECTOR = 'sector', OFFERING = 'offering', SKILL = 'capability', RULE = 'regulation';
+/** What was typed, what it is about (null: exactly what was typed) and, for topics, what kind. No kind means a company. */
+const subjects: Array<[string, string | null, string?]> = [
+  // names, whole
+  ["Joe's Pizza Brooklyn", null], ["joe's pizza brooklyn", null], ["Joe's Pizza, Brooklyn", null], ["Dave's General Store", null], ["Joe's Place", null], ["Victoria's Secret", null],
+  ["Children's Hospital Los Angeles", null], ["Papa John's", null], ["Lay's", null], ["Ben & Jerry's", null], ["O'Reilly Auto Parts", null], ['23andMe', null], ['99 Cents Only', null], ['Six Flags', null], ['Century 21', null],
+  ['H&M', null], ['GE', null], ['AAPL', null], ['E.l.f. Beauty', null], ['Yum! Brands', null], ['US Steel', null], ['Black Friday', null], ['Ruby Tuesday', null], ['A.P. Moller - Maersk', null], ['St. Jude Children\'s Research Hospital', null],
+  ['Whole Foods Market', null], ['Energy Transfer', null], ['Progressive Insurance', null], ['Boston Consulting Group', null], ['Check Point', null], ['Research Solutions', null], ['Global Payments', null], ['Next plc', null], ['Fox News', null],
+  ['Department of Health and Human Services', null], ['Department of Veterans Affairs', null], ['City of Austin', null], ['State of California', null], ['Bank of the West', null], ['Habitat for Humanity', null], ['Doctors Without Borders', null],
+  ['Johnson and Johnson', null], ['Smith & Wesson', null], ['Smith and Jones and Brown', null], ['Banco do Brasil', null], ['Société Générale', null], ['Nestlé', null], ['トヨタ自動車', null], ['Газпром', null], ['microsft', null], ['asdkjfh qwer', null],
+  // topics, whole
+  ['Healthcare staffing', null, SECTOR], ['EV charging', null, SECTOR], ['EV charging stations', null, SECTOR], ['Commercial real estate', null, SECTOR], ['Consumer spending', null, SECTOR], ['Government contracts', null, SECTOR], ['Energy storage', null, SECTOR],
+  ['Dental insurance', null, SECTOR], ['US manufacturing', null, SECTOR], ['Housing market', null, SECTOR], ['Vertical farming', null, OFFERING], ['AI in healthcare', null, OFFERING], ['IT outsourcing', null, OFFERING], ['Customer service', null, OFFERING],
+  ['Supply chain', null, OFFERING], ['Nurse staffing', null, SKILL], ['Tariffs', null, RULE], ['Digital Markets Act', null, RULE], ['Inflation Reduction Act', null, RULE], ['Banking regulation', null, RULE],
+  // an industry by its plain name
+  ['Restaurant industry', 'Restaurants', SECTOR], ['Outlook for the airline industry', 'airlines', SECTOR], ['How is the restaurant industry doing?', 'restaurants', SECTOR], ['Utility industry', 'Utilities', SECTOR], ['US hotel industry', 'US hotels', SECTOR], ['Craft beer industry', 'Craft beer', SECTOR],
+  // the request around a subject
+  ['Demand for EV charging', 'EV charging', SECTOR], ['What is the demand for EV charging?', 'EV charging', SECTOR], ['demand for electric guitars', 'electric guitars', OFFERING], ['shortage of nurses', 'nurses', SKILL], ['GDPR compliance', 'GDPR', RULE],
+  ["Walmart's CEO", 'Walmart'], ["Nike's Leadership", 'Nike'], ["Nike's supply chain", 'Nike'], ["meeting with Walmart's Doug McMillon", 'Walmart'], ['Stripe hiring', 'Stripe'], ['Tesla layoffs', 'Tesla'], ['Apple stock price', 'Apple'], ['Visa renewal', 'Visa'],
+  ['Research Nike', 'Nike'], ['Nike news please', 'Nike'], ['Netflix, second interview', 'Netflix'], ['Final interview Netflix', 'Netflix'], ['Pfizer, Inc.', 'Pfizer Inc'], ['Alphabet (Google)', 'Alphabet'], ['the gap', 'gap'],
+  // sentences
+  ["I have an interview at Joe's Pizza Brooklyn on Friday", "Joe's Pizza Brooklyn"], ["What does Joe's Pizza Brooklyn do?", "Joe's Pizza Brooklyn"], ['I have an interview at Stripe on Friday', 'Stripe'], ['interview at Stripe in the payments industry', 'Stripe'],
+  ['Pitching cloud migration to Kroger next month', 'Kroger', 'prospect'], ['Boeing is one of our suppliers, are they stable?', 'Boeing'], ["I work at Deloitte and I'm pitching to Humana", 'Humana', 'prospect'], ['Accenture in cloud', 'Accenture'], ['How is the hotel industry affecting Marriott?', 'Marriott'],
+  ['I am a sales lead and next week I am meeting the CFO of Caterpillar to talk about finance automation, they said budgets are tight and I want to know what is going on there before I walk in', 'Caterpillar'],
+];
+test('a short input is the subject, whole, and a sentence gives up its name', () => {
+  for (const [text, target, type = 'client'] of subjects) {
+    const r = parseIntentRules(text, 'client_partner');
+    assert.equal(r.mission.target, target ?? text, text);
+    assert.equal(r.mission.target_type, type, text);
+    assert.equal(r.versus, null, text);
+  }
+});
+
+test('two names asked for together are compared, and names with "and" in them stay whole', () => {
+  const pairs: Array<[string, string, string]> = [
+    ['Coca-Cola vs Pepsi', 'Coca-Cola', 'Pepsi'], ['nike versus adidas', 'nike', 'adidas'], ['Amazon v Walmart', 'Amazon', 'Walmart'], ['compare Nike and Adidas', 'Nike', 'Adidas'], ['compare Procter & Gamble with Unilever', 'Procter & Gamble', 'Unilever'],
+    ['Compare Johnson and Johnson and Pfizer', 'Johnson and Johnson', 'Pfizer'], ['Compare Bed Bath & Beyond and Target', 'Bed Bath & Beyond', 'Target'], ['How does Nike compare to Adidas?', 'Nike', 'Adidas'], ['Nike or Adidas?', 'Nike', 'Adidas'],
+    ['Should we partner with Accenture or Deloitte?', 'Accenture', 'Deloitte'], ['Coca-Cola vs Pepsi in China', 'Coca-Cola', 'Pepsi'], ['difference between AI and machine learning', 'AI', 'machine learning'],
+  ];
+  for (const [text, a, b] of pairs) {
+    const r = parseIntentRules(text, 'client_partner');
+    assert.equal(r.mission.target, a, text);
+    assert.equal(parseIntentRules(r.versus ?? '', 'client_partner').mission.target, b, text);
+    assert.equal(r.goal, null, text);
+  }
+  for (const [text, target] of [['Compare Marks and Spencer', 'Marks and Spencer'], ['Nike vs last year', 'Nike'], ['compare Nike with its competitors', 'Nike'], ['How is Ford doing vs the competition?', 'Ford'], ['Is Nike growing or shrinking?', 'Nike'], ['We are pitching vs Accenture at Nike', 'Nike']]) {
+    const r = parseIntentRules(text, 'client_partner');
+    assert.deepEqual([r.mission.target, r.versus], [target, null], text);
+  }
+});
+
+test('the goal comes from what is said, then from who says it, and never from the default role', async () => {
+  const goals: Array<[string, string | null]> = [
+    ['I am a sales lead meeting Caterpillar', 'sell'], ["I'm an account manager looking at Kroger", 'sell'], ["I'm a buyer looking at Boeing", 'buy'], ['i work in procurement, tell me about boeing', 'buy'], ['As a candidate, what should I know about Stripe?', 'join'],
+    ["I'm a customer of Salesforce", 'buy'], ['I am a sales lead and I have an interview at Stripe', 'join'], ['Negotiating a new deal with Salesforce', 'buy'], ['Application support for Nike', null], ['Customer service', null], ['Nike', null],
+  ];
+  for (const [text, goal] of goals) assert.equal(parseIntentRules(text, 'client_partner').goal, goal, text);
+  const r = await parseIntent('Coca-Cola vs Unilever', 'client_partner', fake({ ...reply, target: 'Coca-Cola' }).llm);
+  assert.deepEqual([r.method, r.mission.target, r.versus, r.goal], ['llm', 'Coca-Cola', 'Unilever', null]);
+});
+
+test('where the reader works, or used to, is not the subject while another name is left', () => {
+  const cases: Array<[string, string]> = [
+    ['My boss at Deloitte asked me to look at Humana', 'Humana'], ['My manager at Accenture wants a brief on Humana', 'Humana'],
+    ['I used to work at Nike, now interviewing at Adidas', 'Adidas'], ["I'm leaving Nike to join Adidas", 'Adidas'],
+    ['I currently work at Oracle and have an interview at Snowflake', 'Snowflake'],
+    ['I work at Oracle, is it in trouble?', 'Oracle'], ["I'm leaving Nike", 'Nike'], ['My team at Oracle needs a renewal', 'Oracle'],
+  ];
+  for (const [text, target] of cases) assert.equal(parseIntentRules(text, 'client_partner').mission.target, target, text);
+  assert.equal(parseIntentRules("I'm leaving Nike to join Adidas", 'client_partner').goal, 'join');
+});
+test('"A vs B" keeps both sides, also when a name is an everyday word', () => {
+  for (const [a, b] of [['Match Group', 'Bumble'], ['Chase', 'Citi'], ['Chase', 'Wells Fargo'], ['Bank of America', 'Chase'], ['Signal', 'WhatsApp']]) {
+    for (const word of ['vs', 'vs.', 'versus']) {
+      const r = parseIntentRules(`${a} ${word} ${b}`, 'client_partner');
+      assert.deepEqual([r.mission.target, r.versus], [a, b]);
+    }
+    assert.equal(parseIntentRules(b, 'client_partner').mission.target, b, 'the second name is read on its own too');
+  }
+  const pitch = parseIntentRules('We are pitching vs Accenture at Nike', 'client_partner');
+  assert.deepEqual([pitch.mission.target, pitch.versus], ['Nike', null]);
+});
+test('a name made of ordinary words is found where a name goes', () => {
+  const cases: Array<[string, string]> = [
+    ['interview at Chase', 'Chase'], ['Meeting with Chase about renewal', 'Chase'], ['Selling to Chase', 'Chase'], ['Chase renewal', 'Chase'], ['chase bank', 'chase bank'],
+    ['interview at indeed', 'indeed'], ['interview at whole foods', 'whole foods'], ['interview at big lots', 'big lots'], ['selling to first horizon', 'first horizon'], ['why is intel struggling', 'intel'],
+    ['meeting with my boss', ''], ['meeting with procurement', ''], ['job at a bank', ''], ['how is the market', ''], ['interviewing with some companies', ''],
+  ];
+  for (const [text, target] of cases) assert.equal(parseIntentRules(text, 'client_partner').mission.target, target, text);
+});
+test('what stands around a name is not part of it', () => {
+  const cases: Array<[string, string]> = [
+    ['Meeting Ford tomorrow', 'Ford'], ['meeting ford tomorrow', 'ford'], ['Calling Kroger on Friday', 'Kroger'], ['Visiting Boeing next week', 'Boeing'], ['Meeting Tesla and Ford tomorrow', 'Tesla and Ford'],
+    ['meeting w/ JPMorgan tmrw', 'JPMorgan'], ['Sales meeting Acme', 'Acme'], ['Quote for Fastenal', 'Fastenal'], ['competitors of Stripe', 'Stripe'], ['Pros and cons of joining Palantir', 'Palantir'],
+    ['Chief of staff role, Anthropic', 'Anthropic'], ['Peloton churn', 'Peloton'], ['Nike sales decline', 'Nike'], ['Starbucks turnaround', 'Starbucks'], ["Macy's store closures", "Macy's"],
+    ['Rivian delivery numbers', 'Rivian'], ['American Airlines layoffs 2026', 'American Airlines'], ["Trader Joe's hiring", "Trader Joe's"], ['Match Group layoffs', 'Match Group'],
+    ['meeting rooms', 'meeting rooms'], ['meeting software', 'meeting software'], ['Calling All Cars', 'Calling All Cars'], ['interview kaiser permanente nurse manager', 'kaiser permanente nurse manager'],
+  ];
+  for (const [text, target] of cases) assert.equal(parseIntentRules(text, 'client_partner').mission.target, target, text);
 });

@@ -29,5 +29,7 @@ const BY_NAME: Array<[RegExp, Industry]> = [
   [/\butilit\w*\b/i, 22], [/\b(oil|gas|mining|petroleum)\b/i, 21], [/\b(electric\w*|power|water|energy)\b/i, 22], [/\b(hotels?|hospitality|restaurants?|travel)\b/i, 72],
   [/\b(real estate|property)\b/i, 53], [/\b(education|universit\w*|schools?)\b/i, 61], [/\b(professional services|consult\w*|legal|IT services)\b/i, 54],
   [/\b(agricultur\w*|farming)\b/i, 11], [/\b(entertainment|sports?|leisure|arts)\b/i, 71],
+  // Last, because these words also turn up in descriptions of restaurants, shops and banks.
+  [/\bfurniture\b/i, 44], [/\b(?:(?:foods?|drinks?|beverages?)(?! (?:delivery|services?|banks?|safety))|(?:consumer|household) goods)\b/i, 31], [/\b(artificial intelligence|AI models?)\b/i, 51],
 ];
 export const industryOfName = (name: string): Industry | null => BY_NAME.find(([re]) => re.test(name))?.[1] ?? null;

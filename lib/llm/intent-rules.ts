@@ -3,7 +3,7 @@ import { defaultDimensions, QUESTIONS, ROLES, SITUATIONS, TARGET_TYPES } from '@
 import type { Goal } from '@/lib/readout/brief-copy';
 import type { BusinessQuestion, HorizonDays, Mission, Role, Situation, TargetType } from '@/lib/types/contracts';
 import { parseHorizon, stripTime } from './horizon';
-import { extractTarget, stripPossessive } from './target';
+import { extractTarget, splitPair, stripPossessive } from './target';
 
 export interface IntentResult {
   mission: Mission;
@@ -12,6 +12,8 @@ export interface IntentResult {
   method: 'rules' | 'llm';
   /** Why they are looking, when they said so. It only changes which questions are suggested. */
   goal: Goal | null;
+  /** The second name in "A vs B", to be put next to the first. */
+  versus: string | null;
 }
 
 /** What the text itself says. null means it was silent and a default applies. */
@@ -73,15 +75,23 @@ const QUESTION_RULES: Array<[BusinessQuestion, RegExp]> = [
 ];
 
 const GOAL_RULES: Array<[Goal, RegExp]> = [
-  ['join', has("interview(?:s|ing)?|job|joining|join|apply(?:ing)?|application|offer from|work(?:ing)? (?:at|for)|career")],
-  ['buy', has('negotiat(?:e|ing|ion)|suppliers?|vendors?|procure(?:ment)?|sourcing|(?:buy|buying|purchase|purchasing) (?:[a-z]+ ){0,3}from')],
-  ['compete', has('compet(?:e|es|ing|itors?|ition|itive)|rivals?|los(?:e|ing|t) (?:[a-z]+ )?to|versus|vs|up against|market share')],
-  ['sell', has('sell(?:ing)?|pitch(?:es|ing)?|rfps?|rfis?|tenders?|bid(?:s|ding)?|pursuits?|prospects?|clients?|customers?|accounts?|qbrs?|renew(?:s|al|als|ing)?|upsell(?:ing)?')],
+  ['join', has("interview(?:s|ing)?|job|joining|join|apply(?:ing)? (?:to|at|for)|(?:job|my) application|offer from|work(?:ing)? (?:at|for)|career")],
+  ['buy', has("(?:i'?m|i am|we'?re|we are|as) (?:a |an )?(?:customers?|clients?) of|negotiat(?:e|ing|ion)|suppliers?|vendors?|procure(?:ment)?|sourcing|(?:buy|buying|purchase|purchasing) (?:[a-z]+ ){0,3}from")],
+  ['compete', has('compet(?:e|es|ing|itors?|ition|itive)|rivals?|los(?:e|ing|t) (?:[a-z]+ )?to|(?:versus|vs)(?! (?:last|this|the (?:last|previous)|prior) )|up against|market share')],
+  ['sell', has('sell(?:ing)?|pitch(?:es|ing)?|rfps?|rfis?|tenders?|bid(?:s|ding)?|pursuits?|prospects?|clients?|customers?(?! (?:service|support|success|experience))|accounts?|qbrs?|renew(?:s|al|als|ing)?|upsell(?:ing)?')],
+];
+/** Who the reader says they are, for when nothing says why they are looking. */
+const stated = (who: string) => has(`(?:as|i'?m|i am|we'?re|we are|i work(?: as| in)?)\\s+(?:(?:a|an|the|in)\\s+)?(?:[a-z]+\\s+)?(?:${who})`);
+const GOAL_FOR_ROLE: Array<[Goal, RegExp]> = [
+  ['buy', stated('buyer|buying team|purchasing|procurement|category manager')],
+  ['join', stated('candidate|applicant|job ?seeker')],
+  ['sell', stated('sales(?:person|man|woman|people)?|account (?:managers?|executives?|directors?|leads?)|business development|client partner')],
 ];
 /** Read from the words around the name, so that "Best Buy" is not buying. */
-export function readGoal(rawText: string, target: string): Goal | null {
-  const text = cleanIntentText(rawText);
-  return find(GOAL_RULES, target ? text.replace(target, ' , ') : text);
+export function readGoal(rawText: string, target: string, role: Role | null): Goal | null {
+  const text = withoutOwnJob(cleanIntentText(rawText));
+  const around = target ? text.replace(target, ' , ') : text;
+  return find(GOAL_RULES, around) ?? find(GOAL_FOR_ROLE, around) ?? (role === 'sales_leader' || role === 'client_partner' ? 'sell' : null);
 }
 
 const DEFAULT_FOR_ROLE: Record<Role, [Situation, BusinessQuestion]> = {
@@ -113,13 +123,24 @@ const find = <T>(rules: Array<[T, RegExp]>, text: string): T | null => rules.fin
 /** Long pastes are cut: a mission is a sentence or two, and regex work stays bounded. */
 export const MAX_INTENT_CHARS = 600;
 export const cleanIntentText = (text: string) => text.normalize('NFKC').slice(0, MAX_INTENT_CHARS)
-  .replace(/[‘’‛`]/g, "'").replace(/[“”„«»]/g, '"').replace(/[‐‑‒–]/g, '-').replace(/\s+/g, ' ').trim();
+  .replace(/[‘’‛`]/g, "'").replace(/[“”„«»]/g, '"').replace(/[‐‑‒–]/g, '-').replace(/\bw\/\s?(?=\p{L})/giu, 'with ').replace(/\s+/g, ' ').trim();
+/** "I work at Deloitte and I'm pitching to Humana" is about Humana: where the reader works is not the subject. */
+const OWN_JOB = [
+  /(?<!\p{L})(?:I|we)(?:'m| am| are|'re)? (?:(?:currently|used to|previously|now|still) )*work(?:ed|ing)? (?:at|for) [^,.;]{2,40}?(?:\s+(?:and|but)\s+|[,.;]\s+)(?=\S)/giu,
+  /(?<!\p{L})I(?:'m| am|'ve| have)? (?:just )?(?:leaving|left|quit|quitting) [^,.;]{2,40}?(?:\s+(?:and|but|to|for)\s+|[,.;]\s+)(?=\S)/giu,
+  // "My boss at Deloitte asked me to look at Humana"
+  /(?<!\p{L})(?:[Mm]y|[Oo]ur) (?:[\p{L}-]+ )?(?:boss|manager|director|colleagues?|team) (?:at|in) (?:\p{Lu}[\p{L}\p{N}&.'-]*(?: (?:&|of|\p{Lu}[\p{L}\p{N}&.'-]*))*)(?=\s\p{Ll})/gu,
+];
+const withoutOwnJob = (text: string) => OWN_JOB.reduce((t, re) => t.replace(re, ', '), text);
 
 export function readFacts(rawText: string): IntentFacts {
   const text = cleanIntentText(rawText);
   const horizon = parseHorizon(text);
 
-  let rest = text;
+  // The employer is the subject after all when no other name is left: "I work at Oracle, is it in trouble?"
+  const others = withoutOwnJob(text);
+  const other = others === text ? null : extractTarget(stripTime(others));
+  let rest = other && (other.type === null || !/\bteam (?:at|in)\b/i.test(text)) ? others : text;
   let role: Role | null = null;
   for (const [r, re] of ROLE_RULES) {
     if (!re.test(rest)) continue;
@@ -127,9 +148,9 @@ export function readFacts(rawText: string): IntentFacts {
     rest = rest.replace(re, ' , ');
     break;
   }
-  // "craft beer industry": a whole request that says what kind of thing it names.
-  const field = /^(?:the\s+)?([\p{L}&' -]{3,60}?)\s+(?:industry|sector|market)$/iu.exec(rest);
-  const found = field ? { text: field[1], type: 'sector' as const } : extractTarget(stripTime(rest));
+  const timeless = stripTime(rest);
+  // "meeting ford tomorrow" is an appointment, "meeting rooms" is not.
+  const found = extractTarget(timeless === rest ? rest : timeless.replace(/^\s*(meeting|meet|calling|visiting|visit) (?!with\b|the\b|an?\b|at\b|about\b|for\b|to\b|on\b|prep)(?=\p{L})/iu, '$1 with '));
   // Words inside the name say nothing about the question ("Best Buy" is not buying).
   const context = found ? rest.replace(found.text, ' , ') : rest;
 
@@ -196,9 +217,15 @@ export function describeFacts(f: IntentFacts): string[] {
   ].filter(Boolean);
 }
 
+/** Two names to compare, once the time words are gone ("versus last year" is not a second name). */
+export const readPair = (text: string) => splitPair(stripTime(cleanIntentText(text)));
+
 export function parseIntentRules(text: string, fallback: Role): IntentResult {
-  const facts = readFacts(text);
-  return { mission: completeMission(facts, fallback), understood: describeFacts(facts), method: 'rules', goal: readGoal(text, facts.target) };
+  const pair = readPair(text);
+  const first = pair?.[0] ?? text;
+  const read = readFacts(first);
+  const facts = pair && !read.target ? { ...read, target: first } : read;
+  return { mission: completeMission(facts, fallback), understood: describeFacts(facts), method: 'rules', goal: readGoal(first, facts.target, facts.role), versus: pair?.[1] ?? null };
 }
 
 /** Whole-phrase question names, used by the follow-up parser ("compare with risk"). */

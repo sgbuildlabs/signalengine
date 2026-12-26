@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { currentsHeadlines } from '@/lib/agents/currents';
+import { pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
+import { createHttpClient } from '@/lib/agents/http';
+import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
+import { plain as withoutAccents } from '@/lib/agents/text';
+import { type Label, NEWS_CASES } from './fixtures/news-titles';
+
+const articles = (titles: string[], about: Record<number, string> = {}) => titles.map((title, i) => ({ title, url: `https://news.example/${i}`, seendate: '20261224', description: about[i] }));
+const pick = (name: string, titles: string[], o: { ticker?: string; topic?: boolean; about?: Record<number, string> } = {}) => pickHeadlines(articles(titles, o.about), name, !o.topic, { ticker: o.ticker }).map((h) => h.title);
+/** Each title alone next to one that shows the name is also an everyday word. */
+const accepted = (name: string, titles: string[], ordinary: string, ticker?: string) => titles.filter((t) => pick(name, [t, ordinary], { ticker }).includes(t));
+
+test('real headlines: what is shown is mostly worth reading, and little of it is about something else', (t) => {
+  const before: Label[] = [];
+  const after: Label[] = [];
+  let useful = 0;
+  let empty = 0;
+  for (const c of NEWS_CASES) {
+    const stories = c.stories.map(([label, day, title], i) => ({ label, title, url: `https://news.example/${i}`, seendate: day }));
+    const shown = new Set(pickHeadlines(stories, c.name, !c.topic, { ticker: c.ticker }).map((h) => h.url));
+    before.push(...stories.map((s) => s.label));
+    after.push(...stories.filter((s) => shown.has(s.url)).map((s) => s.label));
+    if (stories.some((s) => s.label === 'keep')) { useful++; if (!stories.some((s) => s.label === 'keep' && shown.has(s.url))) empty++; }
+  }
+  const share = (list: Label[], label: Label) => list.filter((l) => l === label).length / list.length;
+  const say = (l: Label[]) => `${l.length} shown, ${Math.round(share(l, 'keep') * 100)}% keep, ${Math.round(share(l, 'drop') * 100)}% drop`;
+  t.diagnostic(`before: ${say(before)}; after: ${say(after)}`);
+  assert.ok(before.length >= 80);
+  assert.ok(share(after, 'keep') >= 0.7, say(after));
+  assert.ok(share(after, 'drop') <= 0.08, say(after));
+  assert.equal(empty, 0, `${empty} of ${useful} names with a useful story show none of them`);
+});
+
+// The titles below are made up to test one rule each.
+test('an everyday word counts only where it is clearly the company', () => {
+  const target = ['Target CEO outlines plan for holiday quarter', 'Target raises wages at 300 stores', 'Target to close nine stores', "Why Target's sales fell", 'Shares slide at Target Corp after forecast cut', 'Walmart and Target cut prices on groceries', 'Retailer (NYSE: TGT) cuts its forecast'];
+  assert.deepEqual(accepted('Target', target, 'How to hit your savings target', 'TGT'), target);
+  assert.deepEqual(accepted('Target', ['Analyst Lifts Price Target on Nvidia', 'City Misses Target Zero Deadline for Road Deaths', 'Fed Keeps Inflation Target Unchanged', 'Bill Would Target Investors Who Buy Homes', 'New Sales Target Announced by Ford', 'Target Date Funds Raise Fees'], 'How to hit your savings target', 'TGT'), []);
+  assert.deepEqual(accepted('Visa', ['Visa sued over debit card fees', 'Visa stock falls after court ruling', 'US Visa Rules Tighten for Students', 'H-1B Visa Fee Raised to $100,000', 'New Visa Bans Announced', 'Visa Waiver Program Expands'], 'Student visa delays grow', 'V'), ['Visa sued over debit card fees', 'Visa stock falls after court ruling']);
+  assert.deepEqual(accepted('Gap', ['Gap shares jump on earnings beat', 'Gender Pay Gap Widens', 'Closing the Gap: States Raise School Funding', 'Gap opens 20 stores'], 'The wage gap grows', 'GAP'), ['Gap shares jump on earnings beat', 'Gap opens 20 stores']);
+  assert.deepEqual(accepted('Block', ['Block lays off 900 workers', 'Block Party Closes Main Street', 'Cell Block Fire Investigated'], 'A city block closes', 'XYZ'), ['Block lays off 900 workers']);
+  // The summary under the title settles what the title leaves open.
+  const vague = ['Can Target win back shoppers after a year of falling sales?', 'Discount fight: Target against everyone as costs rise'];
+  assert.deepEqual(pick('Target', [...vague, 'A savings target'], { ticker: 'TGT' }), []);
+  assert.deepEqual(pick('Target', ['Costs rise at Target this winter', 'A savings target'], { about: { 0: 'Target Corp. said on Tuesday' } }), ['Costs rise at Target this winter']);
+  assert.ok(rankHeadlines(articles(['Target opens a store'], { 0: 'a sales target' }), 'Target', true).everyday);
+  assert.ok(!rankHeadlines(articles(['Target opens a store'], { 0: 'see target.com' }), 'Target', true).everyday);
+});
+test('amounts, longer names and company tags are not the company', () => {
+  assert.deepEqual(pick('3M', ['Startup raises $3M', 'Fund closes at €3M', 'App passes 3M users after launch', 'Loss of 1.3M jobs', '3M to cut 2,500 jobs', "3M's settlement approved by judge"]), ['3M to cut 2,500 jobs', "3M's settlement approved by judge"]);
+  assert.deepEqual(pick('GE', ['GE Vernova: turbine orders surge', 'GE Vernova’s orders jump as demand grows', 'GE Shipping steps up expansion with two tanker orders', 'Evotec wins a contract - GE Aerospace (NYSE:GE), Boeing', 'GE to invest $1 billion in US factories']), ['GE to invest $1 billion in US factories']);
+  assert.deepEqual(pick('Toyota', ['Rockets reopen Toyota Center after renovation deal', 'Toyota recalls 100,000 trucks']), ['Toyota recalls 100,000 trucks']);
+  assert.deepEqual(pick('Delta Air Lines', ['Delta raises profit forecast', 'Delta Dental sued over data breach', 'Delta variant cases rise', 'Delta Air Lines orders 60 jets'], { about: { 0: 'Delta Air Lines said on Friday' } }).sort(), ['Delta Air Lines orders 60 jets', 'Delta raises profit forecast']);
+  assert.deepEqual(pick('General Motors', ['General strike closes ports', 'General Motors cuts 1,000 jobs']), ['General Motors cuts 1,000 jobs']);
+  assert.deepEqual(pick('Nestlé', ['Nestle to cut 16,000 jobs']), ['Nestle to cut 16,000 jobs']);
+});
+test('real business news is not mistaken for tips and adverts', () => {
+  for (const title of ['Acme seeks funding at a $40 billion valuation', 'Acme wins contract that Nvidia invested in', 'Acme hires law firm to investigate data breach', 'Acme agrees to a buyout by rival', 'Judge approves class action settlement against Acme']) assert.deepEqual(pick('Acme', [title]), [title]);
+  for (const title of ['Acme price target raised to $90', 'Acme Is a Strong Buy', '4,210 Shares of Acme Bought by Hill Capital LLC', 'SHAREHOLDER ALERT: Law Offices of Smith remind Acme investors', 'CVE-2026-1 | Acme plugin disclosure', 'Is Acme stock undervalued?']) assert.deepEqual(pick('Acme', [title]), [], title);
+});
+test('one event is one story, but two events at one company are two', () => {
+  assert.equal(pick('Ford', ['Ford warns gas leak tied to 2 deaths on Bronco, Escape SUVs', 'Ford reverses recall guidance, warns exhaust leaks pose risk', 'Ford raises warning over Bronco, Escape exhaust leak']).length, 1);
+  assert.equal(pick('EV', ['$460 million in EV rebates claimed this year but Canadian sales still lag', 'Canadians claimed $460M in EV rebates through November, but EV sales still lag'], { topic: true }).length, 1);
+  assert.equal(pick('Boeing', ['Boeing wins $2 billion Air Force contract', 'Boeing wins $3 billion Navy contract', 'Boeing cuts 400 jobs', 'Boeing names new chief executive']).length, 4);
+  const [a, b] = ['20261201', '20261224'].map((seendate, i) => ({ title: 'Acme quarterly results beat forecasts', url: `https://news.example/${i}`, seendate }));
+  assert.equal(pickHeadlines([a, b], 'Acme', true).length, 2, 'weeks apart');
+});
+test('a title is shown as published, without the outlet at the end', () => {
+  const show = (title: string) => pick('Acme', [title])[0];
+  assert.equal(show("Acme CEO dismissed the 'big' cuts - News Example"), "Acme CEO dismissed the 'big' cuts");
+  assert.equal(show("Acme cuts jobs in the 'heart' of 'Texas'"), "Acme cuts jobs in the 'heart' of 'Texas'");
+  // GDELT puts spaces around punctuation.
+  assert.equal(show("Acme ' s profit falls , and jobs go"), "Acme's profit falls, and jobs go");
+  assert.equal(show('Acme cuts 900 jobs - What we know'), 'Acme cuts 900 jobs - What we know');
+});
+
+afterEach(() => { delete process.env.CURRENTS_API_KEY; });
+/** Answers each request with the next list of titles and records what was asked. */
+function currents(...replies: string[][]) {
+  process.env.CURRENTS_API_KEY = 'k';
+  const asked: URLSearchParams[] = [];
+  const reply = (async (url: string | URL) => {
+    asked.push(new URL(String(url)).searchParams);
+    return Response.json({ status: 'ok', news: (replies[asked.length - 1] ?? []).map((title, i) => ({ title, url: `https://news.example/${asked.length}/${i}`, published: '2026-12-24 10:00:00 +0000', description: null })) });
+  }) as typeof fetch;
+  return { asked, http: createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter(), fetch: reply }) };
+}
+test('Currents: an everyday word gets a sharper second question, and there is never a third', async () => {
+  const word = currents(['Analyst lifts price target on Nvidia', 'Fed misses inflation target'], ['Target CEO to step down in May']);
+  assert.deepEqual((await currentsHeadlines('Target', true, word.http))!.map((h) => h.title), ['Target CEO to step down in May']);
+  assert.equal(word.asked.length, 2);
+  assert.equal(word.asked[0].get('category'), 'economy_business_finance');
+  assert.match(word.asked[1].get('query')!, /^"Target Corp" OR .*"Target CEO"/);
+  const plain = currents(['Acme cuts 900 jobs'], []);
+  await currentsHeadlines('Acme', true, plain.http);
+  assert.deepEqual(plain.asked.map((q) => [q.get('query'), q.get('category')]), [['"Acme"', 'economy_business_finance'], ['"Acme"', null]]);
+  const accent = currents([], []);
+  await currentsHeadlines('Nestlé', true, accent.http);
+  assert.deepEqual(accent.asked.map((q) => q.get('query')), ['"Nestlé"', '"Nestle"']);
+  assert.equal(withoutAccents('トヨタ自動車 Nestlé'), 'トヨタ自動車 Nestle');
+});
+
+test('a longer name on either side of the target belongs to somebody else', () => {
+  assert.deepEqual(pick('Ford', ['Doug Ford says Ontario will raise electricity prices for US states', 'Tom Ford names new creative chief', 'Ford recalls 1.9 million vehicles', 'Harrison Ford to retire from acting after next film', 'Automaker Ford cuts jobs in Germany'], { ticker: 'F' }).sort(), ['Automaker Ford cuts jobs in Germany', 'Ford recalls 1.9 million vehicles']);
+  assert.deepEqual(pick('GE', ['GE Vernova raises 2027 revenue outlook', 'GE HealthCare cuts profit forecast on tariffs', 'GE Appliances invests $3 billion in US plants', 'GE raises forecast on engine demand'], { ticker: 'GE' }), ['GE raises forecast on engine demand']);
+  assert.deepEqual(pick('Citi', ['Citi Trends names new CEO', 'Citi cuts 1,000 jobs']), ['Citi cuts 1,000 jobs']);
+  assert.deepEqual(pick("Joe's Pizza", ["Trader Joe's pizza recall expands to 12 states", "Joe's Pizza opens in Miami"]), ["Joe's Pizza opens in Miami"]);
+  // Its own second name, its own region, and titles where every word has a capital.
+  for (const title of ['Ford Motor cuts 900 jobs', 'Ford Europe cuts 900 jobs', 'Why Ford cuts 900 jobs now', 'Report Says Ford Raises Prices']) assert.deepEqual(pick('Ford', [title]), [title]);
+});
+test('a word with two capitalised senses is judged without help from the other headlines', () => {
+  assert.deepEqual(pick('Visa', ['Visa ban expands to 30 countries', 'Visa rules for students to change as costs rise', 'Visa fraud probe leads to 12 arrests in Texas', 'Visa agrees $38bn settlement with merchants'], { ticker: 'V' }), ['Visa agrees $38bn settlement with merchants']);
+  assert.deepEqual(pick('Amazon', ['Amazon deforestation falls to 10-year low, Brazil says', 'Amazon tribes sue oil company over spill', 'Amazon fires rise 30% as drought bites', 'Amazon lays off 14,000 corporate staff'], { ticker: 'AMZN' }), ['Amazon lays off 14,000 corporate staff']);
+  assert.deepEqual(pick('Dow', ['Dow falls 500 points as tech stocks slump', 'Dow jumps to record high after Fed cuts rates', 'Dow to close three European plants'], { ticker: 'DOW' }), ['Dow to close three European plants']);
+});
+test('the initials a company goes by count, in a company context', () => {
+  assert.deepEqual(pick('General Motors', ['GM cuts 1,700 jobs at two Michigan plants', 'Lakers GM says trade talks go on'], { ticker: 'GM' }), ['GM cuts 1,700 jobs at two Michigan plants']);
+  assert.deepEqual(pick('Johnson & Johnson', ['J&J to acquire Intra-Cellular for $14.6bn'], { ticker: 'JNJ' }), ['J&J to acquire Intra-Cellular for $14.6bn']);
+  assert.deepEqual(pick('Bank of America', ['BofA to cut jobs in investment bank'], { ticker: 'BAC' }), ['BofA to cut jobs in investment bank']);
+});

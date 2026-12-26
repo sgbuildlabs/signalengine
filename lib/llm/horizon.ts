@@ -20,8 +20,8 @@ const LONG = /(?<![\p{L}])(?:(?:over|in|for)\s+)?(?:the\s+)?(?:long(?:er)?[\s-](
 const NEAR = /(?<![\p{L}])(?:(?:over|in|for)\s+)?(?:the\s+)?(?:(?:short|near)(?:er)?[\s-]term|(?:by\s+)?(?:the\s+)?(?:month[\s-]?end|end of (?:the\s+)?month))(?![\p{L}])/giu;
 const DATES = [
   new RegExp(`(?<![\\p{L}\\p{N}])(?:in|by|before|since|until|from|on|after|early|late)\\s+(?:the\\s+)?(?:(?:early|late|mid)[\\s-]+)?(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?${MONTH}(?:\\s+\\d{1,4}(?:st|nd|rd|th)?)?(?![\\p{L}\\p{N}])`, 'giu'),
-  new RegExp(`(?<![\\p{L}\\p{N}])(?:on\\s+|by\\s+|before\\s+)?${DAY}(?:\\s+(?:morning|afternoon))?(?![\\p{L}\\p{N}])`, 'giu'),
-  /(?<![\p{L}\p{N}])(?:(?:by|for|since|until|before)\s+)?(?:today|tomorrow|yesterday|tonight|this (?:morning|afternoon|evening))(?![\p{L}\p{N}])/giu,
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:on\\s+|by\\s+|before\\s+)?(?<!(?:black|cyber|ruby)\\s)${DAY}(?:\\s+(?:morning|afternoon))?(?![\\p{L}\\p{N}])`, 'giu'),
+  /(?<![\p{L}\p{N}])(?:(?:by|for|since|until|before)\s+)?(?:today|tomorrow|tmrw|yesterday|tonight|this (?:morning|afternoon|evening))(?![\p{L}\p{N}])/giu,
   /(?<![\p{L}\p{N}])(?:in|by|for|during|since)\s+20\d{2}(?![\p{L}\p{N}])/giu,
 ];
 

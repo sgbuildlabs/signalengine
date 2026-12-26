@@ -41,6 +41,12 @@ const clean = (s: string) => s
   .replace(/\s+([,.;])/g, '$1').replace(/\s+/g, ' ').trim();
 
 const POINTER = /incorporated (?:herein )?by reference|is furnished|are furnished|filed as exhibit|attached (?:hereto )?as exhibit|set forth (?:in|under) item|forward-looking|shall not be deemed|no (?:other )?(?:arrangements?|understandings?|family|disagreement|changes)|not the result of|described (?:below|above)|has no direct or indirect/i;
+/** An earlier filing told again, usually as the way into an update. It is not the news. */
+const RETOLD = /\bfiled (?:a|its|an amended) (?:Current Report|Form 8-K)|\b(?:reported|disclosed) in (?:a|the|its|our) Current Report/i;
+/** Often opens the very sentence that carries the news: "As previously announced, she retired today." */
+const KNOWN_BEFORE = /\bpreviously (?:reported|disclosed|announced)/i;
+/** Somebody comes or goes, which matters more than what they are paid. */
+const MOVE = /resign|retir|step(?:ped|ping)? down|depart|appoint|elected|terminat|succe(?:ed|ssor)|not stand for|pass(?:ed|ing) away/i;
 /** What each kind of announcement is worth quoting for. */
 const TELLING: Record<string, RegExp> = {
   '5.02': /resign|retir|step(?:ped|ping)? down|depart|appoint|elect(?:ed|ion)|terminat|succe(?:ed|ssor)|transition|not stand for|compensation|award|plan\b|pass(?:ed|ing) away/i,
@@ -75,9 +81,17 @@ export function itemQuote(text: string, code: string): string | null {
     const body = joinLines(withoutHeading(rest.slice(0, end < 0 ? 12_000 : end)));
     const said = body.flatMap((l) => sentences(clean(withoutHeading(l)).replace(/^\([a-z]\)\s*/, '')))
       .filter((s) => s.length > 40 && /^[“"]?[\p{Lu}\d]/u.test(s) && /[.”"]\d?$/.test(s) && /\s(?:\w+ed|is|are|was|were|has|have|will|expects?)\s/.test(s) && !POINTER.test(s));
-    const telling = said.filter((s) => TELLING[code]?.test(s) ?? true);
-    const best = (code === '2.05' || code === '2.06' ? telling.find((s) => SIZE.test(s)) : undefined) ?? telling[0];
+    const matching = said.filter((s) => TELLING[code]?.test(s) ?? true);
+    // "At that time, the Board had not yet..." goes on with an old story.
+    const kept = matching.filter((s) => !RETOLD.test(s) && !/^At (?:that|the) time\b/.test(s));
+    const fresh = kept.filter((s) => !KNOWN_BEFORE.test(s));
+    const telling = (code === '5.02' ? fresh.some((s) => MOVE.test(s)) : fresh.length > 0) ? fresh : kept;
+    const best = (code === '2.05' || code === '2.06' ? fresh.find((s) => SIZE.test(s)) ?? kept.find((s) => SIZE.test(s)) : undefined) ?? telling[0];
     if (!best) continue;
+    // "In connection with this announcement" needs the sentence that says what was announced.
+    const first = /^(?:In connection with|As part of|As a result of) (?:this|these|the foregoing)\b/.test(best)
+      ? said.slice(0, said.indexOf(best)).reverse().find((s) => /\bannounc|\bcommitted to\b|\bapproved an?\b|\bwill (?:close|end|reduce|cut|exit|shut)\b/i.test(s)) ?? said[said.indexOf(best) - 1] : undefined;
+    if (first && !RETOLD.test(first)) return first.length + best.length < MAX_QUOTE - 20 ? `${first} ${best}` : shorten(first);
     const second = said[said.indexOf(best) + 1];
     return shorten(second && best.length + second.length < MAX_QUOTE - 20 && telling.includes(second) ? `${best} ${second}` : best).replace(/([.”])\d$/, '$1');
   }

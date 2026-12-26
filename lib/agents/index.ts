@@ -30,10 +30,14 @@ const AGENTS: Record<SourceId, Agent> = {
 /** One slow source must not hold up the readout. */
 const AGENT_DEADLINE_MS = 25_000;
 /** News search often never answers a server. The reader's browser asks again, so the brief does not wait. */
-const DEADLINES: Partial<Record<SourceId, number>> = { GDELT: 6_000 };
+const DEADLINES: Partial<Record<SourceId, number>> = {
+  GDELT: 6_000,
+  // These add colour. The brief stands without them, so nobody waits half a minute for one.
+  HACKERNEWS: 10_000, FEDREG: 10_000, WIKIMEDIA: 10_000, GITHUB: 10_000, USASPENDING: 15_000,
+};
 
 let shared: HttpClient | undefined;
-const defaultHttp = () => (shared ??= createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter() }));
+export const defaultHttp = () => (shared ??= createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter() }));
 
 export const resolveEntity = (input: { target: string; targetType: TargetType; mode: EvidenceMode; http?: HttpClient }): Promise<ResolvedEntity> =>
   resolve({ ...input, http: input.http ?? defaultHttp() });

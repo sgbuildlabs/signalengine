@@ -333,13 +333,43 @@ const pairOfQuarters = (quarters: Quarter[]) => {
 };
 const isYear = (n: number) => n >= 350 && n <= 380;
 /** The latest full year and the one before, preferring the pair a single filing reported: later ones restate. */
-export function yearPair(facts: Fact[]): { value: number; prior: number; end: number } | null {
+export function yearPair(facts: Fact[]): { value: number; prior: number; end: number; oneReport?: boolean } | null {
   const spans = facts.filter((f) => f.start && isYear(days(Date.parse(f.start), Date.parse(f.end)))).sort((a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed));
   const last = spans[0];
   if (!last) return null;
   const earlier = spans.filter((f) => isYear(days(Date.parse(f.end), Date.parse(last.end))));
   const prior = earlier.find((f) => f.accn && f.accn === last.accn) ?? earlier[0];
-  return prior ? { value: last.val, prior: prior.val, end: Date.parse(last.end) } : null;
+  return prior ? { value: last.val, prior: prior.val, end: Date.parse(last.end), ...(prior.accn && prior.accn === last.accn && { oneReport: true }) } : null;
+}
+
+/** Names a yearly figure is filed under, best first. Which one a company uses can change from one report to the next. */
+const YEARLY: Array<{ kind: Figure['kind']; ifrs: string[]; gaap: string[] }> = [
+  // Banks report the second one. Their customer contracts are only a part of it.
+  { kind: 'sales', ifrs: ['Revenue', 'RevenueAndOperatingIncome', 'RevenueFromContractsWithCustomers'], gaap: REVENUE_TAGS },
+  { kind: 'operating_profit', ifrs: ['ProfitLossFromOperatingActivities'], gaap: ['OperatingIncomeLoss'] },
+];
+
+/**
+ * Yearly figures out of the report itself. The SEC's data service took in only the share count of many 2026 reports under
+ * international rules (Toyota, Infosys and Sony among them), while the tagged report has everything.
+ */
+export function factsInReport(xml: string, filed: string): (tag: string) => Record<string, Fact[]> {
+  const periods = new Map<string, { start: string; end: string }>();
+  for (const [, id, body] of xml.matchAll(/<(?:\w+:)?context\s+id="([^"]+)"\s*>([\s\S]*?)<\/(?:\w+:)?context>/g)) {
+    const [start, end] = ['startDate', 'endDate'].map((t) => new RegExp(`<(?:\\w+:)?${t}>\\s*(\\d{4}-\\d{2}-\\d{2})`).exec(body)?.[1]);
+    // A segment is one product line or region, not the company.
+    if (start && end && !/<(?:\w+:)?(?:segment|scenario)\b/.test(body)) periods.set(id, { start, end });
+  }
+  const units = new Map([...xml.matchAll(/<(?:\w+:)?unit\s+id="([^"]+)"\s*>\s*<(?:\w+:)?measure>\s*iso4217:([A-Z]{3})\s*</g)].map((m) => [m[1], m[2]]));
+  return (tag) => {
+    const found: Record<string, Fact[]> = {};
+    for (const [, attributes, value] of xml.matchAll(new RegExp(`<ifrs-full:${tag}\\s([^>]*)>\\s*(-?\\d+(?:\\.\\d+)?)\\s*<`, 'g'))) {
+      const attribute = (name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? '';
+      const [period, unit] = [periods.get(attribute('contextRef')), units.get(attribute('unitRef'))];
+      if (period && unit) (found[unit] ??= []).push({ ...period, val: Number(value), filed, accn: 'report' });
+    }
+    return found;
+  };
 }
 
 const FIGURE_LABEL: Record<Figure['kind'], string> = { sales: 'Sales', operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', contracts: 'US government contracts' };
@@ -361,7 +391,7 @@ export const edgar: Agent = async (ctx) => {
   if (!isCompany(ctx.mission.target_type)) throw new AgentIssue('not_applicable', 'filings exist for companies only');
   const headers = secHeaders();
   if (!headers) throw new AgentIssue('not_connected', 'SEC_USER_AGENT is not set');
-  const cik = ctx.entity.cik ?? (await resolveCompany(ctx.entity.name, ctx.http, ctx.signal))?.cik;
+  const cik = ctx.entity.cik !== undefined ? ctx.entity.cik : (await resolveCompany(ctx.entity.name, ctx.http, ctx.signal))?.cik;
   if (!cik || !/^\d{10}$/.test(cik)) throw new AgentIssue('not_listed', 'no confident match among SEC registrants');
 
   const opts: HttpOptions = { source: 'EDGAR', ttlSeconds: 6 * 3600, limit: SEC_LIMIT, headers, signal: ctx.signal };
@@ -375,6 +405,15 @@ export const edgar: Agent = async (ctx) => {
     }
   };
   const facts = async (tag: string) => (await units('us-gaap', tag)).USD ?? [];
+  /** The newest full year under any of these tags, whatever the currency. Of equally new ones the first tag wins. */
+  const yearly = async (tags: string[], unitsOf: (tag: string) => Promise<Record<string, Fact[]>>) => {
+    const answers = await Promise.allSettled(tags.map(unitsOf));
+    const pairs = answers.flatMap((a) => (a.status === 'fulfilled' ? Object.entries(a.value) : []))
+      .flatMap(([unit, list]) => { const pair = /^[A-Z]{3}$/.test(unit) ? yearPair(list) : null; return pair ? [{ unit, pair }] : []; });
+    const failed = answers.find((a) => a.status === 'rejected');
+    // Figures translated to dollars cover one year per report, each at its own rate. The company's own currency has both years in one.
+    return { best: pairs.sort((a, b) => b.pair.end - a.pair.end || Number(b.pair.oneReport ?? false) - Number(a.pair.oneReport ?? false))[0] ?? null, failure: failed ? describeError(failed.reason).text : null };
+  };
   const concept = async (tag: string) => toQuarters(await facts(tag));
   const listing = async () => {
     const s = await fetchJson(ctx.http, `https://data.sec.gov/submissions/CIK${cik}.json`, submissionsSchema, opts);
@@ -438,13 +477,29 @@ export const edgar: Agent = async (ctx) => {
         amounts.push(...figureEvidence('pretax_profit', recentEnough(pairOfQuarters(mergeTags(pretax.map(toQuarters))), MAX_FACT_AGE_DAYS), 'quarter', 'USD', name, report));
       }
     } else {
-      // Companies listed at home and abroad report once a year, under international rules and in their own currency.
-      for (const [kind, tag] of [['sales', 'Revenue'], ['sales', 'RevenueAndOperatingIncome'], ['operating_profit', 'ProfitLossFromOperatingActivities']] as const) {
-        // Banks report the second one instead.
-        if (amounts.some((a) => a.figure?.kind === kind)) continue;
-        const reported = Object.entries(await units('ifrs-full', tag).catch(() => ({} as Record<string, Fact[]>))).filter(([unit]) => /^[A-Z]{3}$/.test(unit));
-        const best = reported.map(([unit, list]) => ({ unit, pair: recentEnough(yearPair(list), MAX_YEAR_AGE_DAYS) })).filter((x) => x.pair).sort((a, b) => b.pair!.end - a.pair!.end)[0];
+      // Companies listed at home and abroad report once a year, mostly under international rules and in their own currency.
+      const all = filings.status === 'fulfilled' ? filings.value.filings.recent : null;
+      const newest = all ? all.form.indexOf('20-F') : -1;
+      let opened: Promise<(tag: string) => Record<string, Fact[]>> | null = null;
+      const openReport = () => (opened ??= ctx.http.text(`https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${all!.accessionNumber[newest].replace(/\D/g, '')}/${encodeURIComponent(all!.primaryDocument[newest].replace(/\.html?$/, '_htm.xml'))}`,
+        { ...opts, ttlSeconds: 0, timeoutMs: 10_000, retries: 1 }).then((xml) => factsInReport(xml, all!.filingDate[newest])));
+      for (const { kind, ifrs, gaap } of YEARLY) {
+        let international = await yearly(ifrs, (tag) => units('ifrs-full', tag));
+        // A report comes out within half a year of the year it covers. If the figures are older than that, the data service missed it.
+        if (newest >= 0 && days(international.best?.pair.end ?? 0, Date.parse(all!.filingDate[newest])) > 300) {
+          const own = await yearly(ifrs, async (tag) => (await openReport())(tag));
+          if (own.best) international = own;
+          else if (own.failure) errors.push(own.failure);
+        }
+        const usable = (y: typeof international) => (recentEnough(y.best?.pair ?? null, MAX_YEAR_AGE_DAYS) ? y.best : null);
+        // Alibaba and others use US rules. Those answers are remembered from above.
+        const american = usable(international) ? null : await yearly(gaap, (tag) => units('us-gaap', tag));
+        const best = usable(international) ?? (american && usable(american));
         if (best) amounts.push(...figureEvidence(kind, best.pair, 'year', best.unit, name, report));
+        else {
+          const old = Math.max(international.best?.pair.end ?? 0, american?.best?.pair.end ?? 0);
+          errors.push(international.failure ?? american?.failure ?? `incomplete: ${old ? `newest yearly figure for ${kind} ends ${isoDate(old)}` : `no yearly figure for ${kind} under the names we know`}`);
+        }
       }
     }
   }

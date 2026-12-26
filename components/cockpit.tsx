@@ -8,6 +8,8 @@ import { ApiError, getRunById, listRuns, parseIntentRemote, removeSubject, start
 import type { AppConfig } from '@/lib/client/config';
 import { clearLocal } from '@/lib/client/history';
 import { type Goal, GOALS } from '@/lib/readout/brief-copy';
+import type { IntentResult } from '@/lib/llm/intent-rules';
+import { THREE } from '@/lib/llm/target';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 import type { EvidenceMode, Mission, RunEvent, RunRecord } from '@/lib/types/contracts';
 import { BriefPage } from './brief';
@@ -34,6 +36,8 @@ const missionFor = (target: string): Mission => ({
 /** Which box a problem belongs to, so it is shown where the reader is. */
 type Problem = { text: string; at: 'search' | 'compare' };
 const isAbort = (e: unknown) => e instanceof Error && e.name === 'AbortError';
+/** Words nothing was read from are taken as they are, but only when they could be a name: "hello, what changed?" is not one. */
+const asName = (text: string, i: IntentResult) => (!i.goal && !i.understood.length && !/[?!<>]/.test(text) && /[\p{L}\p{N}]/u.test(text) && text.split(/\s+/).length <= 3 ? text : '');
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
 export function Cockpit({ config }: { config: AppConfig }) {
@@ -128,13 +132,14 @@ export function Cockpit({ config }: { config: AppConfig }) {
     show(back);
   }
 
-  async function run(next: Mission, options: { compareWith?: RunRecord; mode?: EvidenceMode } = {}) {
+  /** With `then`, the finished brief is kept but not shown, because the page is about to show it next to that second one. */
+  async function run(next: Mission, options: { compareWith?: RunRecord; mode?: EvidenceMode; then?: Mission } = {}): Promise<void> {
     const parsed = missionSchema.safeParse(next);
     if (!parsed.success) { fail(parsed.error.issues[0].message); return; }
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
-    const back: Settled | null = view.kind === 'brief' || view.kind === 'compare' ? view : view.kind === 'home' ? null : view.back;
+    const back: Settled | null = options.compareWith ? { kind: 'brief', record: options.compareWith } : view.kind === 'brief' || view.kind === 'compare' ? view : view.kind === 'home' ? null : view.back;
     const compareWith = options.compareWith ?? null;
     moveFocus.current = true;
     show({ kind: 'running', mission: parsed.data, events: [], compareWith, back });
@@ -145,10 +150,11 @@ export function Cockpit({ config }: { config: AppConfig }) {
       });
       if (running.current !== controller) return;
       if (config.storage === 'browser' && !await getRunById(config, record.run_id)) setUnsaved(record.run_id);
+      void refresh();
+      if (options.then) { go(record.run_id); return await run(options.then, { compareWith: record, mode: record.evidence_mode }); }
       moveFocus.current = true;
       show(compareWith ? { kind: 'compare', a: compareWith, b: record } : { kind: 'brief', record });
       if (compareWith) go(compareWith.run_id, record.run_id); else go(record.run_id);
-      void refresh();
     } catch (e) {
       if (isAbort(e) || running.current !== controller) return;
       moveFocus.current = true;
@@ -160,6 +166,7 @@ export function Cockpit({ config }: { config: AppConfig }) {
   async function search(text: string, compareWith?: RunRecord) {
     const at = compareWith ? 'compare' : 'search';
     if (text.length < 2) { fail('Type a company, an industry or a topic.', at); return; }
+    if (/\s(?:vs\.?|versus)\s.+\s(?:vs\.?|versus)\s/i.test(text) || THREE.test(text)) { fail('We compare two at a time. Type two names.', at); return; }
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
@@ -167,12 +174,16 @@ export function Cockpit({ config }: { config: AppConfig }) {
     try {
       const intent = await parseIntentRemote(text, 'client_partner', controller.signal);
       if (running.current !== controller) return;
+      if (compareWith && intent.versus) { setReading(false); fail('Type one name to put next to this brief.', at); return; }
+      // "A vs B": both names are read before anything is looked up.
+      const second = intent.versus ? await parseIntentRemote(intent.versus, 'client_partner', controller.signal) : null;
+      if (running.current !== controller) return;
       setReading(false);
-      // Nothing recognisable: take the words as they are, unless it is a whole paragraph.
-      const target = intent.mission.target || (text.length <= 60 ? text : '');
+      const missionOf = (i: IntentResult, target: string): Mission => ({ ...missionFor(target), target_type: i.mission.target_type, horizon_days: intent.mission.horizon_days });
+      const target = intent.mission.target || asName(text, intent);
       if (!target) { fail('Which company, industry or topic is this about? The name alone is enough.', at); return; }
       if (intent.goal && !compareWith) chooseGoal(intent.goal);
-      await run({ ...missionFor(target), target_type: intent.mission.target_type, horizon_days: intent.mission.horizon_days }, compareWith ? { compareWith, mode: compareWith.evidence_mode } : {});
+      await run(missionOf(intent, target), compareWith ? { compareWith, mode: compareWith.evidence_mode } : second && intent.versus ? { then: missionOf(second, second.mission.target || intent.versus) } : {});
     } catch (e) { if (running.current === controller && !isAbort(e)) { setReading(false); fail(messageOf(e), at); } }
   }
 

@@ -28,9 +28,17 @@ is not in the repo or Drive; the design docs restate its rules).
   - Checked on the preview deployment: Wikipedia and Hacker News answer. GDELT timed out for all three names, so news is the weak spot; the Federal Register refused two of three requests (HTTP 403).
   - Not confirmed: GDELT answering a reader's own browser.
 - [x] M11 News from Currents: live, checked with eight names.
-- [ ] M12 Business stories first, shopping offers left out. Needs a live check.
+- [x] M12 Business stories first, shopping offers left out. Live.
+- [ ] M13 Root causes behind weak results, from 52 live searches that gave 70 confirmed problems. Built and rerun locally; the Currents headline rules need a live check.
+  - Name: decided once per run (`resolveEntity`), then every source looks for the same organisation. "Meta", "Delta" and "Uber" now reach their filings.
+  - Request: a short text is the whole subject; a stated role sets the purpose; "A vs B" opens the comparison.
+  - News: each headline is scored for being about the organisation and useful. Fewer, or none, beats wrong ones.
+  - Honesty: "could not check", "no filings under this name" and "nothing changed" are three different messages.
+  - Foreign companies: the SEC data service lacks the 2026 figures of many (Toyota, Infosys, Sony), so they are read from the report itself.
 
 ## Decisions
+- A second-string source (Hacker News, Federal Register, Wikipedia, GitHub) gets 10 s, then the brief goes on without it.
+- A misspelling is corrected only when Wikipedia answered and has no such page. Otherwise the page says that it could not check.
 - Currents headlines are fetched when a brief is opened and never saved, because its free plan does not include caching. Its credit line is shown and copied.
 - The brief is worked out from the saved run when shown, so older runs follow new wording. No database change was needed.
 - A brief never guesses: no usable sentence in a release gives "has just published new results" and a link.
@@ -45,6 +53,11 @@ is not in the repo or Drive; the design docs restate its rules).
 - Beliefs only absorb evidence newer than what they have seen; same-day re-runs do not inflate confidence.
 - LLM is optional. Without a key: rule-based intent parsing. The brief itself never uses a model.
 - Innovation source is GitHub search; talent signal is HN hiring mentions plus FRED openings.
+
+## Known limits
+- News rules can only be judged on the live site, where the Currents key is.
+- Wikipedia sometimes refuses hosted servers. The page then says so, and offers a near match instead of guessing.
+- Private firms, universities and public bodies have little beyond news and a description. Grants are not searched, only contracts won.
 
 ## Pending / needs the owner
 - Supabase project + keys, LLM key, `SEC_USER_AGENT` contact string (SEC requires one).

@@ -190,3 +190,27 @@ test('news is fetched for a real brief, credited, and never saved', async ({ pag
   await expect(page.getByRole('link', { name: /Powered by Currents News API/ })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('opens a store');
 });
+
+test('without facts from records the news leads, and nothing is called quiet', async ({ page }) => {
+  await openExample(page);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      const text = localStorage.getItem(key)!;
+      if (!text.includes('"evidence_mode":"demo"')) continue;
+      const runs = JSON.parse(text);
+      for (const r of runs) {
+        Object.assign(r, { evidence_mode: 'live', evidence: [], raw_signals: [], series: [] });
+        Object.assign(r.entity, { typed: 'northwnd', wikipedia_title: null, cik: null });
+        for (const s of r.sources) s.status = 'no_data';
+      }
+      localStorage.setItem(key, JSON.stringify(runs));
+    }
+  });
+  await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, answered: true, headlines: [{ title: 'Northwind Retail opens a store', url: 'https://www.news.example/a', date: '2026-12-20T00:00:00.000Z' }] } }));
+  await page.reload();
+  await expect(h1(page)).toHaveText('Nothing found on record for Northwind Retail');
+  await expect(page.locator('.news.lead')).toContainText('Northwind Retail opens a store');
+  await expect(changed(page)).toHaveCount(0);
+  await expect(page.locator('.questions')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Look up “northwnd” as a topic instead' })).toBeVisible();
+});

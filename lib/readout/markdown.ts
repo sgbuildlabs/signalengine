@@ -1,3 +1,4 @@
+import { SOURCES } from '@/lib/catalog/sources';
 import type { RunRecord } from '@/lib/types/contracts';
 import { type Brief, type Line, midSentence } from './brief';
 
@@ -8,20 +9,25 @@ export function briefToMarkdown(b: Brief, r: RunRecord, newsCredit = ''): string
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
   const day = (iso: string | null) => (iso ? `, ${iso.slice(0, 10)}` : '');
   const line = (l: Line) => `${link(l.text, l.url)} (${l.source}${day(l.date)})`;
-  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.quote && `“${f.quote}”`, b.summary.includes(f.soWhat) ? null : f.soWhat, `(${link(f.source, f.url)}${day(f.date)})`].filter(Boolean).join(' ');
+  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.quote && `“${f.quote}”`, b.summary.includes(f.soWhat) ? null : f.soWhat, `(${link(f.source, f.url)}${day(f.published)})`].filter(Boolean).join(' ');
+  const news = [section('Recent news', b.news.map(line)), newsCredit && b.news.length > 0 ? `${newsCredit}\n` : ''].filter(Boolean).join('\n');
   return [
     `# ${b.headline}`,
+    b.typed && `Showing ${b.name} for “${b.typed}”.\n`,
     `${b.name}, ${r.created_at.slice(0, 10)}\n`,
     r.evidence_mode === 'demo' ? '> Example with a made-up company. Not real evidence.\n' : '',
     `${b.summary}\n`,
-    section('What changed', b.changes.map(fact)),
+    // The same order as the page: without facts from records, the news comes first.
+    b.changes.length > 0 ? section('What changed', b.changes.map(fact)) : news,
     section('Ask this', b.questions.map((q) => (q.because ? `${q.text} (because: ${midSentence(q.because)})` : q.text))),
     section('Key numbers', b.tiles.map((t) => `${t.label}: **${t.value}**${t.before ? `, ${t.before}` : ''}. ${t.period}.`)),
-    section('Recent news', b.news.map(line)),
-    newsCredit && `${newsCredit}\n`,
-    b.about ? `## Who they are\n${b.about.text} (${link('Wikipedia', b.about.url)})\n` : '',
-    section('Also on record', b.more.filter((f) => f.points > 0).map(fact)),
-    section('Their industry', b.around.map(line)),
+    b.changes.length > 0 && news,
+    b.about ? `## ${b.topic ? 'What it is' : 'Who they are'}\n${b.about.text ? `${b.about.text} ` : ''}(${link('Wikipedia', b.about.url)})\n` : '',
     b.gap ? `${b.gap}\n` : '',
+    b.filing && `Newest filing: ${line(b.filing)}\n`,
+    section('Also on record', b.more.filter((f) => f.points > 0).map(fact)),
+    section(b.topic ? 'Conditions right now' : 'Their industry in the US', b.around.map(line)),
+    b.suppliers && section(b.suppliers.title, [...b.suppliers.rows.map((x) => `${x.name}: ${x.count}`), `${b.suppliers.note} (${link('US Department of Labor', b.suppliers.url)})`]),
+    b.sources.failed.length > 0 && `Did not answer: ${b.sources.failed.map((id) => SOURCES[id].provider).join(', ')}.\n`,
   ].filter(Boolean).join('\n');
 }

@@ -129,7 +129,7 @@ test('wikipedia: the target cannot add titles or reach another namespace', async
 test('resolveEntity never throws, stays offline in demo mode, and keeps the typed key', async () => {
   const dead = fakeHttp(() => new TypeError('fetch failed'));
   assert.deepEqual(await resolveEntity({ target: '  Example   Corp ', targetType: 'client', mode: 'live', http: dead.http }),
-    { key: 'example corp', name: 'Example Corp', wikipedia_title: null });
+    { key: 'example corp', name: 'Example Corp' }, 'no answer is not the same as no page');
   const demo = fakeHttp(() => ({}));
   assert.deepEqual(await resolveEntity({ target: 'Northwind Retail', targetType: 'client', mode: 'demo', http: demo.http }), { key: 'northwind retail', name: 'Northwind Retail' });
   assert.equal(demo.calls.length, 0);
@@ -137,7 +137,7 @@ test('resolveEntity never throws, stays offline in demo mode, and keeps the type
   process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
   const live = fakeHttp((u) => (u.hostname === 'www.sec.gov' ? tickers : wikiPage('Apple Inc.', 'Technology company')));
   const e = await resolveEntity({ target: 'AAPL', targetType: 'client', mode: 'live', http: live.http });
-  assert.deepEqual(e, { key: 'aapl', name: 'Apple', cik: '0000320193', ticker: 'AAPL', legal_name: 'Apple Inc.', wikipedia_title: 'Apple Inc.', description: null });
+  assert.deepEqual(e, { key: 'aapl', name: 'Apple', typed: 'AAPL', cik: '0000320193', ticker: 'AAPL', legal_name: 'Apple Inc.', wikipedia_title: 'Apple Inc.', description: null });
   for (const c of live.calls) {
     const ua = (c.init.headers as Record<string, string>)['User-Agent'];
     assert.equal(ua, c.url.hostname.endsWith('sec.gov') ? 'test-agent contact@example.com' : 'SignalEngine/1.0 (+https://signalengine-five.vercel.app)');
@@ -332,18 +332,15 @@ test('Currents: a company gets business stories first, others only to fill up, t
     assert.deepEqual(await titles('Example Corp', true, net), ['Example profit falls', 'Example shoe lands', 'Example shirt lands']);
     assert.equal(net.calls.length, 2);
     assert.ok(net.calls.every((c) => !c.url.href.includes('secret-key') && new Headers(c.init.headers).get('authorization') === 'Bearer secret-key'));
-    const enough = fakeHttp(() => ({ status: 'ok', news: Array.from({ length: 20 }, (_, i) => story(`Example news ${i}`, i)) }));
+    const enough = fakeHttp(() => ({ status: 'ok', news: Array.from({ length: 20 }, (_, i) => story(`Example ${['cuts jobs', 'opens plant', 'names chair', 'sues rival', 'buys startup'][i % 5]} ${i}`, i)) }));
     assert.equal((await titles('Example', true, enough)).length, 5);
     assert.equal(enough.calls.length, 1);
   });
 });
-test('Currents: a topic is not limited to business, and turns the page only when there is one', () => withKey(async () => {
-  const paged = fakeHttp((url) => ({ status: 'ok', news: url.searchParams.get('page_number') ? [story('Robotics grows', 30)] : Array.from({ length: 20 }, (_, i) => story(`Markets ${i}`, i)) }));
-  assert.deepEqual(await titles('Robotics', false, paged), ['Robotics grows']);
-  assert.ok(paged.calls.every((c) => !c.url.searchParams.has('category')));
-  const short = fakeHttp(() => ({ status: 'ok', news: [story('Robotics grows', 1)] }));
-  assert.equal((await titles('Robotics', false, short)).length, 1);
-  assert.equal(short.calls.length, 1);
+test('Currents: a topic gets business stories first, then any', () => withKey(async () => {
+  const net = fakeHttp((url) => ({ status: 'ok', news: url.searchParams.has('category') ? Array.from({ length: 20 }, (_, i) => story(`Markets ${i}`, i)) : [story('Robotics grows', 30)] }));
+  assert.deepEqual(await titles('Robotics', false, net), ['Robotics grows']);
+  assert.deepEqual(net.calls.map((c) => c.url.searchParams.get('category')), ['economy_business_finance', null]);
 }));
 test('Currents: a refusal is reported, but a failed second request keeps the first', () => withKey(async () => {
   const refuse = (status: number) => currentsHeadlines('Example', true, fakeHttp(() => new Response('{}', { status })).http);
@@ -354,7 +351,7 @@ test('Currents: a refusal is reported, but a failed second request keeps the fir
 test('shopping offers are not company news, but mergers and results are', () => {
   const keep = ['Example nears $2 billion deal for rival', 'Example Black Friday sales beat forecasts', 'Example stock is 40% off its high', 'Example cuts prices'];
   const drop = ['Example Office 2019 is on sale for only $19.97', '18 best Example Boxing Day deals: save up to 40%', 'Example promo codes for June', 'Get $50 off Example shoes'];
-  assert.deepEqual(pickHeadlines([...keep, ...drop].map((title, i) => ({ title, url: `https://news.example/${i}` })), 'Example', true).map((h) => h.title), keep);
+  assert.deepEqual(pickHeadlines([...keep, ...drop].map((title, i) => ({ title, url: `https://news.example/${i}` })), 'Example', true).map((h) => h.title).sort(), keep.sort());
 });
 test('Currents: names stay names in the query', () => {
   const q = (name: string) => new URL(currentsUrl(name, true)!).searchParams.get('query');
