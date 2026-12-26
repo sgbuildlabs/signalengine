@@ -27,7 +27,8 @@ is not in the repo or Drive; the design docs restate its rules).
   - An independent review found 24 problems (wrong company, wrong CEO news, quarter-on-quarter growth shown as yearly, others). All were fixed, most with a test.
   - Checked on the preview deployment: Wikipedia and Hacker News answer. GDELT timed out for all three names, so news is the weak spot; the Federal Register refused two of three requests (HTTP 403).
   - Not confirmed: GDELT answering a reader's own browser.
-- [ ] M11 News from Currents: built and tested against its documented replies. Needs `CURRENTS_API_KEY` in Vercel, then a live check.
+- [x] M11 News from Currents: live, checked with eight names.
+- [ ] M12 Business stories first, shopping offers left out. Needs a live check.
 
 ## Decisions
 - Currents headlines are fetched when a brief is opened and never saved, because its free plan does not include caching. Its credit line is shown and copied.

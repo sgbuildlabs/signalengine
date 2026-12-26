@@ -14,6 +14,8 @@ export interface Headline { title: string; url: string; date: string | null }
 
 const NEWS_DAYS = 30;
 const MAX_HEADLINES = 5;
+/** Offers to shoppers, not news about the seller. A plain "deal" may be a merger, and "Black Friday sales" may be results. */
+const SHOPPING = /(?<!\w)(?:on sale (?:for|now|at)|save (?:up to )?(?:[$£€]\s?\d|\d+%)|(?:up to )?\d+% off\b(?! (?:its|their|the|high|peak|record))|[$£€]\d+ off|(?:boxing day|black friday|cyber monday|prime day|christmas|holiday) deals?|best [\w\s'’-]{0,30}deals|(?:promo|discount|coupon) codes?)/i;
 
 /** "20261210T000000Z" or "20261210000000" -> epoch ms */
 export function parseGdeltDate(s: string): number {
@@ -38,7 +40,7 @@ export function pickHeadlines(articles: Article[], name: string, company: boolea
   // A long article mentions many names in passing. The headline says what it is about.
   const about = aboutTarget(name, company, articles.map((a) => a.title));
   const seen = new Set<string>();
-  return articles.filter((_, i) => about[i]).flatMap((a) => {
+  return articles.filter((a, i) => about[i] && !(company && SHOPPING.test(a.title))).flatMap((a) => {
     const url = safeUrl(a.url);
     const title = a.title.replace(/\s+([.,:;!?'’%])/g, '$1').replace(/\s+[|–-]\s+[^|–-]{2,40}$/, '').trim();
     // The same story runs in many papers under one headline.
