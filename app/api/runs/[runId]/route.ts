@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { fail, HttpError } from '@/lib/api/http';
 import { requireStore } from '@/lib/api/session';
+import { QUESTIONS } from '@/lib/catalog/missions';
 import { kickWorker } from '@/lib/jobs/kick';
+import type { BusinessQuestion } from '@/lib/types/contracts';
 import { memoryEntityKey } from '@/lib/types/keys';
 
 export const maxDuration = 300;
@@ -32,7 +34,8 @@ export async function DELETE(req: Request, { params }: Ctx) {
     if (new URL(req.url).searchParams.get('scope') === 'subject') {
       const record = (await store.getRun(userId, runId))?.record;
       if (!record) throw new HttpError(404, 'We could not find that run.');
-      await store.deleteSubject({ userId, entityKey: memoryEntityKey(record.mission.target, record.evidence_mode), missionType: record.mission.business_question });
+      const entityKey = memoryEntityKey(record.mission.target, record.evidence_mode);
+      await Promise.all((Object.keys(QUESTIONS) as BusinessQuestion[]).map((missionType) => store.deleteSubject({ userId, entityKey, missionType })));
     } else await store.deleteRun(userId, runId);
     return NextResponse.json({ ok: true });
   } catch (error) { return fail(error); }

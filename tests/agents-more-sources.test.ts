@@ -35,9 +35,10 @@ test('EDGAR: tells kinds of announcement apart and points out the telling ones',
   const value = (t: string) => r.signals.find((s) => s.signal_type === t)?.raw_value;
   assert.deepEqual([value('material_events'), value('leadership_changes'), value('restructuring_events'), value('deal_activity')], [6, 2, 1, undefined]);
   const told = r.evidence.filter((e) => e.highlight);
-  // The cyber incident is over a year old, and only the latest executive change is pointed out.
+  // The cyber incident is over a year old, and executive changes are kept, up to three.
   assert.deepEqual(told.map((e) => [e.published_at, e.title]), [
-    [iso(TODAY - 40 * DAY), 'EXAMPLE CORP: Restructuring or exit costs (8-K)'], [iso(TODAY - 60 * DAY), 'EXAMPLE CORP: Leadership or board change (8-K)']]);
+    [iso(TODAY - 40 * DAY), 'EXAMPLE CORP: Restructuring or exit costs (8-K)'], [iso(TODAY - 60 * DAY), 'EXAMPLE CORP: Leadership or board change (8-K)'], [iso(TODAY - 70 * DAY), 'EXAMPLE CORP: Leadership or board change (8-K)']]);
+  assert.deepEqual(told.map((e) => e.event), ['2.05', '5.02', '5.02']);
   assert.deepEqual(told[0].signal_types, ['material_events', 'restructuring_events']);
 });
 
@@ -94,9 +95,11 @@ test('contracts: running yearly totals of the matched recipients only', async ()
   assert.equal(r.signals[0].raw_value, 11);
   assert.deepEqual([...new Set(r.series[0].points.slice(0, 8).map((p) => p.value))], [7]);
   assert.equal(r.series[0].points.length, 12);
-  assert.equal(r.evidence.length, 2);
-  assert.equal(r.evidence[0].title, 'EXAMPLE CORP: $5 million in US government contracts since January 2022');
-  assert.equal(r.evidence[0].url, 'https://www.usaspending.gov/recipient/id-0/latest');
+  assert.equal(r.evidence.length, 3);
+  const total = r.evidence.find((e) => e.figure)!.figure!;
+  assert.deepEqual([total.kind, total.value, total.prior], ['contracts', 11e6, 7e6]);
+  assert.equal(r.evidence[1].title, 'EXAMPLE CORP: $5 million in US government contracts since January 2022');
+  assert.equal(r.evidence[1].url, 'https://www.usaspending.gov/recipient/id-0/latest');
   const bodies = calls.map((c) => JSON.parse(String(c.init.body)));
   assert.deepEqual(bodies[1].filters.recipient_search_text, ['UEI0', 'UEI1']);
   assert.deepEqual(bodies[0].filters.time_period, [{ start_date: '2022-01-01', end_date: '2025-12-31' }]);

@@ -55,12 +55,13 @@ export function saveLocalRun(record: RunRecord): boolean {
     return saved;
   } catch { return false; }
 }
-/** Same target, question and kind of evidence, over all time windows. Older runs may already be shed, so memory is matched on its own. */
+/** Same target and kind of evidence. Older runs may already be shed, so memory is matched on its own. */
 export function deleteLocalSubject(run: RunRecord): void {
-  const subject = (m: Mission, mode: EvidenceMode) => JSON.stringify([memoryEntityKey(m.target, mode), m.business_question]);
-  const gone = subject(run.mission, run.evidence_mode);
-  writeRuns(localRuns().filter((r) => subject(r.mission, r.evidence_mode) !== gone));
-  const kept = Object.entries(memories()).filter(([id]) => !id.startsWith(`${gone.slice(0, -1)},`));
+  const gone = memoryEntityKey(run.mission.target, run.evidence_mode);
+  writeRuns(localRuns().filter((r) => memoryEntityKey(r.mission.target, r.evidence_mode) !== gone));
+  const kept = Object.entries(memories()).filter(([id]) => !id.startsWith(`[${JSON.stringify(gone)},`));
   try { localStorage.setItem(MEMORY, JSON.stringify(Object.fromEntries(kept))); } catch { /* storage is unavailable, so nothing was kept anyway */ }
 }
-export function clearLocal(): void { localStorage.removeItem(RUNS); localStorage.removeItem(MEMORY); }
+export function clearLocal(): void {
+  try { localStorage.removeItem(RUNS); localStorage.removeItem(MEMORY); } catch { /* nothing can be stored here, so nothing is */ }
+}

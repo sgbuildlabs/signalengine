@@ -29,8 +29,8 @@ const AGENTS: Record<SourceId, Agent> = {
 };
 /** One slow source must not hold up the readout. */
 const AGENT_DEADLINE_MS = 25_000;
-/** News search is the slowest source by far and often never answers, so it gets less time. */
-const DEADLINES: Partial<Record<SourceId, number>> = { GDELT: 12_000 };
+/** News search often never answers a server. The reader's browser asks again, so the brief does not wait. */
+const DEADLINES: Partial<Record<SourceId, number>> = { GDELT: 6_000 };
 
 let shared: HttpClient | undefined;
 const defaultHttp = () => (shared ??= createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter() }));

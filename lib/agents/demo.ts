@@ -1,7 +1,7 @@
 import { SIGNAL_DEFS } from '@/lib/catalog/signals';
 import { isCompany } from '@/lib/catalog/sources';
 import { entityKey } from '@/lib/types/keys';
-import type { EvidenceItem, Mission, ResolvedEntity, SourceId } from '@/lib/types/contracts';
+import type { EvidenceItem, Figure, Mission, ResolvedEntity, SourceId } from '@/lib/types/contracts';
 import { HttpError, sleep } from './http';
 import { AgentIssue, type AgentOutput, DAY, evidence, type Measurement, output, startOfDay, windowDays } from './shared';
 
@@ -162,9 +162,26 @@ const TELLING: Array<[RegExp, string]> = [
   [/cost reduction programme/, 'Expect a savings target.'], [/new investment plans/, 'There may be work to shape before it is tendered.'],
   [/^A vendor filed/, 'Probably working here already. Find out what it runs. Filings show plans, not contracts.'], [/^A second vendor/, 'It looks new here. Find out what it was brought in for.'],
 ];
+/** What the sample filings announced, worded like the real thing. */
+const ANNOUNCED: Array<[RegExp, string, (name: string) => string]> = [
+  [/cost reduction programme/, '2.05', (n) => `On the date above, ${n} approved a cost reduction programme expected to save about $120 million a year and to affect roughly 900 positions.`],
+  [/new investment plans/, '2.01', (n) => `${n} completed the purchase of a regional distribution business for about $240 million in cash.`],
+];
+/** Amounts that agree with the sample growth and margin. */
+function demoFigures(measurements: Measurement[], timestamp: number): EvidenceItem[] {
+  const value = (type: string, back = 0) => { const m = measurements.find((x) => x.type === type)!; return back === 0 ? m.value : m.history.at(-back)!.value; };
+  const prior = 1.8e9;
+  const now = prior * (1 + value('revenue_growth') / 100);
+  const end = new Date(timestamp).toISOString().slice(0, 10);
+  const item = (kind: Figure['kind'], label: string, a: number, b: number): EvidenceItem => ({
+    ...evidence('EDGAR', `sample-${kind}-${end}`, `Sample: ${label} for the quarter`, '', end, [kind === 'sales' ? 'revenue_growth' : 'operating_margin']),
+    figure: { kind, value: Math.round(a), prior: Math.round(b), change: (a / b - 1) * 100, currency: 'USD', period: 'quarter', end },
+  });
+  return [item('sales', 'Revenue', now, prior), item('operating_profit', 'Operating profit', now * value('operating_margin') / 100, prior * value('operating_margin', 4) / 100)];
+}
 const RIVAL_STAFFING: (typeof TITLES)[SourceId] = { lead: 'vendor_staffing', up: ['It filed to place more people at its clients'], down: ['It filed to place fewer people at its clients'], flat: ['Its client placements are steady'] };
 
-function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: number, rival: boolean): EvidenceItem[] {
+function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: number, rival: boolean, name: string): EvidenceItem[] {
   const titles = source === 'LCA' && rival ? RIVAL_STAFFING : TITLES[source];
   if (!titles) return [];
   const lead = measurements.find((m) => m.type === titles.lead)!;
@@ -172,9 +189,12 @@ function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: 
   const sd = Math.sqrt(lead.history.reduce((s, p) => s + (p.value - mean) ** 2, 0) / (lead.history.length - 1));
   const move = lead.value - mean;
   const tone = Math.abs(move) < 0.5 * sd ? 'flat' : move > 0 ? 'up' : 'down';
-  return titles[tone].map((t, i) =>
-    evidence(source, `sample-${new Date(timestamp).toISOString().slice(0, 10)}-${i + 1}`, `Sample: ${t}`, '', new Date(timestamp - i * DAY).toISOString(),
-      SUPPORTS.find(([re]) => re.test(t))?.[1], TELLING.find(([re]) => re.test(t))?.[1]));
+  const items = titles[tone].map((t, i): EvidenceItem => {
+    const said = ANNOUNCED.find(([re]) => re.test(t));
+    return { ...evidence(source, `sample-${new Date(timestamp).toISOString().slice(0, 10)}-${i + 1}`, `Sample: ${t}`, '', new Date(timestamp - i * DAY).toISOString(),
+      SUPPORTS.find(([re]) => re.test(t))?.[1], TELLING.find(([re]) => re.test(t))?.[1]), ...(said && { event: said[1], quote: said[2](name) }) };
+  });
+  return source === 'EDGAR' ? [...items, ...demoFigures(measurements, timestamp)] : items;
 }
 
 export interface DemoContext { entity: ResolvedEntity; mission: Mission; now: Date; snapshot: number; signal?: AbortSignal }
@@ -201,5 +221,5 @@ export async function runDemoAgent(source: SourceId, ctx: DemoContext): Promise<
       history: values.slice(0, HISTORY).map((value, i) => ({ ts: new Date(timestamp - (HISTORY - i) * step * DAY).toISOString(), value })),
     };
   });
-  return output(ctx, measurements, demoEvidence(source, measurements, timestamp, ctx.mission.target_type === 'competitor'), [], measurements.length * (HISTORY + 1));
+  return output(ctx, measurements, demoEvidence(source, measurements, timestamp, ctx.mission.target_type === 'competitor', ctx.entity.name), [], measurements.length * (HISTORY + 1));
 }

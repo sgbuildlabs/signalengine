@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { findWikipediaTitle, WIKI_LIMIT } from './entity';
+import { findWikipediaTitle, WIKI_HEADERS, WIKI_LIMIT } from './entity';
 import { fetchJson, HttpError } from './http';
 import { type Agent, AgentIssue, DAY, evidence, isoDate, lastDay, MIN_HISTORY, output, startOfDay, trailingWindows, windowDays } from './shared';
 
@@ -21,7 +21,7 @@ export const wikimedia: Agent = async (ctx) => {
   try {
     ({ items } = await fetchJson(ctx.http,
       `https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/${path}/daily/${compact(from)}/${compact(today - DAY)}`,
-      viewsSchema, { source: 'WIKIMEDIA', ttlSeconds: 6 * 3600, limit: WIKI_LIMIT, signal: ctx.signal }));
+      viewsSchema, { source: 'WIKIMEDIA', ttlSeconds: 6 * 3600, limit: WIKI_LIMIT, headers: WIKI_HEADERS, signal: ctx.signal }));
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) throw new AgentIssue('no_results', 'no page views recorded');
     throw e;

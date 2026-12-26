@@ -19,7 +19,20 @@ is not in the repo or Drive; the design docs restate its rules).
   - Not tried: Reddit, hosted Supabase, a real model.
 - [x] M9 Live-data fixes: only notices and projects about the target count, no links to strangers' projects, 25 s limit per source
 
+- [x] M10 Redesign after owner feedback ("restrictive, confusing, bad colours, sources not answering, why only IT services")
+  - Input: one box, a name is enough. Role, situation, question and time window are no longer asked.
+  - Output: headline from the strongest facts, what it usually means, three changes with quotes, three questions, key numbers, news.
+  - Filings are opened and quoted; results releases newer than the last report replace older figures; foreign companies' yearly accounts are read.
+  - Checked with live SEC, USAspending, Federal Register, GitHub, Census and BLS data on about 35 names.
+  - An independent review found 24 problems (wrong company, wrong CEO news, quarter-on-quarter growth shown as yearly, others). All were fixed, most with a test.
+  - Checked on the preview deployment: Wikipedia and Hacker News answer. GDELT timed out for all three names, so news is the weak spot; the Federal Register refused two of three requests (HTTP 403).
+  - Not confirmed: GDELT answering a reader's own browser.
+
 ## Decisions
+- The brief is worked out from the saved run when shown, so older runs follow new wording. No database change was needed.
+- A brief never guesses: no usable sentence in a release gives "has just published new results" and a link.
+- Private companies have few public records. The page says so and points to news and questions.
+- The model stack still runs unseen. The follow-up box, the working, the flags and the setup form were removed.
 - Relevance: Federal Register documents count when the title or summary names the target; for company names that are everyday words (Visa, Target) a corporate cue is required.
 - GitHub: companies are read only from an organisation GitHub has verified and that carries their name. For themes, projects are counted but only the search is linked.
 - One pure pipeline (`mission + memory -> RunRecord`). Storage is an adapter, so demo and Supabase modes share all logic.
@@ -27,7 +40,7 @@ is not in the repo or Drive; the design docs restate its rules).
 - Evidence is `demo` (deterministic, labelled sample data, fictional accounts) or `live` (free public sources).
 - EWMA and CUSUM are recomputed over trailing history each run, so a re-run never advances state twice.
 - Beliefs only absorb evidence newer than what they have seen; same-day re-runs do not inflate confidence.
-- LLM is optional. Without a key: rule-based intent parsing and template narration.
+- LLM is optional. Without a key: rule-based intent parsing. The brief itself never uses a model.
 - Innovation source is GitHub search; talent signal is HN hiring mentions plus FRED openings.
 
 ## Pending / needs the owner

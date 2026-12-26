@@ -1,148 +1,173 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const h1 = (page: Page) => page.getByRole('heading', { level: 1 });
-const ready = (page: Page, name: string) => expect(h1(page)).toContainText(name, { timeout: 20_000 }).then(() => expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible({ timeout: 20_000 }));
-async function openTemplate(page: Page, title = /Prepare a QBR/) {
-  await page.goto('/');
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible({ timeout: 20_000 });
-}
-const openSetup = async (page: Page) => { const t = page.getByRole('button', { name: 'Change', exact: true }); if (await t.isVisible()) await t.click(); };
-
-test('one click gives a management readout free of model jargon', async ({ page }) => {
-  await openTemplate(page);
-  await expect(h1(page)).toContainText('Northwind Retail');
-  await expect(page.getByText('Sample data, not real evidence')).toBeVisible();
-  for (const name of ['How sure we are', 'What is moving', 'Ask next', 'What would change this view', 'Why we think so']) await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.getByText('Vendors', { exact: true })).toBeVisible();
-  const text = await page.locator('main').innerText();
-  expect(text).not.toMatch(/z-score|sigma|ephemeral|supabase|mission_type|EWMA|CUSUM|undefined|NaN|\[object/i);
-});
-
-test('plain words set up the mission and run it', async ({ page }) => {
-  await page.goto('/');
-  await page.getByLabel('What are you walking into?').fill('Prepping a QBR with Meridian Bank next week, are they likely to expand?');
+const changed = (page: Page) => page.getByRole('heading', { name: 'What changed' });
+const box = (page: Page) => page.getByLabel('Company, industry or topic');
+async function search(page: Page, text: string, title = text) {
+  await box(page).fill(text);
   await page.keyboard.press('Enter');
-  await ready(page, 'Meridian Bank');
-  await openSetup(page);
-  await expect(page.getByLabel('Who or what to look at')).toHaveValue('Meridian Bank');
-  await expect(page.getByLabel('What you are preparing')).toHaveValue('qbr');
+  await expect(page.locator('.brief .meta strong')).toHaveText(title, { timeout: 20_000 });
+}
+async function openExample(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'See an example brief' }).click();
+  await expect(changed(page)).toBeVisible({ timeout: 20_000 });
+}
+
+test('the example shows a whole brief in plain words', async ({ page }) => {
+  await openExample(page);
+  await expect(h1(page)).toContainText('Northwind Retail');
+  await expect(page.getByText('This is an example with a made-up company.')).toBeVisible();
+  for (const name of ['What changed', 'Ask this', 'Key numbers', 'Recent news', 'Who they are']) await expect(page.getByRole('heading', { name })).toBeVisible();
+  await expect(page.locator('.changes li')).toHaveCount(3);
+  await expect(page.locator('.questions li')).toHaveCount(3);
+  expect(await page.locator('main').innerText()).not.toMatch(/z-score|sigma|ephemeral|supabase|mission|EWMA|CUSUM|undefined|NaN|\[object/i);
 });
 
-test('a second run compares itself with the first and survives a reload', async ({ page }) => {
-  await openTemplate(page);
-  await expect(page.getByText('This is the first look')).toBeVisible();
-  await page.getByRole('button', { name: 'Run again' }).click();
-  await expect(page.getByText(/The overall picture (is unchanged|moved)/)).toBeVisible({ timeout: 20_000 });
+test('a name or a sentence is enough, and the reason for asking picks the questions', async ({ page }) => {
+  await page.goto('/');
+  await search(page, 'Interview at Meridian Bank next week', 'Meridian Bank');
+  await expect(page.locator('.goal select')).toHaveValue('join');
+  const before = await page.locator('.questions ol').innerText();
+  await page.locator('.goal select').selectOption('sell');
+  await expect(page.locator('.questions ol')).not.toHaveText(before);
+  await page.reload();
+  await expect(page.locator('.goal select')).toHaveValue('sell');
+});
+
+test('an industry or a topic works as well as a company', async ({ page }) => {
+  await page.goto('/');
+  await search(page, 'Renewable energy');
+  await expect(page.getByRole('heading', { name: 'What it is' })).toBeVisible();
+  await expect(page.locator('.goal')).toHaveCount(0);
+});
+
+test('a brief survives a reload and is listed at the start until removed', async ({ page }) => {
+  await openExample(page);
   const headline = await h1(page).innerText();
   await page.reload();
   await expect(h1(page)).toHaveText(headline);
   await page.getByRole('button', { name: 'Signal Engine' }).click();
-  await expect(page.getByRole('heading', { name: 'Your watchlist' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your recent briefs' })).toBeVisible();
   await expect(page.locator('.recent li')).toHaveCount(1);
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Remove Northwind Retail' }).click();
+  await expect(page.locator('.recent')).toHaveCount(0);
 });
 
-test('a source can be removed and restored from the ask bar', async ({ page }) => {
-  await openTemplate(page);
-  await page.getByLabel('Challenge this view').fill('ignore the news');
+test('two names can be put side by side', async ({ page }) => {
+  await openExample(page);
+  // A real name next to the made-up example would get made-up figures.
+  await expect(page.getByLabel('Put Northwind Retail next to')).toHaveCount(0);
+  await search(page, 'Meridian Bank');
+  await page.getByLabel('Put Meridian Bank next to').fill('x');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('What if: without news coverage.')).toBeVisible();
-  await expect(page.locator('.hoisted li.missing', { hasText: 'News' })).toBeVisible();
-  await page.locator('.whatif').getByRole('button').click();
-  await expect(page.locator('.whatif')).toHaveCount(0);
-  await page.getByLabel('Challenge this view').fill('sing me a song');
+  await expect(page.locator('#compare-problem')).toBeInViewport();
+  await page.getByLabel('Put Meridian Bank next to').fill('Halden Energy');
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/I can leave out or isolate a source/)).toBeVisible();
+  await expect(h1(page)).toHaveText('Meridian Bank next to Halden Energy', { timeout: 20_000 });
+  await expect(page.getByText('Sample figures, not real evidence.')).toBeVisible();
+  await page.reload();
+  await expect(h1(page)).toHaveText('Meridian Bank next to Halden Energy');
+  await page.getByRole('button', { name: 'Open the Halden Energy brief' }).click();
+  await expect(page.locator('.brief .meta strong')).toHaveText('Halden Energy');
 });
 
-test('two accounts can be compared', async ({ page }) => {
-  await openTemplate(page);
-  await page.getByLabel('Challenge this view').fill('compare with Halden Energy');
-  await page.keyboard.press('Enter');
-  await expect(h1(page)).toHaveText('Northwind Retail and Halden Energy, side by side', { timeout: 20_000 });
+test('the brief can be copied with its sources', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openExample(page);
+  await page.getByRole('button', { name: 'Copy brief' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('## What changed');
+  expect(text).toContain('## Ask this');
+  expect(text).toContain('Not real evidence');
 });
 
-test('the working shows numbers and trace only when asked', async ({ page }) => {
-  await openTemplate(page);
-  await expect(page.getByText('Missing-data penalty')).toHaveCount(0);
-  await page.getByText('Show the working').click();
-  await expect(page.getByText('Missing-data penalty')).toBeVisible();
-  await expect(page.getByText(/^Composite:/).last()).toBeVisible();
-});
-
-test('an empty target is explained, not failed', async ({ page }) => {
+test('empty and unclear requests are explained, not failed', async ({ page }) => {
   await page.goto('/');
-  await openSetup(page);
-  await page.getByRole('button', { name: 'Build readout' }).click();
-  await expect(page.getByText('Name an account, sector or theme to watch.')).toBeVisible();
-  await expect(page.getByLabel('Who or what to look at')).toBeFocused();
+  await page.getByRole('button', { name: 'Get the brief' }).click();
+  await expect(page.locator('.ask .problem')).toHaveText('Type a company, an industry or a topic.');
+  await expect(box(page)).toHaveAttribute('aria-invalid', 'true');
 });
 
 test('a server failure offers a way back', async ({ page }) => {
   await page.route('**/api/runs/stream', (r) => r.fulfill({ status: 500, json: { ok: false, error: 'Something went wrong on our side. Please try again.' } }));
   await page.goto('/');
-  await page.getByRole('button', { name: /Spot delivery risk/ }).click();
-  await expect(h1(page)).toHaveText('That run did not finish');
+  await page.getByRole('button', { name: 'See an example brief' }).click();
+  await expect(h1(page)).toHaveText('That did not finish');
   await page.unroute('**/api/runs/stream');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await ready(page, 'Halden Energy');
+  await expect(changed(page)).toBeVisible({ timeout: 20_000 });
 });
 
 test('nothing scrolls sideways', async ({ page }) => {
-  await page.goto('/');
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  await page.goto('/');
   expect(await overflow()).toBeLessThanOrEqual(0);
-  await openTemplate(page);
+  await openExample(page);
+  for (const d of await page.locator('details > summary').all()) await d.click();
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
 
-const askFor = async (page: Page, text: string) => { await page.getByLabel('Challenge this view').fill(text); await page.keyboard.press('Enter'); };
-
-test('replies to a question appear where the reader is looking', async ({ page }) => {
-  await openTemplate(page);
-  await page.getByRole('heading', { name: 'Why we think so' }).scrollIntoViewIfNeeded();
-  await askFor(page, 'sing me a song');
-  await expect(page.locator('.ask .notice')).toBeInViewport();
-  await askFor(page, 'show 90 days');
-  await expect(page.locator('.ask .notice')).toHaveText(/already looks 90 days ahead/);
-});
-
-test('a new result starts at the top with focus on its heading', async ({ page }) => {
-  await openTemplate(page);
-  await page.getByRole('button', { name: 'Why?' }).click();
-  await page.getByRole('button', { name: 'Run again' }).click();
-  await expect(page.getByText(/The overall picture (is unchanged|moved)/)).toBeVisible({ timeout: 20_000 });
+test('a new brief starts at the top with focus on its heading', async ({ page }) => {
+  await openExample(page);
+  await page.getByText('Where this came from').scrollIntoViewIfNeeded();
+  await search(page, 'Meridian Bank');
   await expect(h1(page)).toBeInViewport();
   await expect(h1(page)).toBeFocused();
 });
 
-test('back, forward and stop never lose a readout', async ({ page }) => {
-  await openTemplate(page);
-  await askFor(page, 'look 180 days ahead');
-  await expect(h1(page)).toHaveText('Northwind Retail: 90 days and 180 days, side by side', { timeout: 20_000 });
-  await page.reload();
-  await expect(h1(page)).toHaveText('Northwind Retail: 90 days and 180 days, side by side');
+test('back, forward and stop never lose a brief', async ({ page }) => {
+  await openExample(page);
+  await search(page, 'Meridian Bank');
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible();
+  await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
   await page.goBack();
-  await expect(h1(page)).toHaveText('Know what is changing before you walk in');
+  await expect(h1(page)).toHaveText('Who or what are you looking into?');
   await page.goForward();
-  await expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible();
+  await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
   await page.route('**/api/runs/stream', () => undefined);
-  await page.getByRole('button', { name: 'Run again' }).click();
+  await box(page).fill('Halden Energy');
+  await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.getByRole('heading', { name: 'What it means for you' })).toBeVisible();
+  await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
 });
 
 test('damaged saved data does not lock anyone out', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => { localStorage.setItem('signal-engine:runs:v1', '[{"run_id":"x","readout":{},"model":{}}]'); localStorage.setItem('signal-engine:memory:v1', '"oops"'); });
-  await openTemplate(page);
+  await openExample(page);
 });
 
-test('the page opens on the composer', async ({ page }) => {
+test('a slow search never replaces what was opened since', async ({ page }) => {
+  await openExample(page);
+  await page.getByRole('button', { name: 'Signal Engine' }).click();
+  let answer = () => undefined as void;
+  await page.route('**/api/intent', async (r) => { await new Promise<void>((go) => { answer = go; }); await r.continue().catch(() => undefined); });
+  await box(page).fill('Halden Energy');
+  await page.keyboard.press('Enter');
+  await page.locator('.recent .open').click();
+  answer();
+  await page.waitForTimeout(500);
+  await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
+});
+
+test('the skip link moves focus without losing a running search', async ({ page }) => {
+  await page.route('**/api/runs/stream', () => undefined);
   await page.goto('/');
-  await page.waitForLoadState('networkidle');
-  await openSetup(page);
-  await expect(page.getByLabel('What are you walking into?')).toBeInViewport();
+  await page.getByRole('button', { name: 'See an example brief' }).click();
+  await expect(h1(page)).toHaveText('Reading up on Northwind Retail');
+  await page.locator('.skip').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#stage')).toBeFocused();
+  await expect(h1(page)).toHaveText('Reading up on Northwind Retail');
+});
+
+test('a link to a brief that is not here says so, and blocked storage does not stop the app', async ({ page }) => {
+  await page.goto('/?run=abc');
+  await expect(page.getByText('That brief is not saved in this browser.')).toBeVisible();
+  await page.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+  await openExample(page);
+  await expect(page.getByText('Your browser could not save this brief.')).toBeVisible();
 });

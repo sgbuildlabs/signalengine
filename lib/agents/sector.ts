@@ -22,13 +22,15 @@ function measured(type: string, readings: Reading[], days: number, url: string):
 
 async function industryFor(ctx: AgentContext): Promise<Industry | null> {
   if (ctx.mission.target_type === 'sector') return industryOfName(ctx.entity.name);
+  if (!isCompany(ctx.mission.target_type)) return null;
+  // Hospitals and private companies have no industry code on file, but their description names the trade.
+  const described = () => (ctx.entity.description ? industryOfName(ctx.entity.description) : null);
   const headers = secHeaders();
-  if (!isCompany(ctx.mission.target_type) || !headers) return null;
-  const cik = ctx.entity.cik ?? (await resolveCompany(ctx.entity.name, ctx.http, ctx.signal))?.cik;
-  if (!cik) return null;
+  const cik = ctx.entity.cik ?? (headers ? (await resolveCompany(ctx.entity.name, ctx.http, ctx.signal))?.cik : null);
+  if (!cik || !headers) return described();
   const { sic } = await fetchJson(ctx.http, `https://data.sec.gov/submissions/CIK${cik}.json`, submissionsSchema,
     { source: 'EDGAR', ttlSeconds: 6 * 3600, limit: SEC_LIMIT, headers, signal: ctx.signal });
-  return industryOfSic(sic);
+  return industryOfSic(sic) ?? described();
 }
 
 // ---------- Census Bureau: Business Trends and Outlook Survey ----------

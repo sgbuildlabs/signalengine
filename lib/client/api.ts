@@ -1,8 +1,7 @@
 import type { AppConfig } from '@/lib/client/config';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
-import type { EvidenceMode, Mission, Modification, Role, RunEvent, RunRecord, RunStatus } from '@/lib/types/contracts';
+import type { EvidenceMode, Mission, Role, RunEvent, RunRecord, RunStatus } from '@/lib/types/contracts';
 import type { IntentResult } from '@/lib/llm/intent-rules';
-import { applyChallenge } from '@/lib/pipeline/challenge';
 import { deleteLocalSubject, localMemory, localRuns, saveLocalRun } from './history';
 
 export class ApiError extends Error {
@@ -28,7 +27,7 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
 }
 const post = (path: string, body: unknown, signal?: AbortSignal) => call(path, { method: 'POST', body: JSON.stringify(body), signal });
 
-export const parseIntentRemote = async (text: string, role: Role): Promise<IntentResult> => (await post('/api/intent', { text, role })).json();
+export const parseIntentRemote = async (text: string, role: Role, signal?: AbortSignal): Promise<IntentResult> => (await post('/api/intent', { text, role }, signal)).json();
 
 export interface RunInput { mission: Mission; evidenceMode: EvidenceMode; onEvent(e: RunEvent): void; signal: AbortSignal }
 
@@ -51,7 +50,7 @@ async function streamRun(i: RunInput): Promise<RunRecord> {
     }
     if (done) break;
   }
-  if (!record) throw new ApiError('The connection dropped before the readout was ready. Please try again.');
+  if (!record) throw new ApiError('The connection dropped before the brief was ready. Please try again.');
   saveLocalRun(record);
   return record;
 }
@@ -95,7 +94,7 @@ async function queueRun(i: RunInput): Promise<RunRecord> {
         if (r.status === 'completed' && r.record) return r.record;
         if (r.status === 'failed') throw new ApiError(r.error ?? 'The run could not finish. Please try again.', 422);
       }
-      if (Date.now() - started > 15 * 60_000) throw new ApiError('This run is taking unusually long. It will appear under recent readouts when it finishes.');
+      if (Date.now() - started > 15 * 60_000) throw new ApiError('This run is taking unusually long. It will appear under recent briefs when it finishes.');
       await pause(1000, i.signal, wake);
     }
   } finally { if (channel) void supabase?.removeChannel(channel); }
@@ -103,10 +102,6 @@ async function queueRun(i: RunInput): Promise<RunRecord> {
 
 export const startRun = (config: AppConfig, input: RunInput) => (config.storage === 'supabase' ? queueRun(input) : streamRun(input));
 
-export async function challengeRun(config: AppConfig, base: RunRecord, modification: Modification): Promise<RunRecord> {
-  if (config.storage === 'supabase') return (await (await post('/api/runs/challenge', { run_id: base.run_id, ...modification })).json()).record;
-  return applyChallenge(base, modification, crypto.randomUUID(), new Date().toISOString());
-}
 export async function listRuns(config: AppConfig): Promise<RunRecord[]> {
   const runs: RunRecord[] = config.storage === 'supabase' ? (await (await call('/api/runs')).json()).runs : localRuns();
   return runs.filter((r) => !r.modification);
@@ -119,7 +114,7 @@ export async function getRunById(config: AppConfig, runId: string): Promise<RunR
     throw e;
   }
 }
-/** Removes every run on the same target, question and kind of evidence, over all time windows, and what was learned from them. */
+/** Removes every run on the same target and kind of evidence, and what was learned from them. */
 export async function removeSubject(config: AppConfig, run: RunRecord): Promise<void> {
   if (config.storage === 'supabase') await call(`/api/runs/${run.run_id}?scope=subject`, { method: 'DELETE' }); else deleteLocalSubject(run);
 }

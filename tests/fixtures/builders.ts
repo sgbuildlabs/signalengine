@@ -34,12 +34,6 @@ export function fakeHttp(handler: (url: URL, init: RequestInit) => Reply): { htt
   return { http, calls, waits };
 }
 
-/** GDELT timeline with one point per day for the past year, today's partial day included. */
-export const gdeltTimeline = (series: string, value: (daysAgo: number) => number) => ({
-  query_details: { title: '"example corp"', date_resolution: 'day' },
-  timeline: [{ series, data: Array.from({ length: 365 }, (_, i) => 364 - i).map((ago) => ({ date: `${iso(TODAY - ago * DAY).replaceAll('-', '')}T000000Z`, value: value(ago) })) }],
-});
-
 export const pageviews = (count: number, views: (daysAgo: number) => number | null) => ({
   items: Array.from({ length: count }, (_, i) => count - i).flatMap((ago) => {
     const v = views(ago);

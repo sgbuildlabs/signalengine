@@ -1,5 +1,7 @@
 # Module contract
 
+> History: this is the first build. The narrator, numeric validator, follow-up parser and cockpit it describes were removed in the redesign (see `PROGRESS.md`, M10).
+
 Types: `lib/types/contracts.ts`, keys/memory: `lib/types/keys.ts`, catalogs: `lib/catalog/*`.
 All modules use the `@/` alias, are strict TypeScript, and keep pure logic free of I/O, `Date.now()` and randomness
 (time and ids are passed in). Tests use `node:test` via tsx in `tests/*.test.ts`.

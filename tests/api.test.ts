@@ -5,6 +5,7 @@ import { GET as drain } from '../app/api/worker/drain/route';
 import { GET as list } from '../app/api/runs/route';
 import { POST as intent } from '../app/api/intent/route';
 import { DELETE as removeRoute } from '../app/api/runs/[runId]/route';
+import { QUESTIONS } from '../lib/catalog/missions';
 import { HttpError, readJson, throttle } from '../lib/api/http';
 import { parseMemory } from '../lib/api/schemas';
 import { emptyMemory } from '../lib/types/keys';
@@ -129,7 +130,7 @@ test('intent falls back to rules without a model', async () => {
   assert.equal(body.mission.target, 'Meridian Bank');
   assert.equal(body.method, 'rules');
 });
-test('removing a subject looks up the run and deletes by target, question and kind of evidence', async () => {
+test('removing a subject looks up the run and deletes it under every question ever asked about it', async () => {
   const realFetch = globalThis.fetch;
   const env = { SUPABASE_URL: 'https://db.example', SUPABASE_SERVICE_ROLE_KEY: 'k', ALLOW_SEED_USER: 'true', SEED_USER_ID: USER_A };
   Object.assign(process.env, env);
@@ -143,9 +144,12 @@ test('removing a subject looks up the run and deletes by target, question and ki
   const remove = () => removeRoute(new Request(`http://x/api/runs/${runId(1)}?scope=subject`, { method: 'DELETE' }), { params: Promise.resolve({ runId: runId(1) }) });
   try {
     assert.equal((await remove()).status, 200);
-    assert.deepEqual(deleted, ['delete_subject', { p_user_id: USER_A, p_entity: 'sample:northwind example', p_mission_type: 'growth' }]);
+    const calls = deleted.filter((d) => d !== 'delete_subject') as Array<Record<string, string>>;
+    assert.ok(calls.every((c) => c.p_user_id === USER_A && c.p_entity === 'sample:northwind example'));
+    assert.deepEqual(calls.map((c) => c.p_mission_type).sort(), Object.keys(QUESTIONS).sort());
+    deleted.length = 0;
     row = null;
     assert.equal((await remove()).status, 404);
-    assert.equal(deleted.length, 2);
+    assert.equal(deleted.length, 0);
   } finally { globalThis.fetch = realFetch; for (const k of Object.keys(env)) delete process.env[k]; }
 });

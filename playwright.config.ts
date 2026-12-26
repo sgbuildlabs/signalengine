@@ -18,6 +18,6 @@ export default defineConfig({
     url: 'http://localhost:3210/api/health',
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,
-    env: { SIGNAL_DEMO_DELAY: '0' },
+    env: { SIGNAL_DEMO_DELAY: '0', DEFAULT_EVIDENCE: 'demo' },
   },
 });

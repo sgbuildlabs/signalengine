@@ -1,3 +1,4 @@
+import { cleanTitle } from './text';
 import { SIGNALS } from '@/lib/catalog/signals';
 import { SOURCES } from '@/lib/catalog/sources';
 import type {
@@ -90,9 +91,9 @@ export function output(ctx: Pick<AgentContext, 'entity'>, measurements: Measurem
   const usable = measurements.filter((m) => Number.isFinite(m.value));
   const built = usable.map((m) => toSignal(ctx.entity.key, m));
   return {
-    status: usable.length === 0 ? 'no_data' : errors.length ? 'partial' : 'success',
+    status: usable.length === 0 && evidence.length === 0 ? 'no_data' : errors.length ? 'partial' : 'success',
     signals: built.map((b) => b.signal), series: built.map((b) => b.series),
-    evidence, errors: usable.length === 0 && errors.length === 0 ? ['no_results: nothing found'] : errors, records_examined: examined,
+    evidence, errors: usable.length === 0 && evidence.length === 0 && errors.length === 0 ? ['no_results: nothing found'] : errors, records_examined: examined,
   };
 }
 
@@ -132,72 +133,7 @@ export function countMeasurement(type: string, windows: Window[], counts: number
   };
 }
 
-// ---------- Text ----------
-/** Plain phrase safe to place between double quotes in a search query. */
-export const phrase = (s: string) => s.normalize('NFKC').replace(/["“”„\\\p{C}]/gu, ' ').replace(/\s+/g, ' ').trim();
-export const quoted = (s: string) => `"${phrase(s)}"`;
-
-export const cleanTitle = (s: string) => {
-  const t = s.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
-  return t.length > 180 ? `${t.slice(0, 177)}...` : t;
-};
-/** Links come from third parties; anything but http(s) must never reach an href. */
-export function safeUrl(raw: string | null | undefined): string | null {
-  try {
-    const u = new URL(raw ?? '');
-    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
-  } catch { return null; }
-}
-
-const SUFFIXES = new Set(['inc', 'incorporated', 'corp', 'corporation', 'co', 'company', 'companies', 'ltd', 'limited', 'plc', 'llc', 'llp', 'lp', 'sa', 'ag', 'nv', 'se', 'group', 'holdings', 'holding', 'com', 'the', 'de', 'new', 'adr']);
-/** Comparable words of a company or page name, without legal suffixes. */
-export function nameTokens(s: string): string[] {
-  const words = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    .replace(/\/[a-z]{2,3}\/?$/, '').replace(/\.com\b/g, ' com').replace(/['’.]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  while (words.length > 1 && SUFFIXES.has(words[words.length - 1])) words.pop();
-  if (words.length > 1 && words[0] === 'the') words.shift();
-  return words;
-}
-export const startsWithTokens = (full: string[], prefix: string[]) =>
-  prefix.length > 0 && prefix.length <= full.length && prefix.every((t, i) => full[i] === t);
-
-/** "The Boeing Company" -> "Boeing", "Nike, Inc." -> "Nike": the part of a company name that people actually write. */
-export function coreName(name: string): string {
-  const core = nameTokens(name).join(' ');
-  const same = (w: string[]) => w.length > 0 && nameTokens(w.join(' ')).join(' ') === core;
-  let words = phrase(name).replace(/[‘’]/g, "'").split(' ');
-  while (same(words.slice(0, -1))) words = words.slice(0, -1);
-  if (same(words.slice(1))) words = words.slice(1);
-  return words.join(' ').replace(/[^\p{L}\p{N}]+$/u, '');
-}
-
-const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Joining instructions, not news about the vendor: "held via Zoom", "using Microsoft Teams". */
-const CONFERENCING = /\b(?:(?:Microsoft|MS)\s+Teams|Google\s+Meet|(?:via|by|on|through|using|over)\s+(?:the\s+)?(?:Zoom(?:Gov)?|(?:Cisco\s+)?Webex))\b/gi;
-const COMPANY_CUE = /^(?:['’]s\b|,?\s+(?:Inc|Incorporated|Corp|Corporation|Co|Company|LLC|Ltd|PLC|N\.A|U\.?S\.?A?|International|Holdings|Group)\b)/i;
-
-/**
- * Picks the texts that name the target, as opposed to mentioning it in passing somewhere in a long document.
- * Looks at all texts together: if a company's name also turns up in lowercase ("visa", "target"), it is an ordinary
- * word, and then only "Visa Inc." and the like count, not "Visa Waiver Program".
- */
-export function aboutTarget(name: string, company: boolean, texts: string[]): boolean[] {
-  const words = (company ? coreName(name) : phrase(name).replace(/[‘’]/g, "'")).split(/[\s,&-]+/)
-    .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w, i) => w && !(company && i > 0 && /^and$/i.test(w)));
-  if (words.length === 0) return texts.map(() => false);
-  const parts = words.map(escaped);
-  // Themes may be typed in the singular or plural.
-  if (!company) parts.push(parts.pop()!.replace(/(?:ies|y)$/i, '(?:y|ies)').replace(/([^s)])s$|(?<=[^)])$/i, '$1s?'));
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('[\\s,.&-]+(?:and\\s+)?')}(?![\\p{L}\\p{N}])`, 'giu');
-  const isTool = phrase(name).replace(CONFERENCING, '').trim() === '';
-  const hits = texts.map((t) => {
-    const text = isTool ? t : t.replace(CONFERENCING, ' ');
-    return [...text.matchAll(pattern)].map((m) => ({ lower: m[0] === m[0].toLowerCase() && /\p{L}/u.test(m[0]), cue: COMPANY_CUE.test(text.slice(m.index + m[0].length)) }));
-  });
-  if (!company) return hits.map((h) => h.length > 0);
-  const ordinary = words.length === 1 && hits.some((h) => h.some((x) => x.lower));
-  return hits.map((h) => h.some((x) => !x.lower && (!ordinary || x.cue)));
-}
+export { aboutTarget, cleanTitle, coreName, nameTokens, phrase, quoted, safeUrl, startsWithTokens } from './text';
 
 /** Leave `supports` out when the item backs every signal of its source. */
 export const evidence = (source: SourceId, id: string, title: string, url: string, published: string | null, supports?: string[], highlight?: string): EvidenceItem =>

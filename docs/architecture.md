@@ -48,7 +48,6 @@ This document defines the TypeScript + Next.js + Supabase + Vercel architecture 
 ¦  ¦  +- llm-client.ts
 ¦  ¦  +- gemini-client.ts
 ¦  ¦  +- openai-client.ts
-¦  ¦  +- numeric-validator.ts
 ¦  +- realtime/
 ¦  ¦  +- run-events.ts
 ¦  +- jobs/
@@ -69,7 +68,7 @@ This document defines the TypeScript + Next.js + Supabase + Vercel architecture 
 - `orchestrator/*`: parse mission intent, select agents, dispatch in parallel, coordinate persistence, invoke deterministic model stack.
 - `model-stack/*`: only deterministic math. All numbers in outputs originate here.
 - `storage/*`: all reads/writes for runs, events, signals, beliefs, weights, forecasts, hypotheses, cache/rate limits/jobs.
-- `llm/*`: provider abstraction + structured extraction + narrative synthesis + numeric hallucination gate.
+- `llm/*`: provider abstraction + structured extraction of what a request is about.
 - `realtime/*`: append `run_events` rows with spec-compatible event kinds and payload columns.
 - `jobs/*`: queue lock/claim/retry and bounded-slice execution orchestration.
 
