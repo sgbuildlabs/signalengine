@@ -15,7 +15,7 @@ const event = (code: string, date: string, quote?: string): EvidenceItem => ({ i
 
 test('real companies get a headline about something that happened', () => {
   const headline = (k: string) => buildBrief(records[k]).headline;
-  assert.equal(headline('nike'), 'Nike’s revenue fell 11% last quarter and it is restructuring');
+  assert.equal(headline('nike'), 'Nike’s revenue fell 11% last quarter and it plans cuts or closures');
   assert.equal(headline('starbucks'), 'Starbucks’ revenue fell 4.5% last quarter while operating profit more than tripled');
   assert.equal(headline('jpmorgan'), 'The finance chief role is changing at JPMorgan and its revenue grew 8.1%');
   assert.equal(headline('kroger'), 'Kroger’s revenue grew 3% last quarter');
@@ -212,7 +212,9 @@ test('interest is news only outside its usual range, and one spike does not move
     r.series = [{ source: 'WIKIMEDIA', signal_type: 'public_attention', points: history.map((v, i) => ({ ts: new Date(Date.parse('2026-12-11') - (history.length - i) * 14 * 86_400_000).toISOString(), value: v })) }];
   }));
   assert.equal(views(509, [545, 506, 424, 425, 532, 608, 1343]).changes.length, 0);
-  const down = views(193, [233, 355, 258, 301, 429, 326, 267]).changes[0];
+  // Most pages dip by a quarter around the holidays.
+  assert.equal(views(193, [233, 355, 258, 301, 429, 326, 267]).changes.length, 0);
+  const down = views(120, [233, 355, 258, 301, 429, 326, 267]).changes[0];
   assert.equal(down.kind, 'interest_down');
   assert.doesNotMatch(down.soWhat, /More attention/);
 });

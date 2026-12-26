@@ -24,7 +24,13 @@ async function industryFor(ctx: AgentContext): Promise<Industry | null> {
   if (ctx.mission.target_type === 'sector') return industryOfName(ctx.entity.name);
   if (!isCompany(ctx.mission.target_type)) return null;
   // Hospitals and private companies have no industry code on file, but their description names the trade.
-  const described = () => (ctx.entity.description ? industryOfName(ctx.entity.description) : null);
+  // A charity or a city does many things, and the first one named is not its trade.
+  const place = /^(?:city|county|state|town|village) of\b/i.test(ctx.entity.name);
+  const charity = /\b(?:humanitarian|charitable organi[sz]ation|non-?profit|not-for-profit)\b/i.test(ctx.entity.description ?? '');
+  const described = () => {
+    const found = ctx.entity.description ? industryOfName(ctx.entity.description) : null;
+    return place || (charity && (found === 61 || found === 31)) ? null : found;
+  };
   const headers = secHeaders();
   const cik = ctx.entity.cik !== undefined ? ctx.entity.cik : (headers ? (await resolveCompany(ctx.entity.name, ctx.http, ctx.signal))?.cik : null);
   if (!cik || !headers) return described();

@@ -302,3 +302,13 @@ test('a partial match gives way to the firm that goes by that name, and is only 
   const unsure = await resolved('Tencent', 'client', (u) => sec(u, new Response('', { status: 404 })));
   assert.deepEqual([unsure.name, unsure.cik, unsure.maybe], ['Tencent', null, 'Tencent Music Entertainment']);
 });
+
+test('a small foreign share gives way to the private firm of that name', async () => {
+  const list = Array.from({ length: 5000 }, (_, i) => ({ cik_str: i + 1, ticker: `Q${i}`, title: `Zq${i} Inc` }));
+  list[4000] = { cik_str: 9002, ticker: 'VNTXF', title: 'Vanta Holdings Inc.' };
+  const page = { query: { pages: [{ ns: 0, title: 'Vanta (company)', index: 1, extract: 'Vanta is an American software company that sells compliance software.', pageprops: { 'wikibase-shortdesc': 'American software company' } }] } };
+  const right = await resolved('Vanta', 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : page));
+  assert.deepEqual([right.name, right.cik, right.ticker], ['Vanta', null, undefined]);
+  const unsure = await resolved('Vanta', 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : new Response('', { status: 404 })));
+  assert.deepEqual([unsure.name, unsure.cik, unsure.maybe], ['Vanta', null, 'Vanta Holdings Inc.']);
+});

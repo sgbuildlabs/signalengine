@@ -227,6 +227,8 @@ export interface FoundPage {
   /** The name as typed leads straight to this page, so everybody understands it. */
   direct: boolean;
 }
+/** Not a company, but an organisation all the same. */
+const PLACE = /^(?:city|county|state|town|village) of\b/i;
 const NO_PAGE: FoundPage = { title: null, description: null, topic: null, exists: false, direct: false };
 
 /** Looks a name up. With a listed company, only a page about that company will do. Throws when Wikipedia does not answer. */
@@ -257,7 +259,7 @@ export async function findWikipediaPage(target: string, targetType: TargetType, 
     if (!page) return NO_PAGE;
     return { title: page.title, description: isPast(page) ? null : summaryOf(page), topic: null, exists, direct: !!own && own.title === page.title };
   }
-  if (own && plausible(own, company)) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true };
+  if (own && (plausible(own, company) || (PLACE.test(typed) && plausible(own, false)))) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true };
   const found = await search();
   const title = pickTitle(typed, found, company);
   if (title) return { title, description: summaryOf(found.find((p) => p.title === title)!), topic: null, exists, direct: false };
@@ -370,6 +372,16 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
   /** null when Wikipedia did not answer, which is not the same as having no page. */
   const lookUp = () => findWikipediaPage(entity.name, targetType, http, signal, company?.title).catch(() => null);
   let page: FoundPage | null = null;
+  // Names of small foreign shares are often those of better known private firms, and such shares have no reports we can read.
+  let passedOver = false;
+  const rank = company ? rows.findIndex((x) => x.cik_str === Number(company!.cik)) : -1;
+  if (company && !company.byTicker && !hasLegalForm(typed) && rank >= LARGE_COMPANY_RANK && /^[A-Z]{4}[FY]$/.test(company.ticker)) {
+    let answered = true;
+    const own = await findWikipediaPage(typed, targetType, http, signal).catch(() => { answered = false; return null; });
+    if (!answered) { entity.maybe = written(company.title); company = null; }
+    else if (own?.title && nameTokens(plainTitle(own.title)).join(' ') === nameTokens(typed).join(' ')) { company = null; page = own; }
+    passedOver = !company;
+  }
   if (company && isGuess(typed, company)) {
     // Somebody else may go by exactly this name.
     let answered = true;
@@ -382,7 +394,7 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
   page ??= await lookUp();
   if (!company && page?.title) {
     // Its page often carries the fuller name the registry uses. Both must be the same organisation.
-    const listed = matchCompany(plainTitle(page.title), rows, true);
+    const listed = passedOver ? null : matchCompany(plainTitle(page.title), rows, true);
     if (listed && !listed.byTicker && isAbout({ title: page.title, extract: page.description ?? '' }, listed.title)) {
       company = listed;
       // The page may describe what the company used to be.

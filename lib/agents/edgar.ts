@@ -27,7 +27,7 @@ const conceptSchema = z.object({
   }))),
 });
 export type Fact = { start?: string; end: string; val: number; filed: string; accn?: string };
-export interface Quarter { start: number; end: number; value: number }
+export interface Quarter { start: number; end: number; value: number; /** Percent on a year earlier, both figures from the report that first gave this quarter. */ growth?: number }
 
 const EVENT_DAYS = 30;
 const EVENT_HISTORY = 12;
@@ -84,6 +84,18 @@ export function toQuarters(facts: Fact[]): Quarter[] {
       }
     }
   }
+  // Later reports restate a year ago. Growth compares two figures from one report, or it mixes the old basis with the new.
+  const byReport = new Map<string, Fact[]>();
+  for (const f of facts) if (f.accn && f.start && isQuarter(days(Date.parse(f.start), Date.parse(f.end)))) byReport.set(f.accn, [...(byReport.get(f.accn) ?? []), f]);
+  for (const report of [...byReport.values()].sort((a, b) => a[0].filed.localeCompare(b[0].filed))) {
+    // Only for the quarter a report is about. A corrected report replaces the first one; next year's does not.
+    const newest = report.reduce((max, f) => (f.end > max ? f.end : max), '');
+    for (const f of report.filter((x) => x.end === newest)) {
+      const q = quarters.get(Date.parse(f.end));
+      const prior = report.find((p) => { const gap = days(Date.parse(p.end), Date.parse(f.end)); return gap >= 350 && gap <= 380; });
+      if (q && prior && prior.val > 0) q.growth = (f.val / prior.val - 1) * 100;
+    }
+  }
   return [...quarters.values()].sort((a, b) => a.end - b.end);
 }
 
@@ -112,6 +124,7 @@ function consecutive<T extends { end: number }>(quarters: T[]): T[] {
 
 export function yearOnYear(quarters: Quarter[]): Array<{ end: number; value: number }> {
   return consecutive(quarters.flatMap((q) => {
+    if (q.growth !== undefined) return [{ end: q.end, value: q.growth }];
     const prior = quarters.find((p) => days(p.end, q.end) >= 350 && days(p.end, q.end) <= 380);
     return prior && prior.value > 0 ? [{ end: q.end, value: (q.value / prior.value - 1) * 100 }] : [];
   }));

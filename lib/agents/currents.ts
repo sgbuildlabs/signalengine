@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { type Headline, rankHeadlines } from './headlines';
+import { type Headline, newsPhrase, rankHeadlines } from './headlines';
 import { fetchJson, type HttpClient } from './http';
-import { coreName, phrase, plain } from './text';
+import { phrase, plain } from './text';
 
 const HOST = 'https://api.currentsapi.services';
 const newsSchema = z.object({ status: z.literal('ok'), news: z.array(z.object({ title: z.string(), url: z.string(), published: z.string().nullish(), description: z.string().nullish() })) });
@@ -13,8 +13,8 @@ const ENOUGH = 3;
 const COMPANY_PHRASES = ['Corp', 'Inc', 'CEO', 'stock', 'shares', 'stores', 'earnings'];
 
 /** Quoted, so that AND, OR, NOT and brackets inside a name stay plain words. */
-export function currentsUrl(name: string, company: boolean, filter: { category?: string } = {}, everyday = false): string | null {
-  const words = phrase(company ? coreName(name) : name).replace(/[^\p{L}\p{N}&'’.-]+/gu, ' ').trim();
+export function currentsUrl(name: string, company: boolean, filter: { category?: string } = {}, everyday = false, ticker?: string): string | null {
+  const words = phrase(company ? newsPhrase(name, ticker) : name).replace(/[^\p{L}\p{N}&'’.-]+/gu, ' ').trim();
   if (words.length < 2) return null;
   // "Target" alone brings back price targets and sales targets.
   const query = everyday ? COMPANY_PHRASES.map((p) => `"${words} ${p}"`).join(' OR ') : `"${words}"`;
@@ -36,10 +36,10 @@ export async function currentsHeadlines(name: string, company: boolean, http: Ht
     // "2026-03-24 12:05:00 +0000", always UTC.
     return news.map((n) => ({ title: n.title, url: n.url, description: n.description, seendate: (n.published ?? '').replace(/\D/g, '').slice(0, 14) }));
   };
-  const first = await ask(currentsUrl(name, company, { category: 'economy_business_finance' }));
+  const first = await ask(currentsUrl(name, company, { category: 'economy_business_finance' }, false, ticker));
   const picked = rankHeadlines(first, name, company, { ticker });
   if (picked.good >= ENOUGH) return picked.headlines;
   // Many English papers drop the accents. What the first request found is still worth showing when the second fails.
-  const more = await ask(currentsUrl(plain(name), company, {}, picked.everyday)).catch(() => []);
+  const more = await ask(currentsUrl(plain(name), company, {}, picked.everyday, ticker)).catch(() => []);
   return rankHeadlines([...first, ...more], name, company, { ticker }).headlines;
 }

@@ -1,4 +1,4 @@
-import { SOURCE_IDS, SOURCES } from '@/lib/catalog/sources';
+import { SOURCE_IDS, SOURCES, TOO_SHORT } from '@/lib/catalog/sources';
 import type {
   AgentResult, EvidenceMode, Mission, ResolvedEntity, SourceId, SourceOutcome, TargetType,
 } from '@/lib/types/contracts';
@@ -96,7 +96,7 @@ const MESSAGES: Record<IssueCode, string> = {
   no_account: 'No official open-source account was found for this company.',
   no_sector: 'We could not tell which industry this belongs to.',
   no_results: 'Nothing was found for this name.',
-  too_short: 'This name is too short to search for reliably.',
+  too_short: TOO_SHORT,
   rate_limited: 'This source has limited how often it can be asked. Try again later.',
   timeout: 'The source took too long to answer.',
   unavailable: 'The source could not be reached.',

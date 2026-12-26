@@ -40,3 +40,6 @@ export const GROUP_LABELS: Record<SourceGroup, string> = {
   community: 'Talent', regulation: 'Regulation', innovation: 'Innovation',
   contracts: 'Contracts', sector: 'Sector', vendors: 'Vendors',
 };
+
+/** Said by a record that was never searched, which is not the same as finding nothing. */
+export const TOO_SHORT = 'This name is too short to search for reliably.';

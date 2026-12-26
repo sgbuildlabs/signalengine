@@ -15,7 +15,7 @@ export function htmlToText(html: string): string {
 
 const MAX_QUOTE = 260;
 /** Full stops that do not end a sentence. */
-const ABBREVIATION = /(?:\b(?:Mr|Mrs|Ms|Dr|Jr|Sr|St|Inc|Corp|Co|Ltd|No|vs|approx|Messrs|Prof|Gen|U\.S|U\.K|N\.A|Ph\.D|[A-Z])\.)$/;
+const ABBREVIATION = /(?:\b(?:Mr|Mrs|Ms|Dr|Jr|Sr|St|Inc|Corp|Co|Ltd|No|vs|approx|Messrs|Prof|Gen|Bros|U\.S|U\.K|N\.A|Ph\.D|[A-Z])\.)$/;
 export function sentences(text: string): string[] {
   const out: string[] = [];
   let from = 0;

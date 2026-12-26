@@ -36,11 +36,12 @@ const ADVERT = new RegExp([
   'investor attention', 'what investors (?:need|should)', 'what you should know', '\\$[\\d,]+ invested in\\b', 'would be worth', 'dividend (?:yield|stocks?)', '(?:for|with) dividends', 'undervalued', 'overvalued', '(?:discounted|attractive|rich|cheap|stretched) valuation', 'valuation (?:looks|remains|is)\\b', 'stacks? up against', 'stocks (?:to|that|crashed)\\b', 'stock picks?', "stock .*what['’]s going on", 'can (?:it|they) rebound', 'growth opportunity', '\\bstocks?\\b.* vs\\.? ', ' vs\\.? .*\\bstocks?\\b', ': buy the\\b',
   '[\\d,]{3,} shares (?:of|in)\\b', 'shares (?:sold|bought|acquired) by', '(?:new|its) (?:position|holdings?) in', '(?:rep|sen)\\. .*(?:selling|buying) up to', 'insider (?:selling|buying|sold|bought)',
   'among hedge funds', 'history says', 'stock could', 'stock (?:just )?(?:did|made) something', "here['’]s what came next",
+  '(?:stock|share)holder alert', 'investigat(?:es|ing|ion).{0,20} potential claims', 'on behalf of .{0,40}(?:investors|(?:share|stock)holders)', 'encourages (?:all )?investors', 'who suffered losses', 'class action claims', 'opportunity to lead', '(?:maintains|reiterates|reaffirms) (?:its )?(?:a )?(?:buy|hold|sell|neutral|overweight|outperform)\\b', '(?:raises|lowers|cuts) price forecast', '(?:buy|hold|sell|neutral|outperform|overweight) rating', '(?:resets?|revises?|revamps?) .{0,40}(?:stock|share) (?:forecast|price)', "['’]?uninvestable", 'yielding dividend', '(?:etf|fund) declares', 'among (?:\\S+ ){0,2}anchor investors', 'market (?:size|growth|share), .*\\b(?:trends|cagr)',
   'headlines for the week', 'CVE-\\d{4}',
 ].join('|'), 'i');
 /** Help, reviews, lists and lab work: fine reading, but not news. */
-const NOT_NEWS = /^(?:how (?:to|do|can)\b|reviews?\b|(?:the )?(?:\d+ )?(?:best|top)\b|.*\b(?:top|best) \d+\b.*\branked\b|the world top \d+|\d+ (?:[\p{L}'’-]+ ){0,4}(?:ways|things|reasons|tips|chains|places)\b|what to watch|(?:building|creat(?:e|ing)|pars(?:e|ing)|securing|setting up|using|writing|deploy(?:ing)?) (?:an? )?.*\b(?:apex|api|app|widget|exports?|agents? with|python|node\.js|sql\w*)\b|frontiers \|)|\b(?:tutorial|step[- ]by[- ]step|hands-on|unboxing|cheat sheet|recipes?|quiz|crossword|node\.js|sqlite|mediation model|systematic review)\b/iu;
-const CLICKBAIT = /\b(?:need to know|you should|surprising|blunt message|a peek inside|what it means for you|timely move|spills? the beans|going viral|trolls?|here['’]s (?:why|how|what))\b/i;
+const NOT_NEWS = /^(?:letters?:|i (?:automated|built|made|tried)\b|.*\((?:19|20)\d\d\)$|.*\btwitter (?:review|reacts)|.*\buse this\b|how (?:to|do|can)\b|reviews?\b|(?:the )?(?:\d+ )?(?:best|top)\b|.*\b(?:top|best) \d+\b.*\branked\b|the world top \d+|\d+ (?:[\p{L}'’-]+ ){0,4}(?:ways|things|reasons|tips|chains|places)\b|what to watch|(?:building|creat(?:e|ing)|pars(?:e|ing)|securing|setting up|using|writing|deploy(?:ing)?) (?:an? )?.*\b(?:apex|api|app|widget|exports?|agents? with|python|node\.js|sql\w*)\b|frontiers \|)|\b(?:tutorial|step[- ]by[- ]step|hands-on|unboxing|cheat sheet|recipes?|quiz|crossword|node\.js|sqlite|mediation model|systematic review)\b/iu;
+const CLICKBAIT = /\b(?:check the map|before you buy|you still have options|need to know|you should|surprising|blunt message|a peek inside|what it means for you|timely move|spills? the beans|going viral|trolls?|here['’]s (?:why|how|what))\b/i;
 /** Crime, accidents and show business, where a theme is only the setting. */
 const INCIDENTAL = /\b(?:shooting|gunm[ae]n|gang|stabb\w+|police|murder\w*|ran into|crash(?:es|ed)? into|director|movies?|films?|actor|celebrit\w+|most popular stories)\b/i;
 
@@ -71,8 +72,13 @@ const ACTED_ON = /\b(?:fines|sues|accuses|joins)\s+$/i;
 const OTHERS = /^(?:\s+[\p{Lu}\d][\p{L}\p{N}.&-]*){0,2}\s+(?:Center|Centre|Arena|Stadium|Field|Park|Foundation|Partners|Shipping|University|College|Hospital|Racing|Dental|Zero|Date|Waiver|Bulletin|A\.S\.|S\.A\.|Bhd|Berhad|Tbk)(?![\p{L}\p{N}])/u;
 /** "GE Vernova:" or "GE Vernova’s": the longer name is the subject. */
 const LONGER_NAME = /^\s+\p{Lu}[\p{L}\p{N}-]+(?:\s+\p{Lu}[\p{L}\p{N}-]+)?(?::|['’]s?\s)/u;
+const LONGER_TICKER = /^(?!\s+(?:Class|Group|Holdings?|Inc|Corp|Co|Ltd|PLC|AG|SA|SE|NV)\b)(?:\s+\p{Lu}[\p{L}\p{N}&-]*){1,2}\s+\((?:[A-Z]{2,}[A-Za-z]*:\s?)?([A-Z]{1,5})\)/u;
+/** Listed separately since the group was split, and in the news far more. */
+const SPLIT_OFF = /^\s+(?:Vernova|Health ?Care)\b/;
+/** Code and self-published posts, not reporting. */
+const NOT_PRESS = /^(?:www\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com)$/;
 /** Words that complete a company's own name rather than start another: "Ford Motor", "Meta Platforms". */
-const OWN_WORDS = 'Air ?lines?|Airways|Motors?|Surgical|Technolog(?:y|ies)|Pharmaceuticals?|Aerospace|Energy|Foods|Brands|Stores|Financial|Platforms|Networks|Systems|Semiconductors?|Electronics';
+const OWN_WORDS = 'Mexican Grill|Air ?lines?|Airways|Motors?|Surgical|Technolog(?:y|ies)|Pharmaceuticals?|Aerospace|Energy|Foods|Brands|Stores|Financial|Platforms|Networks|Systems|Semiconductors?|Electronics';
 /**
  * "GE Vernova raises", "Citi Trends names": a capitalised word between the name and a verb makes a longer name, mostly somebody else's.
  * The verb is in small letters, so a Title Case Headline, where capitals say nothing, never matches. "Ford Europe" and "Google Cloud" are still them.
@@ -110,8 +116,8 @@ export function gdeltQuery(name: string): string | null {
 }
 
 /** null when the name is too short to search for. */
-export function headlinesUrl(name: string): string | null {
-  const query = gdeltQuery(coreName(name));
+export function headlinesUrl(name: string, ticker?: string): string | null {
+  const query = gdeltQuery(newsPhrase(name, ticker));
   return query && `https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({ query: `${query} sourcelang:english`, format: 'json', mode: 'artlist', timespan: `${NEWS_DAYS}d`, maxrecords: '50', sort: 'hybridrel' })}`;
 }
 
@@ -119,7 +125,7 @@ export function headlinesUrl(name: string): string | null {
 const readable = (s: string) => s.replace(/\s+/g, ' ')
   // "48 - year - old", "Third - Party", "10, 000", "( UNH )", "# 22"
   .replace(/(?<![\p{L}\p{N}])(\d+|\p{L}+) - (year|day|month|week|hour|minute|old|party|quarter|digit|percent|based|led|backed|run|owned|term|time|wide|free|level|era|high|low|up|off|in|out|to|of)(?![\p{L}\p{N}])/giu, '$1-$2').replace(/-(year|month|week|day|digital) - (?=\p{L})/giu, '-$1-').replace(/\b(pre|post|non|anti|multi|co|re|ex|self|mid) - (?=\p{L})/giu, '$1-')
-  .replace(/(\d) ?, (?=\d{3}(?!\d))/g, '$1,').replace(/\( (?=\S)/g, '(').replace(/(?<=\S) \)/g, ')').replace(/# (?=\d)/g, '#').replace(/ (['’]) (?=(?:s|t|re|ve|ll|d|m)\b)/g, '$1').replace(/ (?=[.,:;!?%](?:\s|$))/g, '').replace(/\s+[|–-]\s+(?!(?:what|how|why|here)\b)[^|–-]{2,40}$/i, '').trim();
+  .replace(/ By Investing\.com$/i, '').replace(/(\d) ?, (?=\d{3}(?!\d))/g, '$1,').replace(/\( (?=\S)/g, '(').replace(/(?<=\S) \)/g, ')').replace(/# (?=\d)/g, '#').replace(/ (['’]) (?=(?:s|t|re|ve|ll|d|m)\b)/g, '$1').replace(/ (?=[.,:;!?%](?:\s|$))/g, '').replace(/\s+[|–-]\s+(?!(?:what|how|why|here)\b)[^|–-]{2,40}$/i, '').trim();
 
 /** Capitals mean something only in a headline written like a sentence. */
 function isSentence(title: string): boolean {
@@ -128,22 +134,24 @@ function isSentence(title: string): boolean {
 }
 
 /** How much the title is about the name, from -2 to 3. undefined = not at all, or it is part of somebody else's name. strict: the name needs a company context. known: the summary confirms the company. */
-function mentionScore(title: string, pattern: RegExp, strict: boolean, known: boolean, stranger?: RegExp): number | undefined {
+function mentionScore(title: string, pattern: RegExp, strict: boolean, known: boolean, stranger?: RegExp, ticker?: string): number | undefined {
   const scores = [...title.matchAll(pattern)].flatMap((m) => {
     const before = title.slice(0, m.index);
     const after = title.slice(m.index + m[0].length);
     const possessive = /^['’]s?(?!\p{L})/u.test(after);
     const followed = FOLLOWED.test(after) || (/\band\s+$/i.test(before) && PLURAL_VERB.test(after));
     const cue = COMPANY_CUE.test(after);
-    if (stranger?.test(after)) return [];
+    if (stranger?.test(after) || (/^GE$/.test(m[0]) && SPLIT_OFF.test(after))) return [];
+    const shares = LONGER_TICKER.exec(after)?.[1];
+    if (shares && shares !== ticker?.toUpperCase() && !followed) return [];
     if (isLower(m[0]) || OTHERS.test(after) || NATURE.test(after) || (!followed && !cue && (LONGER_NAME.test(after) || LONGER_SUBJECT.test(after)))) return [];
     const first = CAPITAL_BEFORE.exec(before)?.[1];
     if (first && !LEADS_IN.test(first) && isSentence(title)) return [];
     // An amount or a count: "over 3M users".
     if (/^\d/.test(m[0]) && /^ \p{Ll}/u.test(after) && !followed && !possessive) return [];
     if (strict && !cue && !ACTED_ON.test(before) && !(NAME_PLACE.test(before) && (followed || known))) return [];
-    // "...: McKinsey" quotes the organisation. It is worth a place only when there is nothing better.
-    if (/[:–—]\s*$/.test(before) && /^(?: (?:report|study|survey|data|analysts?|says))?\W*$/i.test(after)) return [0];
+    // "...: McKinsey" and "..., Bank of America warns" only quote the organisation.
+    if (/[:–—,]\s*$/.test(before) && /^(?: (?:report|study|survey|data|analysts?|says|warns|finds|predicts))?\W*$/i.test(after)) return [-1];
     // The setting, not the subject: "a rant on Twitter", "filmed in an IKEA", "Ex-Microsoft engineer".
     if (/\b(?:(?:on|via|in an?)\s+|ex-)$/i.test(before) && !possessive && (!followed || /-$/.test(before))) return [-2];
     const wordsBefore = before.split(/\s+/).filter(Boolean).length;
@@ -157,15 +165,41 @@ function mentionScore(title: string, pattern: RegExp, strict: boolean, known: bo
   return scores.length > 0 ? Math.max(...scores) : undefined;
 }
 
+/** Another firm shares the first word: the summary gives its registered name, "Compass Pathways plc", and never this one alone. */
+function isLongerName(title: string, about: string, pattern: RegExp): boolean {
+  return [...title.matchAll(pattern)].some((m) => {
+    const next = /^\s+(\p{Lu}[\p{L}\p{N}-]+)/u.exec(title.slice(m.index + m[0].length))?.[1];
+    if (!next || NOT_OTHERS.test(next)) return false;
+    const rest = [...about.matchAll(pattern)].map((x) => about.slice(x.index + x[0].length));
+    const other = new RegExp(`^\\s+${escaped(next)}\\b`);
+    return rest.length > 0 && rest.every((x) => other.test(x)) && rest.some((x) => new RegExp(`^\\s+${escaped(next)}(?:\\s+\\p{Lu}[\\p{L}-]+)?,?\\s+(?:plc|Inc|Corp|Ltd|LLC|Co|N\\.V|S\\.A)\\b`, 'iu').test(x));
+  });
+}
+
+/** What may follow a company's name and still be that company. */
+const NOT_OTHERS = new RegExp(`^(?:${OWN_WORDS}|Inc|Corp|Corporation|Co|Company|Group|Holdings?|Ltd|PLC|LLC|AG|SA|SE|NV|Class)$`, 'i');
+
 const COMMON = new Set('the and for from with into over after amid its their this that has have are was were will but not out how why what who new says said may can than more report reports'.split(' '));
 /** The words that tell one story from another, cut short so that "warns" and "warning" agree. */
 const storyWords = (title: string, own: Set<string>) => new Set(plain(title).toLowerCase().replace(/(\d),(?=\d)/g, '$1').replace(/(\d) ?(?:million|m)\b/g, '$1m').replace(/(\d) ?(?:billion|bn|b)\b/g, '$1b')
-  .split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !COMMON.has(w) && !own.has(w)).map((w) => (/\d/.test(w) ? w : w.replace(/(?:ing|ed|es|s)$/, '').slice(0, 7))));
+  .split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !COMMON.has(w) && !own.has(w)).map((w) => (/\d/.test(w) ? w : w.replace(/(?:ing|ed|es|s)$/, '').slice(0, 6))));
 function sameStory(a: Set<string>, b: Set<string>): boolean {
   const shared = [...a].filter((w) => b.has(w)).length;
   const least = Math.min(a.size, b.size);
   return least > 0 && (shared === least || (shared >= 3 && shared / least >= 0.35));
 }
+
+/** Amounts say which event it is, "$8,037", where shared phrases may only be how a press office opens every notice. Years do not. */
+const amounts = (text: string) => new Set((text.replace(/(\d),(?=\d{3})/g, '$1').match(/(?<![\d.])\d{3,}(?![\d.]*\d)/g) ?? []).filter((n) => !/^(?:19|20)\d\d$/.test(n)));
+/** Two papers put it differently, but the summaries under the titles are about the same thing. */
+function sameReport(a: { about: Set<string>; amounts: Set<string> }, b: { about: Set<string>; amounts: Set<string> }): boolean {
+  return [...a.amounts].some((n) => b.amounts.has(n)) && [...a.about].filter((w) => b.about.has(w)).length >= 6;
+}
+
+/** One word and "Group" or "Holdings": the word alone is often somebody else. */
+const isGroupName = (name: string, ticker?: string) => (!ticker || /^[A-Z]{4}[FY]$/.test(ticker)) && /^\S+ (?:Group|Holdings?)(?: plc)?$/i.test(name.trim());
+/** What to ask a news service for: "Compass Group" in full, because other firms are called Compass, but "Ford" for Ford Motor Company. */
+export const newsPhrase = (name: string, ticker?: string) => (isGroupName(name, ticker) ? name.trim().replace(/ plc$/i, '') : coreName(name));
 
 /**
  * Scores each story for being about the target and useful to someone about to deal with it, and keeps the best telling of each.
@@ -194,12 +228,17 @@ export function rankHeadlines(articles: Article[], name: string, company: boolea
 
   const judge = ({ title, about }: { title: string; about: string }): number => {
     if (ADVERT.test(title)) return -9;
+    // A listed company has a longer name of its own: "Chipotle Mexican Grill, Inc."
+    if (company && !ticker && isLongerName(title, about, pattern)) return -9;
+    // The title says "Prudential", the summary says which.
+    if (stranger && [...about.matchAll(pattern)].some((m) => stranger.test(about.slice(m.index + m[0].length)))) return -9;
+    if (foreignForm && shortPattern && [...about.matchAll(shortPattern)].some((m) => foreignForm.test(about.slice(m.index + m[0].length)))) return -9;
     let mention: number | undefined;
     if (company) {
       if (SHOPPING.test(title)) return -9;
       // The summary under the headline often settles it: "Target Corp (NYSE: TGT) said...".
       const known = !!symbol?.test(about) || [...about.matchAll(pattern)].some((m) => !isLower(m[0]) && /^,?\s/.test(about.slice(m.index + m[0].length)) && COMPANY_CUE.test(about.slice(m.index + m[0].length)));
-      mention = mentionScore(title, pattern, strict, known, stranger);
+      mention = mentionScore(title, pattern, strict, known, stranger, ticker);
       const named = [...about.matchAll(pattern)].length > 0;
       // "United" is also a football club.
       if (mention === undefined && shortPattern && (named || short !== 'United')) mention = mentionScore(title, shortPattern, true, named, foreignForm);
@@ -229,14 +268,14 @@ export function rankHeadlines(articles: Article[], name: string, company: boolea
     const url = safeUrl(a.url);
     const title = readable(a.title);
     const score = judge(texts[i]);
-    if (!url || !title || score < GOOD - 1) return [];
+    if (!url || !title || score < GOOD - 1 || NOT_PRESS.test(new URL(url).hostname)) return [];
     const at = parseGdeltDate(a.seendate ?? '');
-    return [{ title, url, score, at, words: storyWords(title, own) }];
+    return [{ title, url, score, at, words: storyWords(title, own), about: storyWords(`${title} ${texts[i].about}`, own), amounts: amounts(`${title} ${texts[i].about}`) }];
   }).sort((a, b) => b.score - a.score);
   // Each story keeps all its tellings, best first. A version that matches two of them shows that they are one.
   let stories: Array<typeof kept> = [];
   for (const k of kept) {
-    const same = stories.filter((s) => s.some((x) => !(Math.abs(x.at - k.at) > SAME_EVENT_MS) && sameStory(x.words, k.words)));
+    const same = stories.filter((s) => s.some((x) => !(Math.abs(x.at - k.at) > SAME_EVENT_MS) && (sameStory(x.words, k.words) || sameReport(x, k))));
     if (same.length === 0) stories.push([k]);
     else {
       stories = stories.filter((s) => !same.slice(1).includes(s));

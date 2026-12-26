@@ -56,8 +56,10 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   // The reader's own browser may have reached the news service that did not answer our server.
   const reached = news.gdelt && brief.sources.failed.includes('GDELT');
   const showsGdelt = reached && !news.credit && news.lines.some((l) => l.source !== 'Hacker News');
-  const used = [names(brief.sources.used), news.credit && 'Currents News API', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
-  const checked = names([...brief.sources.other, ...(reached && !showsGdelt ? ['GDELT' as const] : [])]);
+  // Its discussions only stand in until headlines come.
+  const talks = news.lines.some((l) => l.source === 'Hacker News') || [...brief.changes, ...brief.more].some((f) => f.source === 'Hacker News');
+  const used = [names(brief.sources.used.filter((id) => id !== 'HACKERNEWS' || talks)), news.credit && 'Currents News API', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
+  const checked = names([...brief.sources.other, ...(talks || !brief.sources.used.includes('HACKERNEWS') ? [] : ['HACKERNEWS' as const]), ...(reached && !showsGdelt ? ['GDELT' as const] : [])]);
   const failed = names(brief.sources.failed.filter((id) => id !== 'GDELT' || !reached));
   return (
     <article className="brief">
@@ -130,6 +132,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
             {checked && <div><dt>Checked, nothing worth showing</dt><dd>{checked}</dd></div>}
             {brief.sources.empty.length > 0 && <div><dt>Had nothing under this name</dt><dd>{names(brief.sources.empty)}</dd></div>}
             {failed && <div><dt>Did not answer</dt><dd>{failed}</dd></div>}
+            {brief.sources.tooShort.length > 0 && <div><dt>Not checked, because the name is too short to search</dt><dd>{names(brief.sources.tooShort)}</dd></div>}
             {brief.sources.noIndustry && <div><dt>Not checked</dt><dd>Industry figures, because we could not tell which industry this is</dd></div>}
           </dl>
           <p className="note">Facts and figures are taken from these records and linked. The lines on what they usually mean, and the questions, are general guidance and not advice.</p>
