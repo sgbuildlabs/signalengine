@@ -7,7 +7,7 @@ import { displayName, findWikipediaTitle, matchCompany, resolveEntity } from '@/
 import { fedreg } from '@/lib/agents/fedreg';
 import { fred, parseFredCsv } from '@/lib/agents/fred';
 import { gdelt } from '@/lib/agents/gdelt';
-import { gdeltQuery, headlinesUrl } from '@/lib/agents/headlines';
+import { gdeltQuery, headlinesUrl, pickHeadlines } from '@/lib/agents/headlines';
 import { github, orgCandidates } from '@/lib/agents/github';
 import { hackernews, monthWindows } from '@/lib/agents/hackernews';
 import { outcomeOf, runAgents } from '@/lib/agents';
@@ -319,23 +319,42 @@ test('GDELT: queries carry no operators', () => {
 });
 
 // ---------- Currents ----------
-test('Currents: headlines about the target, a second page only when needed, the key only in the header', async () => {
-  const item = (title: string, i: number) => ({ id: 'x', title, url: `https://news.example/${i}`, published: '2026-06-09 10:15:00 +0000' });
-  const net = fakeHttp((url) => ({ status: 'ok', news: url.searchParams.get('page_number') === '1' ? [item('Example Corp opens a plant', 0), ...Array.from({ length: 19 }, (_, i) => item(`Markets close ${i}`, i + 1))] : [item('Example Corp hires', 30)] }));
+const story = (title: string, i: number) => ({ id: 'x', title, url: `https://news.example/${i}`, published: '2026-06-09 10:15:00 +0000' });
+const withKey = async (body: () => Promise<void>) => { process.env.CURRENTS_API_KEY = 'secret-key'; try { await body(); } finally { delete process.env.CURRENTS_API_KEY; } };
+const titles = async (name: string, company: boolean, net: ReturnType<typeof fakeHttp>) => (await currentsHeadlines(name, company, net.http))!.map((h) => h.title);
+
+test('Currents: a company gets business stories first, others only to fill up, the key only in the header', async () => {
+  const net = fakeHttp((url) => ({ status: 'ok', news: url.searchParams.get('category') === 'economy_business_finance' ? [story('Example profit falls', 1), story('Markets close', 2)]
+    : [story('Example shoe lands', 3), story('Example profit falls', 1), story('Example shirt lands', 4), story('Example hat lands', 5)] }));
   assert.equal(await currentsHeadlines('Example', true, net.http), null, 'no key, no request');
   assert.equal(net.calls.length, 0);
-  process.env.CURRENTS_API_KEY = 'secret-key';
-  try {
-    assert.deepEqual(await currentsHeadlines('Example Corp', true, net.http), [
-      { title: 'Example Corp opens a plant', url: 'https://news.example/0', date: '2026-06-09T10:15:00.000Z' }, { title: 'Example Corp hires', url: 'https://news.example/30', date: '2026-06-09T10:15:00.000Z' }]);
+  await withKey(async () => {
+    assert.deepEqual(await titles('Example Corp', true, net), ['Example profit falls', 'Example shoe lands', 'Example shirt lands']);
     assert.equal(net.calls.length, 2);
     assert.ok(net.calls.every((c) => !c.url.href.includes('secret-key') && new Headers(c.init.headers).get('authorization') === 'Bearer secret-key'));
-    const enough = fakeHttp(() => ({ status: 'ok', news: Array.from({ length: 20 }, (_, i) => item(`Example news ${i}`, i)) }));
-    assert.equal((await currentsHeadlines('Example', true, enough.http))!.length, 5);
+    const enough = fakeHttp(() => ({ status: 'ok', news: Array.from({ length: 20 }, (_, i) => story(`Example news ${i}`, i)) }));
+    assert.equal((await titles('Example', true, enough)).length, 5);
     assert.equal(enough.calls.length, 1);
-    await assert.rejects(currentsHeadlines('Example', true, fakeHttp(() => new Response('{}', { status: 429 })).http), { kind: 'rate_limited' });
-    await assert.rejects(currentsHeadlines('Example', true, fakeHttp(() => new Response('{}', { status: 401 })).http), { status: 401 });
-  } finally { delete process.env.CURRENTS_API_KEY; }
+  });
+});
+test('Currents: a topic is not limited to business, and turns the page only when there is one', () => withKey(async () => {
+  const paged = fakeHttp((url) => ({ status: 'ok', news: url.searchParams.get('page_number') ? [story('Robotics grows', 30)] : Array.from({ length: 20 }, (_, i) => story(`Markets ${i}`, i)) }));
+  assert.deepEqual(await titles('Robotics', false, paged), ['Robotics grows']);
+  assert.ok(paged.calls.every((c) => !c.url.searchParams.has('category')));
+  const short = fakeHttp(() => ({ status: 'ok', news: [story('Robotics grows', 1)] }));
+  assert.equal((await titles('Robotics', false, short)).length, 1);
+  assert.equal(short.calls.length, 1);
+}));
+test('Currents: a refusal is reported, but a failed second request keeps the first', () => withKey(async () => {
+  const refuse = (status: number) => currentsHeadlines('Example', true, fakeHttp(() => new Response('{}', { status })).http);
+  await assert.rejects(refuse(429), { kind: 'rate_limited' });
+  await assert.rejects(refuse(401), { status: 401 });
+  assert.deepEqual(await titles('Example', true, fakeHttp((url) => (url.searchParams.has('category') ? { status: 'ok', news: [story('Example profit falls', 1)] } : new Response('{}', { status: 500 })))), ['Example profit falls']);
+}));
+test('shopping offers are not company news, but mergers and results are', () => {
+  const keep = ['Example nears $2 billion deal for rival', 'Example Black Friday sales beat forecasts', 'Example stock is 40% off its high', 'Example cuts prices'];
+  const drop = ['Example Office 2019 is on sale for only $19.97', '18 best Example Boxing Day deals: save up to 40%', 'Example promo codes for June', 'Get $50 off Example shoes'];
+  assert.deepEqual(pickHeadlines([...keep, ...drop].map((title, i) => ({ title, url: `https://news.example/${i}` })), 'Example', true).map((h) => h.title), keep);
 });
 test('Currents: names stay names in the query', () => {
   const q = (name: string) => new URL(currentsUrl(name, true)!).searchParams.get('query');
