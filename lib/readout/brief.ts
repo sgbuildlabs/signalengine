@@ -416,7 +416,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const host = (e: EvidenceItem) => { try { return new URL(e.url).hostname.replace(/^www\./, ''); } catch { return 'News'; } };
   return {
     name, topic, about, headline, changes, questions, tiles: topic ? [] : tilesOf(r).slice(0, 3), more,
-    summary: unread ? 'The US filings service, where most company facts come from, did not answer. Check again in a few minutes.' : !top || top.points < MIN_ROW + 1 ? 'The public records we check show no big change in the past six months. Recent news and the questions here are the best place to start.' : changes.slice(0, headline === top.lead ? 1 : 2).map((f) => f.soWhat).join(' '),
+    summary: unread && r.sources.some((s) => s.source === 'EDGAR' && /^Not connected/.test(s.message ?? '')) ? 'This copy of the site is not set up to read company filings, where most company facts come from.' : unread ? 'The US filings service, where most company facts come from, did not answer. Check again in a few minutes.' : !top || top.points < MIN_ROW + 1 ? 'The public records we check show no big change in the past six months. Recent news and the questions here are the best place to start.' : changes.slice(0, headline === top.lead ? 1 : 2).map((f) => f.soWhat).join(' '),
     news: [...r.evidence.filter((e) => e.source === 'GDELT').map((e) => ({ ...line(e), source: host(e) })), ...(topic ? r.evidence.filter((e) => e.source === 'HACKERNEWS' && e.published_at).map(line) : [])].slice(0, 5),
     around: industry(r).filter((c) => !facts.some((f) => f.id === c.type)).map((c) => ({ text: c.text, source: provider('SECTOR'), url: c.url, date: c.date })),
     suppliers: topic ? null : suppliersOf(r, name), gap: gapOf(r, name, topic, failed),

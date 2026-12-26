@@ -25,7 +25,8 @@ is not in the repo or Drive; the design docs restate its rules).
   - Filings are opened and quoted; results releases newer than the last report replace older figures; foreign companies' yearly accounts are read.
   - Checked with live SEC, USAspending, Federal Register, GitHub, Census and BLS data on about 35 names.
   - An independent review found 24 problems (wrong company, wrong CEO news, quarter-on-quarter growth shown as yearly, others). All were fixed, most with a test.
-  - Not checked here because this environment blocks them: Wikipedia, Hacker News and GDELT, including the browser asking GDELT.
+  - Checked on the preview deployment: Wikipedia and Hacker News answer. GDELT timed out for all three names, so news is the weak spot; the Federal Register refused two of three requests (HTTP 403).
+  - Not confirmed: GDELT answering a reader's own browser.
 
 ## Decisions
 - The brief is worked out from the saved run when shown, so older runs follow new wording. No database change was needed.

@@ -138,6 +138,8 @@ test('silence from the main source is not reported as nothing happening', () => 
   const b = buildBrief(change(records.nike, (r) => { r.evidence = []; r.raw_signals = []; r.series = []; r.sources = r.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'failed' } : s)); }));
   assert.equal(b.headline, 'Could not read company filings for Nike this time');
   assert.doesNotMatch(b.summary, /no big change/);
+  const unset = buildBrief(change(records.nike, (r) => { r.evidence = []; r.raw_signals = []; r.series = []; r.sources = r.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'failed', message: 'Not connected yet. It needs a one-time setup before it can be used.' } : s)); }));
+  assert.match(unset.summary, /not set up/);
 });
 
 test('names keep their usual spelling', () => {
