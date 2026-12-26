@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isCompany } from '@/lib/catalog/sources';
+import { recordName } from './entity';
 import { fetchJson, type HttpOptions } from './http';
 import { type Agent, AgentIssue, coreName, DAY, evidence, isoDate, MIN_HISTORY, nameTokens, output, phrase, startsWithTokens } from './shared';
 
@@ -60,9 +61,8 @@ const money = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)} billion` : n 
 
 export const usaspending: Agent = async (ctx) => {
   if (!isCompany(ctx.mission.target_type)) throw new AgentIssue('not_applicable', 'contracts are awarded to companies only');
-  // Contracts are signed in the full name: "International Business Machines", never "IBM".
   const legal = ctx.entity.legal_name;
-  const company = legal && ctx.entity.name.length <= 4 && !startsWithTokens(nameTokens(legal), nameTokens(ctx.entity.name)) ? legal : ctx.entity.name;
+  const company = recordName(ctx.entity);
   const name = phrase(coreName(company));
   // The search looks inside words and insists on three characters.
   if (name.length < 3) throw new AgentIssue('too_short', 'search phrase too short');

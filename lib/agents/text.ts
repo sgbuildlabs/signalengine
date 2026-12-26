@@ -20,7 +20,7 @@ const SUFFIXES = new Set(['inc', 'incorporated', 'corp', 'corporation', 'co', 'c
 /** Comparable words of a company or page name, without legal suffixes. */
 export function nameTokens(s: string): string[] {
   const words = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    .replace(/\/[a-z]{2,3}\/?$/, '').replace(/\.com\b/g, ' com').replace(/['’.]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    .replace(/\/\s*[a-z]{2,3}\/?$/, '').replace(/\.com\b/g, ' com').replace(/['’.]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   while (words.length > 1 && SUFFIXES.has(words[words.length - 1])) words.pop();
   if (words.length > 1 && words[0] === 'the') words.shift();
   return words;
@@ -38,10 +38,27 @@ export function coreName(name: string): string {
   return words.join(' ').replace(/[^\p{L}\p{N}]+$/u, '');
 }
 
-const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Joining instructions, not news about the vendor: "held via Zoom", "using Microsoft Teams". */
 const CONFERENCING = /\b(?:(?:Microsoft|MS)\s+Teams|Google\s+Meet|(?:via|by|on|through|using|over)\s+(?:the\s+)?(?:Zoom(?:Gov)?|(?:Cisco\s+)?Webex))\b/gi;
-const COMPANY_CUE = /^(?:['’]s\b|,?\s+(?:Inc|Incorporated|Corp|Corporation|Co|Company|LLC|Ltd|PLC|N\.A|U\.?S\.?A?|International|Holdings|Group)\b)/i;
+export const COMPANY_CUE = /^(?:['’]s\b|,?\s+(?:Inc|Incorporated|Corp|Corporation|Co|Company|LLC|Ltd|PLC|N\.A|U\.?S\.?A?|International|Holdings|Group)\b)/i;
+
+/** Without accents, because papers write both "Nestlé" and "Nestle". Latin letters only: in Japanese the marks make a different letter. */
+export const plain = (s: string) => s.normalize('NFD').replace(/(?<=\p{Script=Latin}\p{M}*)\p{M}/gu, '').normalize('NFC');
+
+/** Finds a company name or a theme in plain() text. null when the name holds no letters or digits. */
+export function namePattern(name: string, company: boolean): RegExp | null {
+  const words = plain(company ? coreName(name) : phrase(name).replace(/[‘’]/g, "'")).split(/[\s,&-]+/)
+    .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w, i) => w && !(company && i > 0 && /^and$/i.test(w)));
+  if (words.length === 0) return null;
+  const parts = words.map(escaped);
+  // Themes may be typed in the singular or plural.
+  if (!company) parts.push(parts.pop()!.replace(/(?:ies|y)$/i, '(?:y|ies)').replace(/([^s)])s$|(?<=[^)])$/i, '$1s?'));
+  // "$3M" and "1.3M" are amounts, not 3M.
+  const amount = /^\d/.test(words[0]) ? '(?<!\\p{Sc}\\s?|\\d[.,])' : '';
+  return new RegExp(`(?<![\\p{L}\\p{N}])${amount}${parts.join('[\\s,.&-]+(?:and\\s+)?')}(?![\\p{L}\\p{N}])`, 'giu');
+}
+export const isLower = (s: string) => s === s.toLowerCase() && /\p{L}/u.test(s);
 
 /**
  * Picks the texts that name the target, as opposed to mentioning it in passing somewhere in a long document.
@@ -49,20 +66,14 @@ const COMPANY_CUE = /^(?:['’]s\b|,?\s+(?:Inc|Incorporated|Corp|Corporation|Co|
  * word, and then only "Visa Inc." and the like count, not "Visa Waiver Program".
  */
 export function aboutTarget(name: string, company: boolean, texts: string[]): boolean[] {
-  const words = (company ? coreName(name) : phrase(name).replace(/[‘’]/g, "'")).split(/[\s,&-]+/)
-    .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w, i) => w && !(company && i > 0 && /^and$/i.test(w)));
-  if (words.length === 0) return texts.map(() => false);
-  const parts = words.map(escaped);
-  // Themes may be typed in the singular or plural.
-  if (!company) parts.push(parts.pop()!.replace(/(?:ies|y)$/i, '(?:y|ies)').replace(/([^s)])s$|(?<=[^)])$/i, '$1s?'));
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('[\\s,.&-]+(?:and\\s+)?')}(?![\\p{L}\\p{N}])`, 'giu');
+  const pattern = namePattern(name, company);
+  if (!pattern) return texts.map(() => false);
   const isTool = phrase(name).replace(CONFERENCING, '').trim() === '';
   const hits = texts.map((t) => {
-    const text = isTool ? t : t.replace(CONFERENCING, ' ');
-    return [...text.matchAll(pattern)].map((m) => ({ lower: m[0] === m[0].toLowerCase() && /\p{L}/u.test(m[0]), cue: COMPANY_CUE.test(text.slice(m.index + m[0].length)) }));
+    const text = plain(isTool ? t : t.replace(CONFERENCING, ' '));
+    return [...text.matchAll(pattern)].map((m) => ({ lower: isLower(m[0]), cue: COMPANY_CUE.test(text.slice(m.index + m[0].length)) }));
   });
   if (!company) return hits.map((h) => h.length > 0);
-  const ordinary = words.length === 1 && hits.some((h) => h.some((x) => x.lower));
+  const ordinary = !/[\s,&-]/.test(coreName(name)) && hits.some((h) => h.some((x) => x.lower));
   return hits.map((h) => h.some((x) => !x.lower && (!ordinary || x.cue)));
 }
-

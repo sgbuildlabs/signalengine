@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isCompany } from '@/lib/catalog/sources';
 import type { EvidenceItem } from '@/lib/types/contracts';
+import { recordName } from './entity';
 import { fetchJson } from './http';
 import {
   type Agent, aboutTarget, coreName, countMeasurement, countWindows, DAY, evidence, isoDate, output, quoted, safeUrl, startOfDay, trailingWindows, windowDays,
@@ -22,7 +23,8 @@ export const fedreg: Agent = async (ctx) => {
   const days = windowDays(ctx.mission.horizon_days);
   const windows = trailingWindows(startOfDay(ctx.now), days, HISTORY);
   const company = isCompany(ctx.mission.target_type);
-  const term = quoted(company ? coreName(ctx.entity.name) : ctx.entity.name);
+  const name = recordName(ctx.entity);
+  const term = quoted(company ? coreName(name) : name);
   const found: Doc[][] = [];
   let cut = false;
   const { counts: answered, issue } = await countWindows(windows, async (w, i) => {
@@ -40,7 +42,7 @@ export const fedreg: Agent = async (ctx) => {
   });
   // The search covers full texts, where a name is mostly a footnote or a dial-in instruction. Title and summary say what a document is about.
   const docs = found.slice(0, answered.length);
-  const about = aboutTarget(ctx.entity.name, company, docs.flat().map((d) => `${d.title}\n${d.abstract ?? ''}`));
+  const about = aboutTarget(name, company, docs.flat().map((d) => `${d.title}\n${d.abstract ?? ''}`));
   const relevant = docs.map((list, w) => {
     const offset = docs.slice(0, w).reduce((n, l) => n + l.length, 0);
     return list.filter((_, i) => about[offset + i]);

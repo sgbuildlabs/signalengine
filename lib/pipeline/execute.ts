@@ -1,4 +1,5 @@
-import { outcomeOf, resolveEntity, runAgents } from '@/lib/agents';
+import { defaultHttp, outcomeOf, resolveEntity, runAgents } from '@/lib/agents';
+import { pageFor } from '@/lib/agents/entity';
 import type { HttpClient } from '@/lib/agents/http';
 import { SOURCES } from '@/lib/catalog/sources';
 import { runModelStack } from '@/lib/model-stack';
@@ -64,6 +65,12 @@ export async function executeRun(input: {
   });
   await tail;
   checkpoint();
+  // Wikipedia did not answer at first but did when its agent asked. That reply is remembered, so this costs nothing.
+  const wiki = results.find((r) => r.agent === 'WIKIMEDIA')?.status;
+  if (input.evidenceMode === 'live' && entity.wikipedia_title === undefined && (wiki === 'success' || wiki === 'partial' || wiki === 'no_data')) {
+    const page = await pageFor(entity, mission.target_type, input.http ?? defaultHttp(), AbortSignal.timeout(3_000)).catch(() => null);
+    if (page) { entity.wikipedia_title = page.title; if (page.title) entity.description = page.description; }
+  }
 
   const sources = results.map(outcomeOf);
   const raw_signals = results.flatMap((r) => r.signals);

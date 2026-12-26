@@ -30,8 +30,8 @@ const post = (path: string, body: unknown, signal?: AbortSignal) => call(path, {
 
 export const parseIntentRemote = async (text: string, role: Role, signal?: AbortSignal): Promise<IntentResult> => (await post('/api/intent', { text, role }, signal)).json();
 
-/** Headlines from our server's news service. Empty when it is not set up or did not answer. */
-export const getHeadlines = async (name: string, topic: boolean, signal: AbortSignal): Promise<Headline[]> => (await (await post('/api/news', { name, topic }, signal)).json()).headlines;
+/** Headlines from our server's news service. answered is false when it is not set up or did not reply. */
+export const getHeadlines = async (name: string, topic: boolean, signal: AbortSignal, ticker?: string | null): Promise<{ headlines: Headline[]; answered: boolean }> => (await post('/api/news', { name, topic, ticker }, signal)).json();
 
 export interface RunInput { mission: Mission; evidenceMode: EvidenceMode; onEvent(e: RunEvent): void; signal: AbortSignal }
 

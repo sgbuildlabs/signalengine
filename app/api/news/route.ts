@@ -8,7 +8,7 @@ import { isSupabaseConfigured } from '@/lib/storage/config';
 import { getUserFromRequest } from '@/lib/supabase/server';
 
 export const maxDuration = 30;
-const body = z.object({ name: z.string().trim().min(1).max(200), topic: z.boolean() });
+const body = z.object({ name: z.string().trim().min(1).max(200), topic: z.boolean(), ticker: z.string().trim().max(12).nullish() });
 
 /** Headlines for a brief on screen. Asked for each time and never stored, because the news plan does not include keeping them. */
 export async function POST(req: Request) {
@@ -16,13 +16,14 @@ export async function POST(req: Request) {
     const user = isSupabaseConfigured() ? await getUserFromRequest(req) : undefined;
     if (user === null) throw new HttpError(401, 'Please sign in to continue.');
     throttle(req, 'news', 10, user?.id);
-    const { name, topic } = body.parse(await readJson(req));
+    const { name, topic, ticker } = body.parse(await readJson(req));
     const http = createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter() });
-    const headlines = await currentsHeadlines(name, !topic, http, req.signal).catch((e: unknown) => {
+    const headlines = await currentsHeadlines(name, !topic, http, req.signal, ticker || undefined).catch((e: unknown) => {
       // Names the service and the problem, never the key or the name searched for.
       console.warn(`[source] CURRENTS failed: ${e instanceof Error ? e.message : 'unknown'}`);
       return null;
     });
-    return NextResponse.json({ ok: true, headlines: headlines ?? [] }, { headers: { 'Cache-Control': 'no-store' } });
+    // "No answer" and "nothing about this name" are different things to tell a reader.
+    return NextResponse.json({ ok: true, headlines: headlines ?? [], answered: headlines !== null }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return fail(error); }
 }

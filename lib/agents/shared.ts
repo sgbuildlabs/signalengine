@@ -90,10 +90,14 @@ export function toSignal(entityKey: string, m: Measurement): { signal: Signal; s
 export function output(ctx: Pick<AgentContext, 'entity'>, measurements: Measurement[], evidence: EvidenceItem[], errors: string[], examined: number): AgentOutput {
   const usable = measurements.filter((m) => Number.isFinite(m.value));
   const built = usable.map((m) => toSignal(ctx.entity.key, m));
+  const nothing = usable.length === 0 && evidence.length === 0;
+  // Nothing found because the source stopped answering is not the same as nothing there.
+  const failure = nothing ? errors.find((e) => !e.startsWith('incomplete')) : undefined;
+  if (failure) errors = [failure, ...errors.filter((e) => e !== failure)];
   return {
-    status: usable.length === 0 && evidence.length === 0 ? 'no_data' : errors.length ? 'partial' : 'success',
+    status: failure ? statusFor(failure.split(':')[0] as IssueCode) : nothing ? 'no_data' : errors.length ? 'partial' : 'success',
     signals: built.map((b) => b.signal), series: built.map((b) => b.series),
-    evidence, errors: usable.length === 0 && evidence.length === 0 && errors.length === 0 ? ['no_results: nothing found'] : errors, records_examined: examined,
+    evidence, errors: nothing && errors.length === 0 ? ['no_results: nothing found'] : errors, records_examined: examined,
   };
 }
 

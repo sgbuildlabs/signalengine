@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { missionSchema, QUESTIONS, ROLES, SITUATIONS, TARGET_TYPES } from '@/lib/catalog/missions';
 import type { Role } from '@/lib/types/contracts';
-import { cleanIntentText, completeMission, describeFacts, parseIntentRules, readFacts, readGoal, type IntentFacts, type IntentResult } from './intent-rules';
+import { cleanIntentText, completeMission, describeFacts, parseIntentRules, readFacts, readGoal, readPair, type IntentFacts, type IntentResult } from './intent-rules';
 import type { LLMClient } from './llm-client';
 
 export { parseIntentRules, type IntentResult } from './intent-rules';
@@ -43,7 +43,9 @@ const known = <T extends string>(v: T | 'unspecified'): T | null => (v === 'unsp
 /** Uses the model when one is configured; any failure or doubtful answer falls back to the rules. */
 export async function parseIntent(text: string, fallback: Role, llm: LLMClient | null): Promise<IntentResult> {
   const rules = () => parseIntentRules(text, fallback);
-  const userText = cleanIntentText(text);
+  const pair = readPair(text);
+  const first = pair?.[0] ?? text;
+  const userText = cleanIntentText(first);
   if (!llm || !userText) return rules();
   try {
     const response = await llm.complete({
@@ -57,7 +59,7 @@ export async function parseIntent(text: string, fallback: Role, llm: LLMClient |
     const words = normalise(target);
     if (!words.trim() || words.trim().split(' ').length > 8 || !normalise(userText).includes(words)) return rules();
 
-    const said = readFacts(text);
+    const said = readFacts(first);
     const facts: IntentFacts = {
       target,
       targetType: known(reply.data.target_type),
@@ -68,7 +70,7 @@ export async function parseIntent(text: string, fallback: Role, llm: LLMClient |
       question: known(reply.data.business_question),
     };
     const mission = missionSchema.safeParse(completeMission(facts, fallback));
-    return mission.success ? { mission: mission.data, understood: describeFacts(facts), method: 'llm', goal: readGoal(text, target) } : rules();
+    return mission.success ? { mission: mission.data, understood: describeFacts(facts), method: 'llm', goal: readGoal(first, target, facts.role), versus: pair?.[1] ?? null } : rules();
   } catch {
     return rules();
   }
