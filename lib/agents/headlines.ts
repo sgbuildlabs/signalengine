@@ -15,7 +15,7 @@ export interface Headline { title: string; url: string; date: string | null }
 const NEWS_DAYS = 30;
 const MAX_HEADLINES = 5;
 
-/** "20261210T000000Z" -> epoch ms */
+/** "20261210T000000Z" or "20261210000000" -> epoch ms */
 export function parseGdeltDate(s: string): number {
   const m = /^(\d{4})(\d{2})(\d{2})T?(\d{2})?(\d{2})?(\d{2})?Z?$/.exec(s);
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) : NaN;

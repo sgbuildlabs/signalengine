@@ -3,6 +3,7 @@ import { before, mock, test } from 'node:test';
 import { POST as stream } from '../app/api/runs/stream/route';
 import { GET as drain } from '../app/api/worker/drain/route';
 import { GET as list } from '../app/api/runs/route';
+import { POST as news } from '../app/api/news/route';
 import { POST as intent } from '../app/api/intent/route';
 import { DELETE as removeRoute } from '../app/api/runs/[runId]/route';
 import { QUESTIONS } from '../lib/catalog/missions';
@@ -152,4 +153,25 @@ test('removing a subject looks up the run and deletes it under every question ev
     assert.equal((await remove()).status, 404);
     assert.equal(deleted.length, 0);
   } finally { globalThis.fetch = realFetch; for (const k of Object.keys(env)) delete process.env[k]; }
+});
+
+test('news answers with nothing when it is not set up, and refuses bad or excessive requests', async () => {
+  delete process.env.CURRENTS_API_KEY;
+  const res = await news(post({ name: 'Nike', topic: false }, 'news-a'));
+  assert.deepEqual([res.status, await res.json(), res.headers.get('cache-control')], [200, { ok: true, headlines: [] }, 'no-store']);
+  assert.equal((await news(post({ name: '', topic: false }, 'news-a'))).status, 400);
+  let last = 0;
+  for (let i = 0; i < 11; i++) last = (await news(post({ name: 'Nike', topic: false }, 'news-b'))).status;
+  assert.equal(last, 429);
+});
+test('a news failure is logged without the key and leaves the brief alone', async () => {
+  const realFetch = globalThis.fetch;
+  const warn = mock.method(console, 'warn', () => undefined);
+  process.env.CURRENTS_API_KEY = 'secret-key';
+  globalThis.fetch = (async () => new Response('{"msg":"Invalid token"}', { status: 401 })) as typeof fetch;
+  try {
+    assert.deepEqual(await (await news(post({ name: 'Nike', topic: false }, 'news-c'))).json(), { ok: true, headlines: [] });
+    assert.match(String(warn.mock.calls[0].arguments[0]), /CURRENTS failed: .*401/);
+    assert.doesNotMatch(String(warn.mock.calls[0].arguments[0]), /secret|Nike/);
+  } finally { globalThis.fetch = realFetch; warn.mock.restore(); delete process.env.CURRENTS_API_KEY; }
 });

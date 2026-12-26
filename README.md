@@ -20,11 +20,12 @@ Copy `.env.example` to `.env.local`. Every setting is optional and explained the
 |---|---|
 | Company filings, the most useful source | `SEC_USER_AGENT` with a contact, as the SEC requires |
 | Economic data on a hosted site | `FRED_API_KEY`, [free](https://fred.stlouisfed.org/docs/api/api_key.html). Without it the public download is used, which does not answer every hosting provider (Vercel timed out) |
+| News headlines | `CURRENTS_API_KEY`, [free](https://currentsapi.services) for 250 requests a day. Each opened brief uses one or two. Headlines are never stored, and the page credits the service |
 | Steadier innovation data | `GITHUB_TOKEN` with no permissions, for a higher limit |
 | Accounts, saved runs, background jobs | the Supabase values and `CRON_SECRET`, then apply `supabase/migrations` |
 | Reading unusual requests with a model instead of rules | `LLM_PROVIDER`, its key, and both model names |
 
-Other live sources (GDELT, Wikimedia, Hacker News, Federal Register, GitHub) need no key. GDELT often refuses hosted servers, so the reader's browser asks it again when the server got no headlines.
+Other live sources (GDELT, Wikimedia, Hacker News, Federal Register, GitHub) need no key. GDELT often refuses hosted servers, so the reader's browser asks it again when nothing else gave headlines.
 
 ## How it works
 `mission + memory -> sources in parallel -> model stack L1 to L6 -> saved run`, then `saved run -> brief` when the page is shown.

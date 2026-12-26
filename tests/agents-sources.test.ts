@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, marginSeries, mergeTags, toQuarters, yearOnYear } from '@/lib/agents/edgar';
+import { currentsHeadlines, currentsUrl } from '@/lib/agents/currents';
 import { isRecipient } from '@/lib/agents/usaspending';
 import { displayName, findWikipediaTitle, matchCompany, resolveEntity } from '@/lib/agents/entity';
 import { fedreg } from '@/lib/agents/fedreg';
@@ -315,6 +316,32 @@ test('GDELT: queries carry no operators', () => {
   assert.equal(gdeltQuery('foo" domain:evil.com (x) -y'), '"foo domain evil com x y"');
   assert.equal(gdeltQuery('X'), null);
   assert.equal(headlinesUrl('X'), null);
+});
+
+// ---------- Currents ----------
+test('Currents: headlines about the target, a second page only when needed, the key only in the header', async () => {
+  const item = (title: string, i: number) => ({ id: 'x', title, url: `https://news.example/${i}`, published: '2026-06-09 10:15:00 +0000' });
+  const net = fakeHttp((url) => ({ status: 'ok', news: url.searchParams.get('page_number') === '1' ? [item('Example Corp opens a plant', 0), ...Array.from({ length: 19 }, (_, i) => item(`Markets close ${i}`, i + 1))] : [item('Example Corp hires', 30)] }));
+  assert.equal(await currentsHeadlines('Example', true, net.http), null, 'no key, no request');
+  assert.equal(net.calls.length, 0);
+  process.env.CURRENTS_API_KEY = 'secret-key';
+  try {
+    assert.deepEqual(await currentsHeadlines('Example Corp', true, net.http), [
+      { title: 'Example Corp opens a plant', url: 'https://news.example/0', date: '2026-06-09T10:15:00.000Z' }, { title: 'Example Corp hires', url: 'https://news.example/30', date: '2026-06-09T10:15:00.000Z' }]);
+    assert.equal(net.calls.length, 2);
+    assert.ok(net.calls.every((c) => !c.url.href.includes('secret-key') && new Headers(c.init.headers).get('authorization') === 'Bearer secret-key'));
+    const enough = fakeHttp(() => ({ status: 'ok', news: Array.from({ length: 20 }, (_, i) => item(`Example news ${i}`, i)) }));
+    assert.equal((await currentsHeadlines('Example', true, enough.http))!.length, 5);
+    assert.equal(enough.calls.length, 1);
+    await assert.rejects(currentsHeadlines('Example', true, fakeHttp(() => new Response('{}', { status: 429 })).http), { kind: 'rate_limited' });
+    await assert.rejects(currentsHeadlines('Example', true, fakeHttp(() => new Response('{}', { status: 401 })).http), { status: 401 });
+  } finally { delete process.env.CURRENTS_API_KEY; }
+});
+test('Currents: names stay names in the query', () => {
+  const q = (name: string) => new URL(currentsUrl(name, true)!).searchParams.get('query');
+  assert.equal(q('AT&T Inc.'), '"AT&T"');
+  assert.equal(q('foo" OR (bar)'), '"foo OR bar"');
+  assert.equal(currentsUrl('X', true), null);
 });
 
 // ---------- FRED ----------

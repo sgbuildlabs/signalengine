@@ -2,7 +2,7 @@ import type { RunRecord } from '@/lib/types/contracts';
 import { type Brief, type Line, midSentence } from './brief';
 
 /** The brief as text for an email, a document or a chat. */
-export function briefToMarkdown(b: Brief, r: RunRecord): string {
+export function briefToMarkdown(b: Brief, r: RunRecord, newsCredit = ''): string {
   const link = (text: string, url: string) => (url.startsWith('https://') || url.startsWith('http://')
     ? `[${text.replace(/[[\]\\<]/g, '')}](${url.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29')).replace(/\s/g, encodeURIComponent)})` : text);
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
@@ -18,6 +18,7 @@ export function briefToMarkdown(b: Brief, r: RunRecord): string {
     section('Ask this', b.questions.map((q) => (q.because ? `${q.text} (because: ${midSentence(q.because)})` : q.text))),
     section('Key numbers', b.tiles.map((t) => `${t.label}: **${t.value}**${t.before ? `, ${t.before}` : ''}. ${t.period}.`)),
     section('Recent news', b.news.map(line)),
+    newsCredit && `${newsCredit}\n`,
     b.about ? `## Who they are\n${b.about.text} (${link('Wikipedia', b.about.url)})\n` : '',
     section('Also on record', b.more.filter((f) => f.points > 0).map(fact)),
     section('Their industry', b.around.map(line)),
