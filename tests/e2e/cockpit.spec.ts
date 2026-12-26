@@ -171,3 +171,22 @@ test('a link to a brief that is not here says so, and blocked storage does not s
   await openExample(page);
   await expect(page.getByText('Your browser could not save this brief.')).toBeVisible();
 });
+
+test('news is fetched for a real brief, credited, and never saved', async ({ page }) => {
+  await openExample(page);
+  // Turn the saved example into a real one without headlines, as when no news source answered.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      const text = localStorage.getItem(key)!;
+      if (!text.includes('"evidence_mode":"demo"')) continue;
+      const runs = JSON.parse(text);
+      for (const r of runs) { r.evidence_mode = 'live'; r.evidence = r.evidence.filter((e: { source: string }) => e.source !== 'GDELT'); }
+      localStorage.setItem(key, JSON.stringify(runs));
+    }
+  });
+  await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, headlines: [{ title: 'Northwind Retail opens a store', url: 'https://www.news.example/a', date: '2026-12-20T00:00:00.000Z' }] } }));
+  await page.reload();
+  await expect(page.getByText('Northwind Retail opens a store')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Powered by Currents News API/ })).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('opens a store');
+});

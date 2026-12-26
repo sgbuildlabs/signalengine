@@ -58,7 +58,7 @@ export class HttpError extends Error {
 export const ALLOWED_HOSTS = new Set([
   'data.sec.gov', 'www.sec.gov', 'api.gdeltproject.org', 'fred.stlouisfed.org', 'api.stlouisfed.org', 'wikimedia.org', 'en.wikipedia.org',
   'hn.algolia.com', 'www.federalregister.gov', 'api.github.com', 'oauth.reddit.com', 'www.reddit.com',
-  'api.usaspending.gov', 'www.census.gov', 'api.census.gov', 'api.bls.gov',
+  'api.usaspending.gov', 'www.census.gov', 'api.census.gov', 'api.bls.gov', 'api.currentsapi.services',
 ]);
 export const USER_AGENT = 'signal-engine/1.0';
 export const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;

@@ -2,6 +2,7 @@ import type { AppConfig } from '@/lib/client/config';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 import type { EvidenceMode, Mission, Role, RunEvent, RunRecord, RunStatus } from '@/lib/types/contracts';
 import type { IntentResult } from '@/lib/llm/intent-rules';
+import type { Headline } from '@/lib/agents/headlines';
 import { deleteLocalSubject, localMemory, localRuns, saveLocalRun } from './history';
 
 export class ApiError extends Error {
@@ -28,6 +29,9 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
 const post = (path: string, body: unknown, signal?: AbortSignal) => call(path, { method: 'POST', body: JSON.stringify(body), signal });
 
 export const parseIntentRemote = async (text: string, role: Role, signal?: AbortSignal): Promise<IntentResult> => (await post('/api/intent', { text, role }, signal)).json();
+
+/** Headlines from our server's news service. Empty when it is not set up or did not answer. */
+export const getHeadlines = async (name: string, topic: boolean, signal: AbortSignal): Promise<Headline[]> => (await (await post('/api/news', { name, topic }, signal)).json()).headlines;
 
 export interface RunInput { mission: Mission; evidenceMode: EvidenceMode; onEvent(e: RunEvent): void; signal: AbortSignal }
 

@@ -41,7 +41,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   }, [earlier, record]);
   const more = brief.more.filter((f) => f.points > 0);
   async function copy() {
-    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record)); setCopied('yes'); } catch { setCopied('failed'); }
+    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record, news.credit ? 'Powered by [Currents News API](https://currentsapi.services)' : '')); setCopied('yes'); } catch { setCopied('failed'); }
     setTimeout(() => setCopied('no'), 2500);
   }
   function compare(e: FormEvent) {
@@ -95,7 +95,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
       )}
 
       <div className="cols">
-        <News lines={news.lines} waiting={news.waiting} brief={brief} link={record.evidence_mode === 'live'} />
+        <News news={news} brief={brief} link={record.evidence_mode === 'live'} />
         <section aria-labelledby="about">
           <h2 id="about">{topic ? 'What it is' : 'Who they are'}</h2>
           {brief.about ? <><p>{brief.about.text}</p><Source label="Wikipedia" url={brief.about.url} /></> : <p className="note">{record.evidence_mode === 'demo' ? (record.mission.target === EXAMPLE ? 'A made-up retailer, used to show what a brief looks like.' : 'Sample data has no description.') : brief.sources.failed.includes('WIKIMEDIA') ? 'Wikipedia did not answer this time.' : 'No Wikipedia page clearly matches this name.'}</p>}
