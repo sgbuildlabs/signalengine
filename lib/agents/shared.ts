@@ -25,7 +25,7 @@ export type Agent = (ctx: AgentContext) => Promise<AgentOutput>;
 /** Reasons a source has nothing to offer. The code is stored first in `errors` and drives the plain-language message. */
 export type IssueCode =
   | 'not_connected' | 'not_applicable' | 'not_listed' | 'no_page' | 'no_account' | 'no_sector' | 'no_results' | 'too_short'
-  | 'rate_limited' | 'timeout' | 'unavailable' | 'unexpected' | 'incomplete';
+  | 'key_refused' | 'rate_limited' | 'timeout' | 'unavailable' | 'unexpected' | 'incomplete';
 
 export class AgentIssue extends Error {
   constructor(readonly code: IssueCode, message: string) { super(message); }
@@ -34,7 +34,7 @@ export class AgentIssue extends Error {
 export function describeError(e: unknown): { code: IssueCode; text: string } {
   if (e instanceof AgentIssue) return { code: e.code, text: `${e.code}: ${e.message}` };
   if (e instanceof HttpError) {
-    const code: IssueCode = e.kind === 'rate_limited' || e.kind === 'timeout' ? e.kind
+    const code: IssueCode = e.kind === 'rate_limited' || e.kind === 'timeout' || e.kind === 'key_refused' ? e.kind
       : e.kind === 'network' || e.kind === 'http' ? 'unavailable' : 'unexpected';
     return { code, text: `${code}: ${e.message}` };
   }

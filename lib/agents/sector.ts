@@ -101,7 +101,7 @@ async function labor(ctx: AgentContext, key: string, industry: Industry | null):
     refusal: (value) => {
       const { status, message } = value as z.infer<typeof blsSchema>;
       return status === 'REQUEST_SUCCEEDED' ? null
-        : new HttpError(message?.some((m) => /threshold/i.test(m)) ? 'rate_limited' : 'http', 'api.bls.gov: request was refused');
+        : new HttpError(message?.some((m) => /threshold/i.test(m)) ? 'rate_limited' : message?.some((m) => /key/i.test(m)) ? 'key_refused' : 'http', 'api.bls.gov: request was refused');
     },
     source: 'BLS', ttlSeconds: 12 * 3600, limit: { max: 20, windowSeconds: 60 }, method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctx.signal, retries: 1,
     body: JSON.stringify({ seriesid: [IT_JOBS, ...(openings ? [openings] : [])], startyear: String(year - 2), endyear: String(year), registrationkey: key }),
@@ -125,7 +125,8 @@ export function parseCensusTime(s: string): number {
 
 async function indicator(ctx: AgentContext, key: string, dataset: string, category: string, kind: string, adjusted: 'yes' | 'no', years: number): Promise<Reading[]> {
   const params = new URLSearchParams({
-    get: 'cell_value,category_code,data_type_code,seasonally_adj', category_code: category, data_type_code: kind, seasonally_adj: adjusted,
+    // The place is required for some datasets. Census returns the columns that are filtered on as well.
+    get: 'cell_value,time_slot_id', for: 'us:*', category_code: category, data_type_code: kind, seasonally_adj: adjusted,
     time: `from ${ctx.now.getUTCFullYear() - years}`, key,
   });
   const [header = [], ...rows] = await fetchJson(ctx.http, `https://api.census.gov/data/timeseries/eits/${dataset}?${params}`, tableSchema,
