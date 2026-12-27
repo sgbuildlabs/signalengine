@@ -58,7 +58,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   const showsGdelt = reached && !news.ours && news.lines.some((l) => l.source !== 'Hacker News');
   // Its discussions only stand in until headlines come.
   const talks = news.lines.some((l) => l.source === 'Hacker News') || [...brief.changes, ...brief.more].some((f) => f.source === 'Hacker News');
-  const used = [names(brief.sources.used.filter((id) => id !== 'HACKERNEWS' || talks)), news.ours && 'Tavily news search', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
+  const used = [names(brief.sources.used.filter((id) => id !== 'HACKERNEWS' || talks)), news.ours && 'Parallel web search', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
   const checked = names([...brief.sources.other, ...(talks || !brief.sources.used.includes('HACKERNEWS') ? [] : ['HACKERNEWS' as const]), ...(reached && !showsGdelt ? ['GDELT' as const] : [])]);
   const failed = names(brief.sources.failed.filter((id) => id !== 'GDELT' || !reached));
   return (

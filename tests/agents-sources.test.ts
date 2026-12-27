@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { newsQuery, tavilyHeadlines } from '@/lib/agents/tavily';
+import { newsQuestion, parallelHeadlines } from '@/lib/agents/parallel';
 import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, marginSeries, mergeTags, toQuarters, yearOnYear } from '@/lib/agents/edgar';
 import { isRecipient } from '@/lib/agents/usaspending';
@@ -318,45 +318,53 @@ test('GDELT: queries carry no operators', () => {
   assert.equal(headlinesUrl('X'), null);
 });
 
-// ---------- Tavily ----------
-const story = (title: string, i: number) => ({ title, url: `https://news.example/${i}`, published_date: 'Tue, 09 Jun 2026 10:15:00 GMT', content: '', score: 0.5 });
-const asked = (c: { init: RequestInit }) => JSON.parse(String(c.init.body)) as { query: string; time_range: string; topic: string };
-const withKey = async (body: () => Promise<void>) => { process.env.TAVILY_API_KEY = 'secret-key'; try { await body(); } finally { delete process.env.TAVILY_API_KEY; } };
-const titles = async (name: string, company: boolean, net: ReturnType<typeof fakeHttp>) => (await tavilyHeadlines(name, company, net.http))!.map((h) => h.title);
+// ---------- Parallel ----------
+const story = (title: string, i: number) => ({ title, url: `https://news.example/${i}`, publish_date: '2026-06-09', excerpts: [''] });
+const asked = (c: { init: RequestInit }) => JSON.parse(String(c.init.body)) as { mode: string; advanced_settings: { max_results: number; source_policy: { after_date: string } } };
+const NEWS_DAY = Date.UTC(2026, 5, 10);
+const inWeek = (init: RequestInit) => asked({ init }).advanced_settings.source_policy.after_date === '2026-06-03';
+const withKey = async (body: () => Promise<void>) => { process.env.PARALLEL_API_KEY = 'secret-key'; try { await body(); } finally { delete process.env.PARALLEL_API_KEY; } };
+const titles = async (name: string, company: boolean, net: ReturnType<typeof fakeHttp>) => (await parallelHeadlines(name, company, net.http, undefined, undefined, NEWS_DAY))!.map((h) => h.title);
 
-test('Tavily: the week is asked for first and the month only when that gives too little, the key only in the header', async () => {
-  const net = fakeHttp((_, init) => ({ results: asked({ init }).time_range === 'week' ? [story('Example profit falls', 1), story('Markets close', 2)] : [story('Example shoe lands', 3), story('Example opens a plant', 6), story('Example profit falls', 1)] }));
-  assert.equal(await tavilyHeadlines('Example', true, net.http), null, 'no key, no request');
+test('Parallel: the week is asked for first and the month only when that gives too little, the key only in the header', async () => {
+  const net = fakeHttp((_, init) => ({ results: inWeek(init) ? [story('Example profit falls', 1), story('Markets close', 2)] : [story('Example shoe lands', 3), story('Example opens a plant', 6), story('Example profit falls', 1)] }));
+  assert.equal(await parallelHeadlines('Example', true, net.http), null, 'no key, no request');
   assert.equal(net.calls.length, 0);
   await withKey(async () => {
-    const found = (await tavilyHeadlines('Example Corp', true, net.http))!;
+    const found = (await parallelHeadlines('Example Corp', true, net.http, undefined, undefined, NEWS_DAY))!;
     assert.deepEqual(found.map((h) => h.title).sort(), ['Example opens a plant', 'Example profit falls']);
     assert.match(found[0].date!, /^2026-06-09/);
-    assert.deepEqual(net.calls.map((c) => [asked(c).time_range, asked(c).topic]), [['week', 'news'], ['month', 'news']]);
-    assert.ok(net.calls.every((c) => !(c.url.href + String(c.init.body)).includes('secret-key') && new Headers(c.init.headers).get('authorization') === 'Bearer secret-key'));
-    const enough = fakeHttp(() => ({ results: Array.from({ length: 20 }, (_, i) => story(`Example ${['cuts jobs', 'opens plant', 'names chair', 'sues rival', 'buys startup'][i % 5]} ${i}`, i)) }));
+    assert.deepEqual(net.calls.map((c) => [inWeek(c.init), asked(c).mode, asked(c).advanced_settings.max_results]), [[true, 'fast', 10], [false, 'fast', 10]]);
+    assert.ok(net.calls.every((c) => !(c.url.href + String(c.init.body)).includes('secret-key') && new Headers(c.init.headers).get('x-api-key') === 'secret-key'));
+    const enough = fakeHttp(() => ({ results: Array.from({ length: 10 }, (_, i) => story(`Example ${['cuts jobs', 'opens plant', 'names chair', 'sues rival', 'buys startup'][i % 5]} ${i}`, i)) }));
     assert.equal((await titles('Example', true, enough)).length, 5);
     assert.equal(enough.calls.length, 1);
   });
 });
-test('Tavily: a refusal is reported, but a failed second request keeps the first', () => withKey(async () => {
-  const refuse = (status: number) => tavilyHeadlines('Example', true, fakeHttp(() => new Response('{}', { status })).http);
+test('Parallel: a refusal is reported, but a failed second request keeps the first', () => withKey(async () => {
+  const refuse = (status: number) => parallelHeadlines('Example', true, fakeHttp(() => new Response('{}', { status })).http);
   await assert.rejects(refuse(429), { kind: 'rate_limited' });
   await assert.rejects(refuse(401), { status: 401 });
-  await assert.rejects(refuse(432), { status: 432 }, 'the monthly allowance is used up');
-  assert.deepEqual(await titles('Example', true, fakeHttp((_, init) => (asked({ init }).time_range === 'week' ? { results: [story('Example profit falls', 1)] } : new Response('{}', { status: 500 })))), ['Example profit falls']);
+  await assert.rejects(refuse(402), { status: 402 }, 'the credit is used up');
+  assert.deepEqual(await titles('Example', true, fakeHttp((_, init) => (inWeek(init) ? { results: [story('Example profit falls', 1)] } : new Response('{}', { status: 500 })))), ['Example profit falls']);
 }));
 test('shopping offers are not company news, but mergers and results are', () => {
   const keep = ['Example nears $2 billion deal for rival', 'Example Black Friday sales beat forecasts', 'Example stock is 40% off its high', 'Example cuts prices'];
   const drop = ['Example Office 2019 is on sale for only $19.97', '18 best Example Boxing Day deals: save up to 40%', 'Example promo codes for June', 'Get $50 off Example shoes'];
   assert.deepEqual(pickHeadlines([...keep, ...drop].map((title, i) => ({ title, url: `https://news.example/${i}` })), 'Example', true).map((h) => h.title).sort(), keep.sort());
 });
-test('Tavily: names stay names in the query', () => {
-  assert.equal(newsQuery('AT&T Inc.', true), '"AT&T" company news');
-  assert.equal(newsQuery('foo" OR (bar)', true), '"foo OR bar" company news');
-  assert.equal(newsQuery('Robotics', false), '"Robotics" industry news');
-  assert.equal(newsQuery('X', true), null);
+test('Parallel: names stay names in the query', () => {
+  const first = (name: string, company = true) => newsQuestion(name, company)?.search_queries[0] ?? null;
+  assert.equal(first('AT&T Inc.'), 'AT&T company news');
+  assert.equal(first('foo" OR (bar)'), 'foo OR bar company news');
+  assert.equal(first('Robotics', false), 'Robotics industry news');
+  assert.equal(first('X'), null);
+  assert.ok(newsQuestion('a'.repeat(200), true)!.search_queries.every((q) => q.length <= 200), 'the service allows 200 characters');
 });
+test('Parallel: pages without a date, a title or a recent date are not news', () => withKey(async () => {
+  const page = (title: string | null, publish_date: string | null, i: number) => ({ title, publish_date, url: `https://news.example/${i}` });
+  assert.deepEqual(await titles('Example', true, fakeHttp(() => ({ results: [page('Example cuts 900 jobs', null, 1), page(null, '2026-06-09', 2), page('Example sues rival', '2024-01-01', 3), page('Example opens a plant', '2026-06-08', 4)] }))), ['Example opens a plant']);
+}));
 
 // ---------- FRED ----------
 const months = (n: number) => Array.from({ length: n }, (_, i) => iso(Date.UTC(2026, 4 - n + i, 1)));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { tavilyHeadlines } from '@/lib/agents/tavily';
+import { parallelHeadlines } from '@/lib/agents/parallel';
 import { newsPhrase, pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
 import { createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
@@ -76,14 +76,15 @@ test('a title is shown as published, without the outlet at the end', () => {
   assert.equal(show('Acme cuts 900 jobs - What we know'), 'Acme cuts 900 jobs - What we know');
 });
 
-afterEach(() => { delete process.env.TAVILY_API_KEY; });
+afterEach(() => { delete process.env.PARALLEL_API_KEY; });
+const NOW = Date.UTC(2026, 11, 27);
 /** Answers each request with the next list of titles and records what was asked. */
-function tavily(...replies: string[][]) {
-  process.env.TAVILY_API_KEY = 'k';
-  const asked: { query: string; time_range: string }[] = [];
+function parallel(...replies: string[][]) {
+  process.env.PARALLEL_API_KEY = 'k';
+  const asked: { objective: string; search_queries: string[]; advanced_settings: { source_policy: { after_date: string } } }[] = [];
   const reply = (async (_: string | URL, init: RequestInit) => {
     asked.push(JSON.parse(String(init.body)));
-    return Response.json({ results: (replies[asked.length - 1] ?? []).map((title, i) => ({ title, url: `https://news.example/${asked.length}/${i}`, published_date: 'Thu, 24 Dec 2026 10:00:00 GMT', content: null })) });
+    return Response.json({ results: (replies[asked.length - 1] ?? []).map((title, i) => ({ title, url: `https://news.example/${asked.length}/${i}`, publish_date: '2026-12-24', excerpts: null })) });
   }) as typeof fetch;
   return { asked, http: createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter(), fetch: reply }) };
 }
@@ -109,25 +110,26 @@ test('share-tip sites are left out here, because leaving them out of the search 
   const from = (host: string) => pickHeadlines([{ title: 'Acme cuts 900 jobs', url: `https://${host}/a` }], 'Acme', true).length;
   assert.deepEqual(['www.fool.com', '247wallst.com', 'news.example'].map(from), [0, 0, 1]);
 });
-test('Tavily: the same question is not paid for twice', async () => {
-  const net = tavily(['Acme cuts 900 jobs'], []);
-  for (let i = 0; i < 2; i++) await tavilyHeadlines('Acme', true, net.http);
-  assert.equal(net.asked.length, 2, 'week and month, once each');
+test('Parallel: the results of one visit are not kept for the next', async () => {
+  const net = parallel(['Acme cuts 900 jobs'], []);
+  for (let i = 0; i < 2; i++) await parallelHeadlines('Acme', true, net.http, undefined, undefined, NOW);
+  assert.equal(net.asked.length, 4, 'week and month, for each visit');
 });
-test('Tavily: an everyday word gets a sharper second question, and there is never a third', async () => {
-  const word = tavily(['Analyst lifts price target on Nvidia', 'Fed misses inflation target'], ['Target CEO to step down in May']);
-  assert.deepEqual((await tavilyHeadlines('Target', true, word.http))!.map((h) => h.title), ['Target CEO to step down in May']);
+test('Parallel: an everyday word gets a sharper second question, and there is never a third', async () => {
+  const word = parallel(['Analyst lifts price target on Nvidia', 'Fed misses inflation target'], ['Target CEO to step down in May']);
+  assert.deepEqual((await parallelHeadlines('Target', true, word.http, undefined, undefined, NOW))!.map((h) => h.title), ['Target CEO to step down in May']);
   assert.equal(word.asked.length, 2);
-  assert.deepEqual(word.asked.map((q) => q.query), ['"Target" company news', '"Target" company CEO earnings shares stores news']);
-  const plain = tavily(['Acme cuts 900 jobs'], []);
-  await tavilyHeadlines('Acme', true, plain.http);
-  assert.deepEqual(plain.asked.map((q) => [q.query, q.time_range]), [['"Acme" company news', 'week'], ['"Acme" company news', 'month']]);
-  const accent = tavily([], []);
-  await tavilyHeadlines('Nestlé', true, accent.http);
-  assert.deepEqual(accent.asked.map((q) => q.query), ['"Nestlé" company news', '"Nestle" company news']);
-  const long = tavily([], []);
-  await tavilyHeadlines('Chipotle Mexican Grill, Inc.', true, long.http);
-  assert.deepEqual(long.asked.map((q) => q.query), ['"Chipotle Mexican Grill" company news', '"Chipotle" Mexican Grill company news']);
+  assert.deepEqual(word.asked.map((q) => q.search_queries[0]), ['Target company news', 'Target CEO company news']);
+  const plain = parallel(['Acme cuts 900 jobs'], []);
+  await parallelHeadlines('Acme', true, plain.http, undefined, undefined, NOW);
+  assert.deepEqual(plain.asked.map((q) => q.advanced_settings.source_policy.after_date), ['2026-12-20', '2026-11-27']);
+  const accent = parallel([], []);
+  await parallelHeadlines('Nestlé', true, accent.http, undefined, undefined, NOW);
+  assert.deepEqual(accent.asked.map((q) => q.search_queries[0]), ['Nestlé company news', 'Nestle company news']);
+  const long = parallel([], []);
+  await parallelHeadlines('Chipotle Mexican Grill, Inc.', true, long.http, undefined, undefined, NOW);
+  assert.deepEqual(long.asked.map((q) => q.search_queries[0]), ['Chipotle Mexican Grill company news', 'Chipotle company news']);
+  assert.match(long.asked[1].objective, /Chipotle Mexican Grill/);
   assert.equal(withoutAccents('トヨタ自動車 Nestlé'), 'トヨタ自動車 Nestle');
 });
 
