@@ -33,12 +33,12 @@ const stamp = (date?: string | null) => {
 export async function tavilyHeadlines(name: string, company: boolean, http: HttpClient, signal?: AbortSignal, ticker?: string): Promise<Headline[] | null> {
   const key = process.env.TAVILY_API_KEY?.trim();
   if (!key) return null;
-  const ask = async (query: string | null, time_range: 'week' | 'month') => {
+  const ask = async (query: string | null, time_range: 'week' | 'month', exact_match = true) => {
     if (!query) return [];
     const { results } = await fetchJson(http, URL_SEARCH, newsSchema, {
       source: 'TAVILY', method: 'POST', ttlSeconds: KEEP_SECONDS, signal, timeoutMs: 8_000, retries: 0,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, topic: 'news', time_range, max_results: MOST, search_depth: 'basic', chunks_per_source: 1, exact_match: true, filter_by_published_date: true, language: 'en', filter_by_language: true }),
+      body: JSON.stringify({ query, topic: 'news', time_range, max_results: MOST, search_depth: 'basic', chunks_per_source: 1, exact_match, filter_by_published_date: true, language: 'en', filter_by_language: true }),
     });
     return results.map((r) => ({ title: r.title, url: r.url, description: r.content, seendate: stamp(r.published_date) }));
   };
@@ -46,6 +46,7 @@ export async function tavilyHeadlines(name: string, company: boolean, http: Http
   const picked = rankHeadlines(first, name, company, { ticker });
   if (picked.good >= ENOUGH) return picked.headlines;
   // Many English papers drop the accents. What the first request found is still worth showing when the second fails.
-  const more = await ask(newsQuery(plain(name), company, picked.everyday, ticker), 'month').catch(() => []);
+  // A theme goes by several names, and the headline rules still ask for it.
+  const more = await ask(newsQuery(plain(name), company, picked.everyday, ticker), 'month', company).catch(() => []);
   return rankHeadlines([...first, ...more], name, company, { ticker }).headlines;
 }

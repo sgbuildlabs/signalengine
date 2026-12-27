@@ -32,6 +32,7 @@ const SAME_EVENT_MS = 4 * 86_400_000;
 const SHOPPING = /(?<!\w)(?:on sale (?:for|now|at)|save (?:up to )?(?:[$£€]\s?\d|\d+%)|(?:up to )?\d+% off\b(?! (?:its|their|the|high|peak|record))|[$£€]\d+ off|(?:boxing day|black friday|cyber monday|prime day|christmas|holiday) deals?|best [\w\s'’-]{0,30}deals|(?:promo|discount|coupon) codes?|^the [£$€]\d+(?:\.\d\d)?\s)/i;
 /** Law-firm adverts, tips for private investors and automatic notices. None of them says what the organisation is doing. */
 const ADVERT = new RegExp([
+  '\\bcagr\\b', 'market (?:size|to reach)\\b',
   'class action (?:lawsuit )?(?:deadline|alert|reminder)', 'law firm, encourages', 'law offices? of', 'secure counsel', 'investor counsel', '(?:lead plaintiff|shareholder alert|investor alert)', 'reminds? (?:\\S+ )?(?:investors|shareholders)',
   'price targets?', 'target price', '(?:rating|stock) (?:up|down)grade', "i['’]m (?:up|down)grading", '(?:strong )?momentum stock', 'final trades?', 'jim cramer', 'top analyst', 'better buy', 'time to (?:buy|sell)', '(?:should you|stocks? to|why to|reasons to) (?:buy|sell|watch)', 'buy(?:ing)? the (?:dip|stock)', '(?:a|strong|screaming) buy\\b(?!out)',
   'investor attention', 'what investors (?:need|should)', 'what you should know', '\\$[\\d,]+ invested in\\b', 'would be worth', 'dividend (?:yield|stocks?)', '(?:for|with) dividends', 'undervalued', 'overvalued', '(?:discounted|attractive|rich|cheap|stretched) valuation', 'valuation (?:looks|remains|is)\\b', 'stacks? up against', 'stocks (?:to|that|crashed)\\b', 'stock picks?', "stock .*what['’]s going on", 'can (?:it|they) rebound', 'growth opportunity', '\\bstocks?\\b.* vs\\.? ', ' vs\\.? .*\\bstocks?\\b', ': buy the\\b',
@@ -78,7 +79,7 @@ const GRAVE = new RegExp(`\\b(?:${[
 const PRICE_MOVE = /(?<!market )\b(?:stock|shares?)\b.{0,40}\b(?:ris\w+|rose|falls?|fell|slid\w*|slips?|slipped|jump\w*|climb\w*|gains?|drops?|dropped|sinks?|surg\w+|soar\w*|tumbl\w+|hits?|down|up|higher|lower|rally|rallies|outperform\w*|underperform\w*|best-performing|worst-performing)\b|\b(?:best|worst)-performing\b.*\bstocks?\b|\bstocks? (?:to|on)\b/i;
 const CAUSE = /\b(?:after|as|on|amid|following)\b.*\b(?:forecast|guidance|outlook|results|earnings|profits?|probe|investigation|recall|lawsuit|ruling|resign\w*|breach|merger|takeover|deal)\b/i;
 /** Opening hours, buyback notices and lists where the name is one of many. */
-const ROUTINE = /\b(?:(?:is|are) .{2,30} open (?:on|today)|holiday hours|(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)(?: (?:eve|day))?.{0,30}\b(?:hours|open|closed|closing|schedule)|(?:hours|open|closed|closing|schedule)\b.{0,30}\b(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)|transactions? in own shares|own shares|shares for cancell?ation|total voting rights|full list|and more\b|director\/pdmr|form 8\.3|ex-dividend)\b/i;
+const ROUTINE = /\b(?:(?:is|are) .{2,30} open (?:on|today)|holiday hours|(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)(?: (?:eve|day))?.{0,30}\b(?:hours|open|closed|closing|schedule)|(?:hours|open|closed|closing|schedule)\b.{0,30}\b(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)|transactions? in own shares|own shares|shares for cancell?ation|total voting rights|full list|and more\b|director\/pdmr|form 8\.3|ex-dividend|stock price,? (?:news|quote)|gf score|(?:etfs?|insiders?|funds?) (?:bought|sold)|(?:controller|director|officer|insider|c[eft]o|president|evp|svp) (?:sells|sold|buys|bought) \$?[\d.,]+\w* (?:\w+ )?(?:in|of|worth)? ?(?:stock|shares)|(?:stock )?rating (?:reaffirmed|reiterated|maintained))\b/i;
 /** Promises something without saying it. */
 const TEASER = /\b(?:(?:an?|another|one|new) (?:\S+ ){0,3}(?:problem|challenge|catch|threat|surprise|twist|secret|reason|trick|hack)\b(?! (?:from|by|of|over|to) )|big .{0,20}surprise|says it all|won['’]t believe|(?:is|are) changing how|actually works?\b|what it (?:means|costs)|what (?:happens|we know)|raises (?:a )?red flag)\b/i;
 /** The columnist's word on it, not an event. */
@@ -161,7 +162,10 @@ export function headlinesUrl(name: string, ticker?: string): string | null {
 }
 
 /** The headline as published, without the outlet's name at the end: the page shows the source next to it. GDELT also puts spaces around punctuation. */
-const readable = (s: string) => s.replace(/\s+/g, ' ')
+const readable = (s: string) => s.replace(/\s+/g, ' ').replace(/^(?:exclusive|breaking(?: news)?|update|watch) \| /i, '')
+  // A page title goes on with the site's sections: "Infosys wins deal | Company News | Example Standard", "... — TradingView News", "... (TGT:NYSE)".
+  .replace(/^((?:\S+ ){3,}?\S+) \| .*$/, '$1').replace(/ [—–-] (?:[\p{Lu}\d][\p{L}\p{N}.&]* ){1,3}(?:News|Finance|Newsroom|Magazine|Times|Journal)$/u, '')
+  .replace(/(?: [–—-] [\p{L}\p{N}.&' ]{2,40})? \((?:[A-Z]{1,5}:(?:NYSE|NASDAQ)|(?:NYSE|NASDAQ): ?[A-Z.]{1,5})\)$/iu, (tail) => (/^ [–—-]/.test(tail) || /:(?:NYSE|NASDAQ)\)$/i.test(tail) ? '' : tail))
   // "48 - year - old", "Third - Party", "10, 000", "( UNH )", "# 22"
   .replace(/(?<![\p{L}\p{N}])(\d+|\p{L}+) - (year|day|month|week|hour|minute|old|party|quarter|digit|percent|based|led|backed|run|owned|term|time|wide|free|level|era|high|low|up|off|in|out|to|of)(?![\p{L}\p{N}])/giu, '$1-$2').replace(/-(year|month|week|day|digital) - (?=\p{L})/giu, '-$1-').replace(/\b(pre|post|non|anti|multi|co|re|ex|self|mid) - (?=\p{L})/giu, '$1-')
   .replace(/ By (?:Investing\.com|Reuters|Bloomberg|AFP)$/, '').replace(/(\d) ?, (?=\d{3}(?!\d))/g, '$1,').replace(/\( (?=\S)/g, '(').replace(/(?<=\S) \)/g, ')').replace(/# (?=\d)/g, '#').replace(/ (['’]) (?=(?:s|t|re|ve|ll|d|m)\b)/g, '$1').replace(/ (?=[.,:;!?%](?:\s|$))/g, '').replace(/\s+[|–-]\s+(?!(?:what|how|why|here)\b)[^|–-]{2,40}$/i, '').trim();
