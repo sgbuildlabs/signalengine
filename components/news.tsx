@@ -15,7 +15,7 @@ async function askGdelt(name: string, topic: boolean, signal: AbortSignal, ticke
   return pickHeadlines(articles, name, !topic, { ticker });
 }
 
-export interface NewsState { lines: Line[]; waiting: boolean; /** The headlines came through our server, from Tavily. */ ours: boolean; /** false when no news service replied, which is not the same as finding nothing. */ answered: boolean; /** GDELT replied, to our server or to this browser. */ gdelt: boolean }
+export interface NewsState { lines: Line[]; waiting: boolean; /** The headlines came through our server, from Parallel. */ ours: boolean; /** false when no news service replied, which is not the same as finding nothing. */ answered: boolean; /** GDELT replied, to our server or to this browser. */ gdelt: boolean }
 /** Headlines saved with the brief, or else fetched now: by our server first, then by this browser. The search link always works. */
 export function useNews(brief: Brief, live: boolean): NewsState {
   const { name, topic, news, ticker } = brief;

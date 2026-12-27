@@ -20,7 +20,7 @@ Copy `.env.example` to `.env.local`. Every setting is optional and explained the
 |---|---|
 | Company filings, the most useful source | `SEC_USER_AGENT` with a contact, as the SEC requires |
 | Economic data on a hosted site | `FRED_API_KEY`, [free](https://fred.stlouisfed.org/docs/api/api_key.html). Without it the public download is used, which does not answer every hosting provider (Vercel timed out) |
-| News headlines | `TAVILY_API_KEY`, [free](https://app.tavily.com) for 1,000 requests a month. Each opened brief uses one or two, and none when the same name was looked up shortly before. Headlines must be clearly about the name and worth knowing, so the list can be short or empty |
+| News headlines | `PARALLEL_API_KEY`, from [Parallel](https://platform.parallel.ai): $1 per 1,000 requests, with $5 free a month once a card is on file. Each opened brief uses one or two. Results are never stored on the server, because Parallel's terms do not allow one person's results to be shown to another. Headlines must be clearly about the name and worth knowing, so the list can be short or empty |
 | Steadier innovation data | `GITHUB_TOKEN` with no permissions, for a higher limit |
 | Accounts, saved runs, background jobs | the Supabase values and `CRON_SECRET`, then apply `supabase/migrations` |
 | Reading unusual requests with a model instead of rules | `LLM_PROVIDER`, its key, and both model names |

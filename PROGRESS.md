@@ -72,6 +72,16 @@ Checked on the preview, 45 names, the same day as Currents, scored by judges who
 After that, ten investor-tip and market-report sites were left out, in `NOT_PRESS`. Not through Tavily's `exclude_domains`: tried live, it took 8 seconds and left Salesforce, GE and Pepsi with nothing.
 Still weak: opinion, share talk and small local items from ordinary papers. Word rules cannot settle those; the AI check could.
 
+## M17 - Parallel instead of Tavily (27 Dec 2026)
+Asked for by the owner. M16 was live first and worked. Exa was never used by the app.
+How: `lib/agents/parallel.ts`, "fast" mode, 10 results a request (more cost ten times as much), one or two requests per brief: at most $0.002.
+It searches the whole web, so pages without a date are dropped.
+Its terms do not allow results to be stored for or shown to other users, so the shared six-hour cache is gone. They also ask that the app's users accept terms at least as protective of Parallel; the app has no such page yet.
+Checked on the preview with a real key, 45 names, two judges per list who did not know which service was which: useful new headlines 101-102 of 132 (Tavily 82 of 129), wrong company 0 (Tavily 2-3), names with something useful 42 (Tavily 40-41), useful and from a known publisher 92 (Tavily 70). Median answer about 1 second.
+The first version took one headline in five from sites nobody signs for. `lib/agents/press.ts` lists recognised press; other sites now only fill in below three stories.
+Then nine repeats were left, so the same-event rules learned job cuts, results and leadership changes told days apart; saudipress.com is blocked for passing off old stories as new. The counts above are from before these last fixes.
+Nothing useful found: Harvard University, American Red Cross, Healthcare staffing.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.
