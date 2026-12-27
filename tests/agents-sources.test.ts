@@ -323,13 +323,13 @@ const story = (title: string, i: number) => ({ id: 'x', title, url: `https://new
 const withKey = async (body: () => Promise<void>) => { process.env.CURRENTS_API_KEY = 'secret-key'; try { await body(); } finally { delete process.env.CURRENTS_API_KEY; } };
 const titles = async (name: string, company: boolean, net: ReturnType<typeof fakeHttp>) => (await currentsHeadlines(name, company, net.http))!.map((h) => h.title);
 
-test('Currents: a company gets business stories first, others only to fill up, the key only in the header', async () => {
+test('Currents: a company gets business stories first, others only when they report something, the key only in the header', async () => {
   const net = fakeHttp((url) => ({ status: 'ok', news: url.searchParams.get('category') === 'economy_business_finance' ? [story('Example profit falls', 1), story('Markets close', 2)]
-    : [story('Example shoe lands', 3), story('Example profit falls', 1), story('Example shirt lands', 4), story('Example hat lands', 5)] }));
+    : [story('Example shoe lands', 3), story('Example opens a plant', 6), story('Example profit falls', 1), story('Example shirt lands', 4), story('Example hat lands', 5)] }));
   assert.equal(await currentsHeadlines('Example', true, net.http), null, 'no key, no request');
   assert.equal(net.calls.length, 0);
   await withKey(async () => {
-    assert.deepEqual(await titles('Example Corp', true, net), ['Example profit falls', 'Example shoe lands', 'Example shirt lands']);
+    assert.deepEqual((await titles('Example Corp', true, net)).sort(), ['Example opens a plant', 'Example profit falls']);
     assert.equal(net.calls.length, 2);
     assert.ok(net.calls.every((c) => !c.url.href.includes('secret-key') && new Headers(c.init.headers).get('authorization') === 'Bearer secret-key'));
     const enough = fakeHttp(() => ({ status: 'ok', news: Array.from({ length: 20 }, (_, i) => story(`Example ${['cuts jobs', 'opens plant', 'names chair', 'sues rival', 'buys startup'][i % 5]} ${i}`, i)) }));
