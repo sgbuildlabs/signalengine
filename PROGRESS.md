@@ -69,7 +69,7 @@ Why: Currents' free plan allows AI workflows for testing only, and an AI check o
 Compared 25 or so sources. Second choice: Webz.io (about $5 of free use a month, but its users must accept its terms). Not allowed for this use: Google News RSS, Bing News RSS, NYT, the free Guardian key, Finnhub.
 Cost: 1,000 requests a month, one or two per brief. Currents gave 250 a day.
 Checked on the preview, 45 names, the same day as Currents, scored by judges who did not know the source: names with something useful 31-32 -> 42, useful headlines 60 -> 86-89, weak ones 16-17 -> 44-48 (share of useful 75% -> about 63%). Repeats stayed at 2-3.
-After that, ten investor-tip and market-report sites were left out at the source. Not scored again.
+After that, ten investor-tip and market-report sites were left out, in `NOT_PRESS`. Not through Tavily's `exclude_domains`: tried live, it took 8 seconds and left Salesforce, GE and Pepsi with nothing.
 Still weak: opinion, share talk and small local items from ordinary papers. Word rules cannot settle those; the AI check could.
 
 ## Known limits

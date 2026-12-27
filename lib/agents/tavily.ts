@@ -7,8 +7,6 @@ const URL_SEARCH = 'https://api.tavily.com/search';
 const newsSchema = z.object({ results: z.array(z.object({ title: z.string(), url: z.string(), published_date: z.string().nullish(), content: z.string().nullish() })) });
 /** The most one request returns. It costs one credit however many come back. */
 const MOST = 20;
-/** Share tips, automatic stock notes and paid market reports. Without them the places go to the press. */
-const NOT_ASKED = ['247wallst.com', 'fool.com', 'simplywall.st', 'gurufocus.com', 'zacks.com', 'tipranks.com', 'moomoo.com', 'marketbeat.com', 'openpr.com', 'arizton.com'];
 /** With fewer good stories than this, a second request is made. The free plan has 1,000 credits a month, so there is never a third. */
 const ENOUGH = 3;
 /** A company named twice in one day is asked about once. The service's terms allow this. */
@@ -43,7 +41,7 @@ export async function tavilyHeadlines(name: string, company: boolean, http: Http
     const { results } = await fetchJson(http, URL_SEARCH, newsSchema, {
       source: 'TAVILY', method: 'POST', ttlSeconds: KEEP_SECONDS, signal, timeoutMs: 8_000, retries: 0,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, topic: 'news', time_range, max_results: MOST, search_depth: 'basic', chunks_per_source: 1, exact_match, filter_by_published_date: true, language: 'en', filter_by_language: true, exclude_domains: NOT_ASKED }),
+      body: JSON.stringify({ query, topic: 'news', time_range, max_results: MOST, search_depth: 'basic', chunks_per_source: 1, exact_match, filter_by_published_date: true, language: 'en', filter_by_language: true }),
     });
     return results.map((r) => ({ title: r.title, url: r.url, description: r.content, seendate: stamp(r.published_date) }));
   };

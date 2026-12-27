@@ -116,7 +116,8 @@ const LONGER_TICKER = /^(?!\s+(?:Class|Group|Holdings?|Inc|Corp|Co|Ltd|PLC|AG|SA
 /** Listed separately since the group was split, and in the news far more. */
 const SPLIT_OFF = /^\s+(?:Vernova|Health ?Care)\b/;
 /** Code and self-published posts, not reporting. */
-const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com)$/;
+/** Code and social posts, share tips, automatic stock notes and paid market reports. */
+const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com|247wallst\.com|fool\.com|simplywall\.st|gurufocus\.com|zacks\.com|tipranks\.com|moomoo\.com|marketbeat\.com|openpr\.com|arizton\.com)$/;
 /** Words that complete a company's own name rather than start another: "Ford Motor", "Meta Platforms". */
 const OWN_WORDS = 'Mexican Grill|Air ?lines?|Airways|Motors?|Surgical|Technolog(?:y|ies)|Pharmaceuticals?|Aerospace|Energy|Foods|Brands|Stores|Financial|Platforms|Networks|Systems|Semiconductors?|Electronics|Wholesale|Communications';
 /**

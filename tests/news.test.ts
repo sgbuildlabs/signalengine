@@ -105,6 +105,10 @@ test('one event told in the ways that finance sites, wires and local papers tell
   assert.equal(count(['Acme data breach exposed information of 1 million accounts', '20261221'], ['Acme says it was hit by cyberattack, impacting some consumer data', '20261210']), 1);
   assert.equal(count(['Acme sales rise 7% in India', '20261221'], ['Acme sales rise 12% in France', '20261222']), 2);
 });
+test('share-tip sites are left out here, because leaving them out of the search empties it', () => {
+  const from = (host: string) => pickHeadlines([{ title: 'Acme cuts 900 jobs', url: `https://${host}/a` }], 'Acme', true).length;
+  assert.deepEqual(['www.fool.com', '247wallst.com', 'news.example'].map(from), [0, 0, 1]);
+});
 test('Tavily: the same question is not paid for twice', async () => {
   const net = tavily(['Acme cuts 900 jobs'], []);
   for (let i = 0; i < 2; i++) await tavilyHeadlines('Acme', true, net.http);
