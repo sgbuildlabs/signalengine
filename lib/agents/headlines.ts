@@ -117,7 +117,7 @@ const LONGER_TICKER = /^(?!\s+(?:Class|Group|Holdings?|Inc|Corp|Co|Ltd|PLC|AG|SA
 /** Listed separately since the group was split, and in the news far more. */
 const SPLIT_OFF = /^\s+(?:Vernova|Health ?Care)\b/;
 /** Code and social posts, share tips, automatic stock notes, paid market reports, claims leads, satire and machine-written articles. */
-const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com|247wallst\.com|fool\.com|simplywall\.st|gurufocus\.com|zacks\.com|tipranks\.com|moomoo\.com|marketbeat\.com|openpr\.com|arizton\.com|econotimes\.com|claimmoney\.com|lawyersandsettlements\.com|energycosts\.co\.uk|foodworldnews\.com|fourweekmba\.com|ad-hoc-news\.de|postlaboreconomics\.com|wireread\.com|vetau24h\.com|fazzler\.com)$/;
+const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com|247wallst\.com|fool\.com|simplywall\.st|gurufocus\.com|zacks\.com|tipranks\.com|moomoo\.com|marketbeat\.com|openpr\.com|arizton\.com|econotimes\.com|claimmoney\.com|lawyersandsettlements\.com|energycosts\.co\.uk|foodworldnews\.com|fourweekmba\.com|ad-hoc-news\.de|postlaboreconomics\.com|wireread\.com|vetau24h\.com|fazzler\.com|saudipress\.com)$/;
 /** Words that complete a company's own name rather than start another: "Ford Motor", "Meta Platforms". */
 const OWN_WORDS = 'Mexican Grill|Air ?lines?|Airways|Motors?|Surgical|Technolog(?:y|ies)|Pharmaceuticals?|Aerospace|Energy|Foods|Brands|Stores|Financial|Platforms|Networks|Systems|Semiconductors?|Electronics|Wholesale|Communications';
 /**

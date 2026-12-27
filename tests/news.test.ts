@@ -105,6 +105,9 @@ test('one event told in the ways that finance sites, wires and local papers tell
   assert.equal(count(['Berkshire increases Acme stake for three straight days, surpassing 10%', '20261221'], ['Berkshire Hathaway increases Acme stake to 10.6%', '20261222']), 1);
   assert.equal(count(['Acme weighs cutting at least 10,000 jobs in AI push: Bloomberg', '20261127'], ["Acme's second 10,000-job overhaul in two years cuts deep", '20261127']), 1);
   assert.equal(count(['Acme data breach exposed information of 1 million accounts', '20261221'], ['Acme says it was hit by cyberattack, impacting some consumer data', '20261210']), 1);
+  assert.equal(count(['Acme posts strong quarter, reaffirms growth guidance for 2027', '20261217'], ['Acme Q1 revenue rises 4% to $19.4bn as FX trims EPS outlook', '20261223'], ['Acme revenues boosted by surge in demand', '20261217']), 1);
+  assert.equal(count(["Acme's 60000-worker buyout offer deadline is near", '20261203'], ['Why Acme employees are taking voluntary exit buyouts', '20261215']), 1);
+  assert.equal(count(['Acme names 2 C-suite executives as it reshapes its leadership ranks', '20261221'], ['Acme announces senior leadership appointments', '20261221']), 1);
   assert.equal(count(['Acme sales rise 7% in India', '20261221'], ['Acme sales rise 12% in France', '20261222']), 2);
 });
 test('share-tip sites are left out here, because leaving them out of the search empties it', () => {

@@ -68,8 +68,8 @@ const KINDS: ReadonlyArray<readonly [string, RegExp]> = ([
   ['recall', 'recall(?:s|ed|ing)?'],
   ['breach', '(?:data|security|privacy) breach\\w*|cyber-?(?:security )?(?:incident|breach)\\w*|ransom demand|hack(?:s|ed|ers|ing)?|cyber-?attack\\w*|ransomware|data .{0,20}exposed|exposed .{0,20}data'],
   ['strike', 'strik(?:es?|ing) (?!deal|a deal|pact)|walk-?outs?|picket\\w*|(?:labou?r|union|first|national|collective) (?:contract|pact|deal|agreement)|baristas .*contract|workers .*\\bdeal'],
-  ['jobcuts', 'lay(?:s|ing)?[ -]?offs?|laid off|redundanc\\w+|(?:cut|cuts|cutting|slash\\w*|axe\\w*|eliminat\\w+|shed\\w*) .{0,30}\\b(?:jobs|roles|positions|staff|workers|employees|consultants|workforce|headcount)|(?:job|staff|headcount) (?:cuts?|losses|reductions?)|pink slips|jobs to go|[\\d,]{3,}-job'],
-  ['leader', '(?:next|new|interim) (?:ceo|chief executive|boss)|(?:names?|appoints?|picks?|taps?) .{0,40}\\b(?:ceo|chief executive|to (?:lead|succeed))|succeeds? .{0,30}as (?:ceo|chief)|(?:ceo|chief executive) .{0,30}(?:steps? down|resign\\w*|to (?:leave|retire|go|exit))'],
+  ['jobcuts', 'lay(?:s|ing)?[ -]?offs?|laid off|redundanc\\w+|(?:cut|cuts|cutting|slash\\w*|axe\\w*|eliminat\\w+|shed\\w*) .{0,30}\\b(?:jobs|roles|positions|staff|workers|employees|consultants|workforce|headcount)|(?:job|staff|headcount) (?:cuts?|losses|reductions?)|pink slips|jobs to go|voluntary .{0,10}buyouts?|worker buyouts?|(?:employee|staff) buyouts?|[\\d,]{3,}-job'],
+  ['leader', '(?:c-suite|senior leadership|leadership) (?:executives|appointments?|changes|shake-?up|reshuffle)|(?:next|new|interim) (?:ceo|chief executive|boss)|(?:names?|appoints?|picks?|taps?) .{0,40}\\b(?:ceo|chief executive|to (?:lead|succeed))|succeeds? .{0,30}as (?:ceo|chief)|(?:ceo|chief executive) .{0,30}(?:steps? down|resign\\w*|to (?:leave|retire|go|exit))'],
   ['refusal', '(?:declin\\w+|refus\\w+|fail\\w*) to (?:approve|clear|back)|reject\\w*|den(?:y|ies|ied)'],
   ['delay', 'delay\\w*|postpon\\w+'],
   ['order', '(?:orders?|bags|deal|buys?) .{0,40}(?:jets|aircraft|planes|trains|vessels|ships|helicopters)|-plane .{0,20}deal'],
@@ -78,15 +78,15 @@ const KINDS: ReadonlyArray<readonly [string, RegExp]> = ([
   ['taxprobe', 'tax (?:evasion|probe|agency|fraud|raid)'],
   ['lawsuit', 'su(?:es|ed|ing)|lawsuits?|class action|in court over|back to court|legal action|mislead investors'],
   ['probe', '(?:opens?|launch\\w*|under|faces|widens) .{0,20}(?:prob\\w+|investigat\\w+|inquiry)|probes|investigates'],
-  ['results', '(?:quarterly|q[1-4]|full-year|annual|second-quarter|first-quarter|third-quarter|fourth-quarter) .{0,24}(?:results|earnings|profits?|loss|revenue|outlook|sales)|earnings|(?:profit|sales|revenue) (?:rises|falls|jumps|drops|beats|misses|outlook|forecast|guidance|warning)|(?:raises|lifts|cuts|lowers|narrows|trims) .{0,24}(?:outlook|guidance|forecast)|street view|(?:tops?|beats?|misses?) .{0,20}(?:estimates|expectations)|revenue beats|forecasts .{0,20}(?:profit|sales|revenue)|outlook disappoints'],
+  ['results', '(?:quarterly|q[1-4]|full-year|annual|second-quarter|first-quarter|third-quarter|fourth-quarter) .{0,24}(?:results|earnings|profits?|loss|revenue|outlook|sales)|earnings|(?:profit|sales|revenue) (?:rises|falls|jumps|drops|beats|misses|outlook|forecast|guidance|warning)|(?:raises|lifts|cuts|lowers|narrows|trims) .{0,24}(?:outlook|guidance|forecast)|street view|(?:tops?|beats?|misses?) .{0,20}(?:estimates|expectations)|revenue beats|(?:strong|weak|solid|record|mixed) quarter|revenues? (?:boosted|rose|climbs?|grows?|grew)|forecasts .{0,20}(?:profit|sales|revenue)|outlook disappoints'],
   ['closures', '(?:shut\\w*|clos(?:e|es|ing|ures?|ings)) .{0,50}(?:stores?|plants?|factor(?:y|ies)|branches|facility|hub|cafes?|offices?)|(?:store|plant|factory|branch|cafe) clos(?:ures?|ings?)'],
   ['trial', 'phase (?:[123]|i{1,3})\\b|late-stage|topline|(?:main|primary) (?:goal|endpoint)'],
   ['hours', '(?<!after[- ])hours|open on|closed on'],
 ].map(([kind, words]) => [kind, new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu')] as const));
 /** A large company has several of these in one week, so the kind alone proves nothing. */
 const MANY_AT_ONCE = new Set(['lawsuit', 'recall', 'probe', 'fine', 'closures', 'refusal', 'order', 'approval', 'trial', 'delay']);
-/** What was stolen comes out over weeks, and two break-ins in a month are rare. */
-const LONG_STORY = new Map([['breach', 21 * 86_400_000]]);
+/** Told again for days or weeks: what was stolen, a round of job cuts, one quarter's results. A second one so soon is rare. */
+const LONG_STORY = new Map([['breach', 21 * 86_400_000], ['jobcuts', 14 * 86_400_000], ['results', 10 * 86_400_000]]);
 /** Taking somebody to court, or being taken there. */
 const SUES = (own: Set<string>, opening: string[]) => { const i = opening.findIndex((w) => /^(?:sues|suing)$/.test(w)); return i > 0 && opening.slice(0, i).some((w) => own.has(w)); };
 const OFFICE = /\bchief (?!executive|of\b)(\p{L}+)|\bhead of (\p{L}+)/iu;
