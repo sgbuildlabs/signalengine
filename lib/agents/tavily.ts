@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { type Headline, newsPhrase, rankHeadlines } from './headlines';
+import { type Headline, newsPhrase, rankHeadlines, shortName } from './headlines';
 import { fetchJson, type HttpClient } from './http';
 import { phrase, plain } from './text';
 
@@ -13,9 +13,12 @@ const ENOUGH = 3;
 const KEEP_SECONDS = 6 * 3600;
 
 /** What to ask, or null when the name is too short to search for. The quoted part must appear on the page as written. */
-export function newsQuery(name: string, company: boolean, everyday = false, ticker?: string): string | null {
-  const words = phrase(company ? newsPhrase(name, ticker) : name).replace(/[^\p{L}\p{N}&'’.-]+/gu, ' ').trim();
+export function newsQuery(name: string, company: boolean, everyday = false, ticker?: string, short?: string): string | null {
+  const clean = (s: string) => phrase(s).replace(/[^\p{L}\p{N}&'’.-]+/gu, ' ').trim();
+  const words = clean(company ? newsPhrase(name, ticker) : name);
   if (words.length < 2) return null;
+  // Papers write "Chipotle". The rest of the name still steers the search.
+  if (company && short) return `"${clean(short)}" ${words.slice(clean(short).length).trim()} company news`;
   // "Target" alone brings back price targets and sales targets.
   return company ? `"${words}" company ${everyday ? 'CEO earnings shares stores ' : ''}news` : `"${words}" industry news`;
 }
@@ -47,6 +50,6 @@ export async function tavilyHeadlines(name: string, company: boolean, http: Http
   if (picked.good >= ENOUGH) return picked.headlines;
   // Many English papers drop the accents. What the first request found is still worth showing when the second fails.
   // A theme goes by several names, and the headline rules still ask for it.
-  const more = await ask(newsQuery(plain(name), company, picked.everyday, ticker), 'month', company).catch(() => []);
+  const more = await ask(newsQuery(plain(name), company, picked.everyday, ticker, shortName(plain(name))), 'month', company).catch(() => []);
   return rankHeadlines([...first, ...more], name, company, { ticker }).headlines;
 }

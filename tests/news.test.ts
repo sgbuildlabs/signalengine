@@ -92,9 +92,9 @@ test('a page title is shown without the rest of the site', () => {
   assert.equal(show('Acme to invest $80 million in Ohio plant | Company News | Example Standard'), 'Acme to invest $80 million in Ohio plant');
   assert.equal(show('Acme cuts 900 jobs — ExampleView News'), 'Acme cuts 900 jobs');
   assert.equal(show('Acme earnings outlook trails consensus (ACM:NYSE)'), 'Acme earnings outlook trails consensus');
-  assert.equal(show('Acme warns of outage as users targeted - Acme (NASDAQ:ACM)'), 'Acme warns of outage as users targeted');
+  assert.equal(show('Acme warns of outage as users targeted - Acme (NASDAQ:ACM) - ExampleWire'), 'Acme warns of outage as users targeted');
   assert.equal(show('Exclusive | Acme cuts 900 jobs'), 'Acme cuts 900 jobs');
-  assert.deepEqual(pick('Acme', ['Acme Inc. (ACM) Stock Price, News, Quote & History', 'Acme (ACM) Jumps 0.8%, GF Score 75/100', 'ETFs Bought $79.0M of Acme (ACM) on Wednesday', 'Acme controller sells $2.37M in stock']), []);
+  assert.deepEqual(pick('Acme', ['Acme Inc. (ACM) Stock Price, News, Quote & History', 'Acme (ACM) Jumps 0.8%, GF Score 75/100', 'ETFs Bought $79.0M of Acme (ACM) on Wednesday', 'Acme controller sells $2.37M in stock', 'Acme (ACM) Director Jo Example Sells 2,637 Shares', 'Acme Has Just Delivered Incredible News, Making the Stock a No-Brainer Buy']), []);
 });
 test('one event told in the ways that finance sites, wires and local papers tell it', () => {
   const day = (title: string, seendate: string, i: number) => ({ title, seendate, url: `https://news.example/${i}` });
@@ -121,6 +121,9 @@ test('Tavily: an everyday word gets a sharper second question, and there is neve
   const accent = tavily([], []);
   await tavilyHeadlines('Nestlé', true, accent.http);
   assert.deepEqual(accent.asked.map((q) => q.query), ['"Nestlé" company news', '"Nestle" company news']);
+  const long = tavily([], []);
+  await tavilyHeadlines('Chipotle Mexican Grill, Inc.', true, long.http);
+  assert.deepEqual(long.asked.map((q) => q.query), ['"Chipotle Mexican Grill" company news', '"Chipotle" Mexican Grill company news']);
   assert.equal(withoutAccents('トヨタ自動車 Nestlé'), 'トヨタ自動車 Nestle');
 });
 

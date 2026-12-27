@@ -34,7 +34,7 @@ const SHOPPING = /(?<!\w)(?:on sale (?:for|now|at)|save (?:up to )?(?:[$£€]\s
 const ADVERT = new RegExp([
   '\\bcagr\\b', 'market (?:size|to reach)\\b',
   'class action (?:lawsuit )?(?:deadline|alert|reminder)', 'law firm, encourages', 'law offices? of', 'secure counsel', 'investor counsel', '(?:lead plaintiff|shareholder alert|investor alert)', 'reminds? (?:\\S+ )?(?:investors|shareholders)',
-  'price targets?', 'target price', '(?:rating|stock) (?:up|down)grade', "i['’]m (?:up|down)grading", '(?:strong )?momentum stock', 'final trades?', 'jim cramer', 'top analyst', 'better buy', 'time to (?:buy|sell)', '(?:should you|stocks? to|why to|reasons to) (?:buy|sell|watch)', 'buy(?:ing)? the (?:dip|stock)', '(?:a|strong|screaming) buy\\b(?!out)',
+  'price targets?', 'target price', '(?:rating|stock) (?:up|down)grade', "i['’]m (?:up|down)grading", '(?:strong )?momentum stock', 'final trades?', 'jim cramer', 'top analyst', 'better buy', 'no-brainer', 'shareholders should(?:n[\'’]t| not)?', 'time to (?:buy|sell)', '(?:should you|stocks? to|why to|reasons to) (?:buy|sell|watch)', 'buy(?:ing)? the (?:dip|stock)', '(?:a|strong|screaming) buy\\b(?!out)',
   'investor attention', 'what investors (?:need|should)', 'what you should know', '\\$[\\d,]+ invested in\\b', 'would be worth', 'dividend (?:yield|stocks?)', '(?:for|with) dividends', 'undervalued', 'overvalued', '(?:discounted|attractive|rich|cheap|stretched) valuation', 'valuation (?:looks|remains|is)\\b', 'stacks? up against', 'stocks (?:to|that|crashed)\\b', 'stock picks?', "stock .*what['’]s going on", 'can (?:it|they) rebound', 'growth opportunity', '\\bstocks?\\b.* vs\\.? ', ' vs\\.? .*\\bstocks?\\b', ': buy the\\b',
   '[\\d,]{3,} shares (?:of|in)\\b', 'shares (?:sold|bought|acquired) by', '(?:new|its) (?:position|holdings?) in', '(?:rep|sen)\\. .*(?:selling|buying) up to', 'insider (?:selling|buying|sold|bought)',
   'among hedge funds', 'history says', 'stock could', 'stock (?:just )?(?:did|made) something', "here['’]s what came next",
@@ -79,7 +79,7 @@ const GRAVE = new RegExp(`\\b(?:${[
 const PRICE_MOVE = /(?<!market )\b(?:stock|shares?)\b.{0,40}\b(?:ris\w+|rose|falls?|fell|slid\w*|slips?|slipped|jump\w*|climb\w*|gains?|drops?|dropped|sinks?|surg\w+|soar\w*|tumbl\w+|hits?|down|up|higher|lower|rally|rallies|outperform\w*|underperform\w*|best-performing|worst-performing)\b|\b(?:best|worst)-performing\b.*\bstocks?\b|\bstocks? (?:to|on)\b/i;
 const CAUSE = /\b(?:after|as|on|amid|following)\b.*\b(?:forecast|guidance|outlook|results|earnings|profits?|probe|investigation|recall|lawsuit|ruling|resign\w*|breach|merger|takeover|deal)\b/i;
 /** Opening hours, buyback notices and lists where the name is one of many. */
-const ROUTINE = /\b(?:(?:is|are) .{2,30} open (?:on|today)|holiday hours|(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)(?: (?:eve|day))?.{0,30}\b(?:hours|open|closed|closing|schedule)|(?:hours|open|closed|closing|schedule)\b.{0,30}\b(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)|transactions? in own shares|own shares|shares for cancell?ation|total voting rights|full list|and more\b|director\/pdmr|form 8\.3|ex-dividend|stock price,? (?:news|quote)|gf score|(?:etfs?|insiders?|funds?) (?:bought|sold)|(?:controller|director|officer|insider|c[eft]o|president|evp|svp) (?:sells|sold|buys|bought) \$?[\d.,]+\w* (?:\w+ )?(?:in|of|worth)? ?(?:stock|shares)|(?:stock )?rating (?:reaffirmed|reiterated|maintained))\b/i;
+const ROUTINE = /\b(?:(?:is|are) .{2,30} open (?:on|today)|holiday hours|(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)(?: (?:eve|day))?.{0,30}\b(?:hours|open|closed|closing|schedule)|(?:hours|open|closed|closing|schedule)\b.{0,30}\b(?:christmas|new year['’]?s?|thanksgiving|holiday|easter)|transactions? in own shares|own shares|shares for cancell?ation|total voting rights|full list|and more\b|director\/pdmr|form 8\.3|ex-dividend|stock price,? (?:news|quote)|gf score|(?:etfs?|insiders?|funds?) (?:bought|sold)|(?:controller|director|officer|insider|c[eft]o|president|evp|svp) (?:\S+ ){0,4}(?:sells|sold|buys|bought) \$?[\d.,]+\w* (?:\w+ )?(?:in|of|worth)? ?(?:stock|shares)|(?:stock )?rating (?:reaffirmed|reiterated|maintained))\b/i;
 /** Promises something without saying it. */
 const TEASER = /\b(?:(?:an?|another|one|new) (?:\S+ ){0,3}(?:problem|challenge|catch|threat|surprise|twist|secret|reason|trick|hack)\b(?! (?:from|by|of|over|to) )|big .{0,20}surprise|says it all|won['’]t believe|(?:is|are) changing how|actually works?\b|what it (?:means|costs)|what (?:happens|we know)|raises (?:a )?red flag)\b/i;
 /** The columnist's word on it, not an event. */
@@ -116,9 +116,9 @@ const LONGER_TICKER = /^(?!\s+(?:Class|Group|Holdings?|Inc|Corp|Co|Ltd|PLC|AG|SA
 /** Listed separately since the group was split, and in the news far more. */
 const SPLIT_OFF = /^\s+(?:Vernova|Health ?Care)\b/;
 /** Code and self-published posts, not reporting. */
-const NOT_PRESS = /^(?:www\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com)$/;
+const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com)$/;
 /** Words that complete a company's own name rather than start another: "Ford Motor", "Meta Platforms". */
-const OWN_WORDS = 'Mexican Grill|Air ?lines?|Airways|Motors?|Surgical|Technolog(?:y|ies)|Pharmaceuticals?|Aerospace|Energy|Foods|Brands|Stores|Financial|Platforms|Networks|Systems|Semiconductors?|Electronics';
+const OWN_WORDS = 'Mexican Grill|Air ?lines?|Airways|Motors?|Surgical|Technolog(?:y|ies)|Pharmaceuticals?|Aerospace|Energy|Foods|Brands|Stores|Financial|Platforms|Networks|Systems|Semiconductors?|Electronics|Wholesale|Communications';
 /**
  * "GE Vernova raises", "Citi Trends names": a capitalised word between the name and a verb makes a longer name, mostly somebody else's.
  * The verb is in small letters, so a Title Case Headline, where capitals say nothing, never matches. "Ford Europe" and "Google Cloud" are still them.
@@ -165,10 +165,10 @@ export function headlinesUrl(name: string, ticker?: string): string | null {
 const readable = (s: string) => s.replace(/\s+/g, ' ').replace(/^(?:exclusive|breaking(?: news)?|update|watch) \| /i, '')
   // A page title goes on with the site's sections: "Infosys wins deal | Company News | Example Standard", "... — TradingView News", "... (TGT:NYSE)".
   .replace(/^((?:\S+ ){3,}?\S+) \| .*$/, '$1').replace(/ [—–-] (?:[\p{Lu}\d][\p{L}\p{N}.&]* ){1,3}(?:News|Finance|Newsroom|Magazine|Times|Journal)$/u, '')
-  .replace(/(?: [–—-] [\p{L}\p{N}.&' ]{2,40})? \((?:[A-Z]{1,5}:(?:NYSE|NASDAQ)|(?:NYSE|NASDAQ): ?[A-Z.]{1,5})\)$/iu, (tail) => (/^ [–—-]/.test(tail) || /:(?:NYSE|NASDAQ)\)$/i.test(tail) ? '' : tail))
   // "48 - year - old", "Third - Party", "10, 000", "( UNH )", "# 22"
   .replace(/(?<![\p{L}\p{N}])(\d+|\p{L}+) - (year|day|month|week|hour|minute|old|party|quarter|digit|percent|based|led|backed|run|owned|term|time|wide|free|level|era|high|low|up|off|in|out|to|of)(?![\p{L}\p{N}])/giu, '$1-$2').replace(/-(year|month|week|day|digital) - (?=\p{L})/giu, '-$1-').replace(/\b(pre|post|non|anti|multi|co|re|ex|self|mid) - (?=\p{L})/giu, '$1-')
-  .replace(/ By (?:Investing\.com|Reuters|Bloomberg|AFP)$/, '').replace(/(\d) ?, (?=\d{3}(?!\d))/g, '$1,').replace(/\( (?=\S)/g, '(').replace(/(?<=\S) \)/g, ')').replace(/# (?=\d)/g, '#').replace(/ (['’]) (?=(?:s|t|re|ve|ll|d|m)\b)/g, '$1').replace(/ (?=[.,:;!?%](?:\s|$))/g, '').replace(/\s+[|–-]\s+(?!(?:what|how|why|here)\b)[^|–-]{2,40}$/i, '').trim();
+  .replace(/ By (?:Investing\.com|Reuters|Bloomberg|AFP)$/, '').replace(/(\d) ?, (?=\d{3}(?!\d))/g, '$1,').replace(/\( (?=\S)/g, '(').replace(/(?<=\S) \)/g, ')').replace(/# (?=\d)/g, '#').replace(/ (['’]) (?=(?:s|t|re|ve|ll|d|m)\b)/g, '$1').replace(/ (?=[.,:;!?%](?:\s|$))/g, '').replace(/\s+[|–-]\s+(?!(?:what|how|why|here)\b)[^|–-]{2,40}$/i, '')
+  .replace(/(?: [–—-] [\p{L}\p{N}.&' ]{2,40})? \((?:[A-Z]{1,5}:(?:NYSE|NASDAQ)|(?:NYSE|NASDAQ): ?[A-Z.]{1,5})\)$/iu, (tail) => (/^ [–—-]/.test(tail) || /:(?:NYSE|NASDAQ)\)$/i.test(tail) ? '' : tail)).trim();
 
 /** Capitals mean something only in a headline written like a sentence. */
 function isSentence(title: string): boolean {
@@ -254,6 +254,9 @@ const NOT_OTHERS = new RegExp(`^(?:${OWN_WORDS}|Inc|Corp|Corporation|Co|Company|
 const isGroupName = (name: string, ticker?: string) => (!ticker || /^[A-Z]{4}[FY]$/.test(ticker)) && /^\S+ (?:Group|Holdings?)(?: plc)?$/i.test(name.trim());
 /** What to ask a news service for: "Compass Group" in full, because other firms are called Compass, but "Ford" for Ford Motor Company. */
 export const newsPhrase = (name: string, ticker?: string) => (isGroupName(name, ticker) ? name.trim().replace(/ plc$/i, '') : coreName(name));
+
+/** "Chipotle" for Chipotle Mexican Grill, where papers use the first word alone. */
+export const shortName = (name: string) => (SHORTENS.exec(coreName(name)) ?? UNUSUAL.exec(coreName(name)))?.[1];
 
 /**
  * Scores each story for being about the target and useful to someone about to deal with it, and keeps the best telling of each.
