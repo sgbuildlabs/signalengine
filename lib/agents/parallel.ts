@@ -30,6 +30,16 @@ export function newsQuestion(name: string, company: boolean, everyday = false, t
     : { objective: `Find the latest news reports about ${words} and what it means for businesses. ${avoid}`, search_queries: [`${words} industry news`, `${words} companies new rules prices`] };
 }
 
+/** Page titles end with the site's name in many ways: "... — CX Today", "... · Infercline". The address tells when it is one. */
+export function withoutSite(title: string, url: string): string {
+  const plainLetters = (s: string) => plain(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const [, start, end] = /^(.{12,}\S)\s+[|–—·•:-]\s+([^|–—·•]{2,40})$/u.exec(title) ?? [];
+  if (!start || !URL.canParse(url)) return title;
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  const site = plainLetters(end);
+  return site.length > 1 && (plainLetters(host).startsWith(site) || site.startsWith(plainLetters(host.replace(/\.[^.]+$/, '')))) ? start : title;
+}
+
 /**
  * Recent headlines from Parallel, or null when no key is set. The past week is asked for first, and the past month when that
  * gives too little. Nothing is kept: its terms do not allow one person's results to be stored and shown to another.
@@ -49,7 +59,7 @@ export async function parallelHeadlines(name: string, company: boolean, http: Ht
     return results.flatMap((r) => {
       const date = r.publish_date?.slice(0, 10) ?? '';
       if (!r.title || !/^\d{4}-\d\d-\d\d$/.test(date) || date < after_date) return [];
-      return [{ title: r.title, url: r.url, description: r.excerpts?.[0]?.slice(0, 400), seendate: `${date.replaceAll('-', '')}000000` }];
+      return [{ title: withoutSite(r.title, r.url), url: r.url, description: r.excerpts?.[0]?.slice(0, 400), seendate: `${date.replaceAll('-', '')}000000` }];
     });
   };
   const first = await ask(newsQuestion(name, company, false, ticker), 7);

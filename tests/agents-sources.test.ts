@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { newsQuestion, parallelHeadlines } from '@/lib/agents/parallel';
+import { newsQuestion, parallelHeadlines, withoutSite } from '@/lib/agents/parallel';
 import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, marginSeries, mergeTags, toQuarters, yearOnYear } from '@/lib/agents/edgar';
 import { isRecipient } from '@/lib/agents/usaspending';
@@ -360,6 +360,11 @@ test('Parallel: names stay names in the query', () => {
   assert.equal(first('Robotics', false), 'Robotics industry news');
   assert.equal(first('X'), null);
   assert.ok(newsQuestion('a'.repeat(200), true)!.search_queries.every((q) => q.length <= 200), 'the service allows 200 characters');
+});
+test("Parallel: the site's own name is not part of the headline", () => {
+  assert.equal(withoutSite('Example expands its AI push — CX Today', 'https://cxtoday.com/a'), 'Example expands its AI push');
+  assert.equal(withoutSite('Example says users buy more · Infercline', 'https://www.infercline.com/a'), 'Example says users buy more');
+  for (const kept of ['Example cuts 900 jobs — union objects', 'Example nears deal - sources']) assert.equal(withoutSite(kept, 'https://news.example/a'), kept);
 });
 test('Parallel: pages without a date, a title or a recent date are not news', () => withKey(async () => {
   const page = (title: string | null, publish_date: string | null, i: number) => ({ title, publish_date, url: `https://news.example/${i}` });
