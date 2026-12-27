@@ -54,6 +54,10 @@ is not in the repo or Drive; the design docs restate its rules).
 - LLM is optional. Without a key: rule-based intent parsing. The brief itself never uses a model.
 - Innovation source is GitHub search; talent signal is HN hiring mentions plus FRED openings.
 
+## M14 - What the live run showed (26 Dec 2026)
+58 searches on the live site after M13. Fixed: headlines about namesakes, law firm notices and ratings, the same event told twice, wrong industries (health clubs, waste, charities), growth that mixed restated and original figures, a plant closure told as a company-wide restructuring, and records listed as "had nothing" that were never searched.
+Decision: news rules judge by the summary under a title where they can. Rules on the shape of a title alone dropped real stories.
+
 ## Known limits
 - News rules can only be judged on the live site, where the Currents key is.
 - Wikipedia sometimes refuses hosted servers. The page then says so, and offers a near match instead of guessing.

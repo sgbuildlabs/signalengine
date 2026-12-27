@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { currentsHeadlines } from '@/lib/agents/currents';
-import { pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
+import { newsPhrase, pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
 import { createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
 import { plain as withoutAccents } from '@/lib/agents/text';
@@ -119,4 +119,11 @@ test('the initials a company goes by count, in a company context', () => {
   assert.deepEqual(pick('General Motors', ['GM cuts 1,700 jobs at two Michigan plants', 'Lakers GM says trade talks go on'], { ticker: 'GM' }), ['GM cuts 1,700 jobs at two Michigan plants']);
   assert.deepEqual(pick('Johnson & Johnson', ['J&J to acquire Intra-Cellular for $14.6bn'], { ticker: 'JNJ' }), ['J&J to acquire Intra-Cellular for $14.6bn']);
   assert.deepEqual(pick('Bank of America', ['BofA to cut jobs in investment bank'], { ticker: 'BAC' }), ['BofA to cut jobs in investment bank']);
+});
+
+test('a group is searched for by its whole name, a listed company by its short one', () => {
+  assert.equal(newsPhrase('Compass Group'), 'Compass Group');
+  assert.equal(newsPhrase('Compass Group PLC', 'CMPGY'), 'Compass Group');
+  assert.equal(newsPhrase('UnitedHealth Group', 'UNH'), 'UnitedHealth');
+  assert.equal(newsPhrase('Ford Motor Company', 'F'), 'Ford Motor');
 });

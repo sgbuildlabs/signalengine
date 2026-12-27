@@ -229,7 +229,9 @@ details > :last-child { margin-bottom: 20px; }
   .next input { flex: 1; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.print-only { display: none; }
 @media print {
+  .print-only { display: block; }
   :root { color-scheme: light; --bg: #fff; --sunk: #f3f6f6; --ink: #131a1c; --muted: #536064; --line: #dce3e4; --open: #00789a; --open-ink: #006479; --open-tint: #e0f1f5; --risk: #c7430f; --risk-ink: #a93608; --band: #d3dcde; }
   body { font-size: 10.5pt; }
   main { padding: 0; }

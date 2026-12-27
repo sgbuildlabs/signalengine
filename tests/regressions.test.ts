@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { edgar } from '@/lib/agents/edgar';
+import { edgar, toQuarters, yearOnYear } from '@/lib/agents/edgar';
 import { matchCompany } from '@/lib/agents/entity';
 import { itemQuote } from '@/lib/agents/filing-text';
 import { pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
 import { parseIntentRules } from '@/lib/llm/intent-rules';
+import { industryOfName, industryOfSic } from '@/lib/agents/industries';
 import { leadershipKind } from '@/lib/readout/brief';
 import { entity, fakeHttp, mission, NOW } from './fixtures/builders';
 
@@ -77,4 +78,90 @@ test('filings are not looked up again once a name is known to be nobody on the l
     await assert.rejects(edgar({ entity: { ...entity('Tencent'), cik: null }, mission: mission(), now: NOW, http: net.http, snapshot: 0, signal: AbortSignal.timeout(5_000) } as unknown as Parameters<typeof edgar>[0]), /no confident match/);
     assert.equal(net.calls.length, 0);
   } finally { if (saved === undefined) delete process.env.SEC_USER_AGENT; else process.env.SEC_USER_AGENT = saved; }
+});
+
+// ---------- Seen on the live site on 26 Dec 2026 ----------
+const shown = (name: string, titles: string[], o: { ticker?: string; about?: string[]; topic?: boolean; hosts?: string[] } = {}) =>
+  rankHeadlines(titles.map((title, i) => ({ title, url: `https://${o.hosts?.[i] ?? 'news.example'}/${i}`, seendate: '20261224', description: o.about?.[i] })), name, !o.topic, { ticker: o.ticker }).headlines.map((h) => h.title);
+
+test('a firm that only shares the first word brings no headlines', () => {
+  assert.deepEqual(shown('Compass Group', ['Compass Pathways Stock Jumps as FDA Flags No Review Issues in Psilocybin Filing', 'Compass Group raises profit forecast'], { about: ['Compass Pathways plc said', ''] }), ['Compass Group raises profit forecast']);
+  assert.deepEqual(shown('Compass Group', ['Compass lifts guidance after strong year'], { about: ['Compass Group plc, the caterer, said on Tuesday'] }), ['Compass lifts guidance after strong year']);
+  assert.deepEqual(shown('Equinox', ['Miner deal: funding raised for Equinox Gold (EQX)', 'Equinox opens 12 clubs in expansion']), ['Equinox opens 12 clubs in expansion']);
+  assert.deepEqual(shown('GE', ["GE Vernova Doubled Its Dividend—And That's Not the Only Reason to Be Bullish", 'GE to invest $1 billion in US plants'], { ticker: 'GE' }), ['GE to invest $1 billion in US plants']);
+  assert.deepEqual(shown('Delta Air Lines', ['Delta Air Lines (DAL) raises profit forecast'], { ticker: 'DAL' }), ['Delta Air Lines (DAL) raises profit forecast']);
+});
+
+test('law firm notices, ratings, code and self-published posts are not news', () => {
+  assert.deepEqual(shown('Caterpillar', ['Kaplan Fox Encourages Investors of Caterpillar Inc. (NYSE: CAT) Who Suffered Losses to Contact the Firm Before February 19, 2027', 'CATERPILLAR STOCKHOLDER ALERT: Julie & Holleman LLP Investigates Potential Claims on Behalf of Caterpillar Inc. Investors', 'Caterpillar sued by shareholders over dealer inventory'], { ticker: 'CAT' }), ['Caterpillar sued by shareholders over dealer inventory']);
+  assert.deepEqual(shown('Bank of America', ['Bank of America resets SpaceX stock forecast', 'Bank of America Securities Sticks to Its Buy Rating for Triple Flag Precious Metals (TFPM)', 'A $1.6 trillion retirement wave is coming for your S&P 500 index fund, Bank of America warns', 'Bank of America to cut 1,000 jobs'], { ticker: 'BAC' }), ['Bank of America to cut 1,000 jobs']);
+  assert.deepEqual(shown('Tencent', ["Tencent's New Agent Costs 6 CENTS a Task. Sell One for $5", 'Tencent profit rises 20%'], { hosts: ['dev.to', 'news.example'] }), ['Tencent profit rises 20%']);
+  assert.deepEqual(shown('GDPR', ['GitHub - anthropic-gdpr-toolkit: GDPR rules and templates'], { hosts: ['github.com'], topic: true }), []);
+  assert.deepEqual(shown('Generative AI', ['Themes China Generative AI ETF declares $0.0396 dividend', 'Generative AI in Logistics Market Growth, Automation and Trends', 'China drafts generative AI law with penalties'], { topic: true }), ['China drafts generative AI law with penalties']);
+});
+
+test('one story told twice in other words is shown once', () => {
+  const both = ['Delta Passenger Agreed To Pay $113 For A Flight — Airline Took $8,037', 'Delta Air Lines Plunges Traveler Into the Red After Adding Mystery $8,000 Fee to Flight Booking'];
+  const about = ['A Delta Air Lines customer booked a ticket for $113 and saw $8,037 taken from the bank account, which was overdrawn days before Christmas.', 'A Delta Air Lines customer who booked a $113 ticket had thousands taken from a bank account just before Christmas, leaving it overdrawn.'];
+  assert.equal(shown('Delta Air Lines', both, { ticker: 'DAL', about }).length, 1);
+  assert.equal(shown('Delta Air Lines', ['Delta Air Lines orders 60 jets', 'Delta Air Lines sued over data breach'], { ticker: 'DAL', about: ['Delta Air Lines will buy 60 Airbus jets for delivery in 2030.', 'Passengers filed a claim against Delta Air Lines after records leaked.'] }).length, 2);
+});
+
+test('the trade is read from what an organisation is, not from a word in passing', () => {
+  assert.equal(industryOfName('American luxury fitness company that runs health clubs'), 71);
+  assert.equal(industryOfName('an American waste disposal company'), 56);
+  assert.equal(industryOfSic('4953'), 56);
+  assert.equal(industryOfSic('4911'), 22);
+});
+
+test('growth compares two figures from one report, also after a restatement', () => {
+  const f = (start: string, end: string, val: number, filed: string, accn: string) => ({ start, end, val, filed, accn });
+  const facts = [
+    f('2024-07-01', '2024-09-30', 100, '2024-10-30', 'a'),
+    f('2024-07-01', '2024-09-30', 100, '2025-10-30', 'b'), f('2025-07-01', '2025-09-30', 110, '2025-10-30', 'b'),
+    f('2025-07-01', '2025-09-30', 120, '2026-10-30', 'c'), f('2026-07-01', '2026-09-30', 126, '2026-10-30', 'c'),
+  ];
+  assert.deepEqual(toQuarters(facts).map((q) => q.growth && Math.round(q.growth)), [undefined, 10, 5]);
+  assert.equal(Math.round(yearOnYear(toQuarters(facts)).at(-1)!.value), 5);
+});
+
+test('stories about the target survive its legal form, its divisions and its deals', () => {
+  for (const [name, ticker, title, about] of [
+    ['Apple', 'AAPL', 'Apple Inc. to invest $100 billion in US plants', 'Apple Inc. said on Monday it will invest more.'],
+    ['Volkswagen Group', undefined, 'Volkswagen Group to cut 35,000 jobs in Germany', 'Volkswagen Group said on Friday'],
+    ['Volkswagen Group', undefined, 'Volkswagen to cut 35,000 jobs in Germany', 'Volkswagen said on Friday it reached a deal with unions'],
+    ['Volkswagen Group', undefined, 'Volkswagen Group (VWAGY) raises profit forecast', ''],
+    ['Google', 'GOOGL', 'Google Cloud signs $10 billion deal with Meta', 'Google Cloud has signed a six-year contract'],
+    ['Amazon', 'AMZN', 'Amazon Web Services to invest $50 billion in AI for government', 'Amazon Web Services said'],
+    ['Apple', 'AAPL', 'Apple Announces Stock Buyback of $100 Billion', ''],
+    ['Meta', 'META', 'Meta CEO Shares Plan to Cut Costs', ''],
+    ['Pfizer', 'PFE', 'Pfizer Acquires Metsera (MTSR) in $10 Billion Deal', ''],
+    ['Walmart', 'WMT', 'Walmart To Buy Vizio (VZIO) for $2.3 Billion', ''],
+    ['Alphabet', 'GOOGL', 'Alphabet Class C (GOOG) raises $17 billion in bond sale', ''],
+    ['Chipotle', 'CMG', 'Chipotle Mexican Grill raises prices again', 'Chipotle Mexican Grill, Inc. said'],
+    ['Meta', 'META', 'EU investigates Meta over misleading claims on ads', ''],
+    ['Volkswagen', 'VWAGY', 'Volkswagen suffered losses of $1.5 billion on tariffs', ''],
+    ['Apple', 'AAPL', 'Apple grows market share in China as rivals cut prices, trends show', ''],
+  ] as const) assert.deepEqual(shown(name, [title], { ticker, about: [about] }), [title], title);
+});
+
+test('two events in the same press-office words stay two stories', () => {
+  const open = 'DEARBORN, Mich., Dec. 22, 2026 /PRNewswire/ -- Ford Motor Company (NYSE: F) today announced';
+  assert.equal(shown('Ford', ['Ford Motor Company names new chief financial officer', 'Ford Motor Company to build battery plant in Michigan'], { ticker: 'F', about: [`${open} that Ann Lee will become chief financial officer.`, `${open} a battery plant in Marshall.`] }).length, 2);
+  assert.equal(shown('Ford', ['Ford recalls 1.4 million trucks over transmission', 'Ford recalls 200,000 SUVs over rearview camera'], { ticker: 'F', about: ['The National Highway Traffic Safety Administration said Ford will recall 1.4 million trucks.', 'The National Highway Traffic Safety Administration said Ford will recall 200,000 vehicles.'] }).length, 2);
+});
+
+test('the summary tells the two Prudentials apart', () => {
+  assert.deepEqual(shown('Prudential Financial', ['Prudential raises Asia profit guidance and launches buyback'], { ticker: 'PRU', about: ['Prudential plc, the London-listed insurer, said'] }), []);
+  assert.deepEqual(shown('Prudential plc', ['Prudential to cut jobs in Newark'], { ticker: 'PUK', about: ['Prudential Financial Inc said'] }), []);
+});
+
+test('a corrected report replaces the growth it corrects', () => {
+  const f = (end: string, val: number, filed: string, accn: string) => ({ start: `${end.slice(0, 4)}-07-01`, end, val, filed, accn });
+  const facts = [f('2024-09-30', 100, '2025-10-30', 'a'), f('2025-09-30', 110, '2025-10-30', 'a'), f('2024-09-30', 100, '2025-12-15', 'b'), f('2025-09-30', 90, '2025-12-15', 'b')];
+  assert.equal(Math.round(toQuarters(facts).at(-1)!.growth!), -10);
+});
+
+test('a brand that makes sports clothes is not a gym', () => {
+  assert.equal(industryOfName('Gymshark Ltd. is a British fitness apparel and accessories brand, manufacturer and retailer'), 44);
 });

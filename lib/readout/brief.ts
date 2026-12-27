@@ -1,4 +1,4 @@
-import { isCompany, SOURCES } from '@/lib/catalog/sources';
+import { isCompany, SOURCES, TOO_SHORT } from '@/lib/catalog/sources';
 import type { EvidenceItem, HistoryPoint, RunRecord, SourceId } from '@/lib/types/contracts';
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
@@ -73,7 +73,7 @@ export interface Brief {
   /** True when asking again could fill in something that matters. */
   recheck: boolean;
   /** `used` is on this page, `other` answered with nothing worth showing here, `empty` does not know the name. */
-  sources: { used: SourceId[]; other: SourceId[]; empty: SourceId[]; failed: SourceId[]; /** We could not tell the industry, so its figures were never looked up. */ noIndustry: boolean };
+  sources: { /** The name is too short to search these. */ tooShort: SourceId[]; used: SourceId[]; other: SourceId[]; empty: SourceId[]; failed: SourceId[]; /** We could not tell the industry, so its figures were never looked up. */ noIndustry: boolean };
   newsUrl: string;
 }
 
@@ -178,7 +178,7 @@ const EVENTS: Partial<Record<FactKind, (name: string) => EventCopy>> = {
   cyber: (n) => ({ points: 8, tone: 'hard', title: 'Reported a serious cybersecurity incident', lead: `${n} reported a serious cybersecurity incident`, follow: 'it reported a serious cybersecurity incident' }),
   accounts: (n) => ({ points: 8, tone: 'hard', title: 'Said past accounts can no longer be relied on', lead: `${n} says past accounts can no longer be relied on`, follow: 'it says past accounts are unreliable' }),
   control: (n) => ({ points: 8, tone: 'ask', title: 'Control of the company changed', lead: `Control of ${n} has changed`, follow: 'control has changed' }),
-  restructuring: (n) => ({ points: 7, tone: 'hard', title: 'Announced a restructuring', lead: `${n} is restructuring`, follow: 'it is restructuring' }),
+  restructuring: (n) => ({ points: 7, tone: 'hard', title: 'Announced a restructuring or closure', lead: `${n} plans to restructure or close part of its business`, follow: 'it plans cuts or closures' }),
   writedown: (n) => ({ points: 7, tone: 'hard', title: 'Wrote down the value of assets', lead: `${n} wrote down the value of assets`, follow: 'it wrote down the value of assets' }),
   deal: (n) => ({ points: 7, tone: 'ask', title: 'Completed a big purchase or sale', lead: `${n} completed a big purchase or sale`, follow: 'it completed a big deal' }),
   asset_deal: (n) => ({ points: 7, tone: 'ask', title: 'Completed a big purchase or sale', lead: `${n} completed a big purchase or sale`, follow: 'it completed a big deal' }),
@@ -300,6 +300,12 @@ function profitFact(r: RunRecord, name: string, now: number): Fact[] {
   const verb = loss && wasLoss ? (down ? 'widened' : 'narrowed') : loss ? 'turned into a loss' : wasLoss ? 'returned after a loss' : down ? `fell ${pct(moved)}` : rise(moved);
   // A smaller loss, a first profit after one and a profit that grew less than revenue are not money to spend.
   const thinner = margins !== null && Number(margins[0].toFixed(1)) < Number(margins[1].toFixed(1));
+  // A year ago was a low point, so "up 52%" describes the hole and not the climb.
+  const usual = historyOf(r, 'operating_margin').map((p) => p.value).sort((a, b) => a - b);
+  const yearBeforeThat = historyOf(r, 'operating_margin').find((p) => { const gap = (Date.parse(f.end!) - Date.parse(p.ts)) / DAY; return gap >= 700 && gap <= 760; });
+  const lowBase = !down && !loss && !wasLoss && moved >= 25 && f.period === 'quarter' && margins !== null && usual.length >= 6 && margins[1] < 0.6 * usual[Math.floor(usual.length / 2)]
+    // Some quarters are low every year.
+    && yearBeforeThat !== undefined && margins[1] < 0.6 * yearBeforeThat.value;
   const kind: FactKind = loss ? 'loss' : down ? 'profit_down' : justCrossed ? 'profit_back' : wasLoss ? 'profit_swing' : thinner ? 'profit_thin' : 'profit_up';
   const span = spanOf(f.period, f.end!, now);
   // "Operating profit returned after a loss last quarter" would say the loss was last quarter.
@@ -309,9 +315,9 @@ function profitFact(r: RunRecord, name: string, now: number): Fact[] {
   const words = crossed && !justCrossed
     ? { title: `M${made.slice(1)}, ${against}`, lead: `${name} ${made} ${span}, ${against}`, follow: `it ${made}, ${against}` }
     : { title: `${noun} ${verb}${span !== 'last quarter' ? when : ''}`, lead: `${possessive(name)} ${midSentence(noun)} ${verb}${when}`, follow: `${midSentence(noun)} ${verb}` };
-  return [{ id: 'profit', kind, points, tone: down ? 'hard' : loss || kind === 'profit_thin' ? 'ask' : 'good', ...words, period: f.period,
+  return [{ id: 'profit', kind, points, tone: down ? 'hard' : loss || lowBase || kind === 'profit_thin' ? 'ask' : 'good', ...words, period: f.period,
     detail: `${loss ? 'A' : ''}${profitText(f.value, f.currency).slice(loss ? 1 : 0)} in the ${f.period} to ${day(f.end!)}, against ${profitText(f.prior, f.currency)} a year earlier.${margins && !loss ? ` That is ${margins[0].toFixed(1)}% of revenue${wasLoss ? '' : `, against ${margins[1].toFixed(1)}%`}.` : ''}`,
-    quote: null, soWhat: SO_WHAT[kind], source: provider('EDGAR'), url: item.url, date: f.end, published: publishedOn(r, item.url) }];
+    quote: null, soWhat: lowBase ? 'The quarter a year ago was unusually weak, so the rise looks stronger than it is.' : kind === 'profit_swing' && usual.length < 4 ? 'A loss a year ago makes this comparison look strong.' : SO_WHAT[kind], source: provider('EDGAR'), url: item.url, date: f.end, published: publishedOn(r, item.url) }];
 }
 
 /** Whether contracts are a real part of the business: null when its revenue is unknown or in another currency. */
@@ -396,6 +402,8 @@ function topicFacts(r: RunRecord, name: string, now: number): Fact[] {
     const change = (s.raw_value / base - 1) * 100;
     // Up and down inside its usual range is no news.
     const readings = history.map((p) => p.value);
+    // Interest in most pages dips at weekends and holidays.
+    if (s.source === 'WIKIMEDIA' && !before && change < 0 && change > -50) continue;
     if (Math.abs(change) < 15 || (s.raw_value <= Math.max(...readings) && s.raw_value >= Math.min(...readings))) continue;
     const kind: FactKind = change > 0 ? 'interest' : 'interest_down';
     const item = r.evidence.find((e) => e.source === s.source);
@@ -439,7 +447,9 @@ function headlineOf(facts: Fact[], topic: boolean): { text: string; made: Fact[]
   if (!first || first.points < (topic ? MIN_ROW : MIN_ROW + 1)) return null;
   const second = topic ? undefined : facts.find((f) => f !== first && f.follow && f.points >= 5);
   if (second) {
-    const joined = `${first.lead} ${first.tone === second.tone || first.tone === 'ask' || second.tone === 'ask' ? 'and' : 'while'} ${second.follow}`;
+    // A rise from a low point is only "worth asking", but it still runs against a fall.
+    const [one, two] = [first, second].map((f) => (f.kind === 'profit_up' ? 'good' : f.tone));
+    const joined = `${first.lead} ${one === two || one === 'ask' || two === 'ask' ? 'and' : 'while'} ${second.follow}`;
     if (joined.split(' ').length <= MAX_HEADLINE_WORDS) return { text: joined, made: [first, second] };
   }
   return { text: first.lead!, made: [first] };
@@ -538,7 +548,7 @@ const PUBLIC_BODY = /\b(?:department|ministry|government|municipal\w*|city|count
 const isPublicBody = (r: RunRecord) => PUBLIC_BODY.test(/^.*?[.](?:\s|$)/.exec(r.entity.description ?? '')?.[0] ?? r.entity.description ?? '') || /^(?:city|county|state|town|department|ministry|university) of\b|\buniversity$/i.test(r.entity.name);
 
 function openingOf(r: RunRecord, name: string, topic: boolean, coverage: Coverage, failed: SourceId[], figures: boolean, facts: Fact[]): [headline: string, summary: string] {
-  const next = facts.some((f) => f.points >= MIN_ROW) ? 'What we did find is below.' : 'Recent news is usually the better guide.';
+  const next = facts.some((f) => f.points >= MIN_ROW) ? 'What we did find is below.' : 'Start with recent news, where there is any.';
   if (topic) {
     if (coverage === 'unanswered') return [`Could not check the records on ${name} this time`, 'Some of the public records we rely on did not answer. Check again in a few minutes.'];
     if (coverage === 'thin' && failed.some((id) => TOPIC_SOURCES.includes(id))) return [`${name}: little found this time`, `Some of the public records we rely on did not answer. ${next}`];
@@ -631,14 +641,15 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const shown = new Set([...changes, ...more.filter((f) => f.points > 0), ...around, ...news].map((x) => x.source));
   const uses = (id: SourceId) => id === 'EDGAR' || (id === 'WIKIMEDIA' && about !== null) || (id === 'GDELT' && news.some((l) => l.source !== provider('HACKERNEWS')))
     || (id === 'LCA' && suppliers !== null) || (id === 'USASPENDING' && tiles.some((t) => t.id === 'contracts')) || shown.has(provider(id));
-  const nothing = status(['no_data']);
+  const tooShort = r.sources.filter((s) => s.status === 'no_data' && s.message === TOO_SHORT).map((s) => s.source);
+  const nothing = status(['no_data']).filter((id) => !tooShort.includes(id));
   /** The SEC knows a registered company, even when it holds nothing we can use. */
   const knownThere = (id: SourceId) => id === 'EDGAR' && isRegistered(r);
   return {
     name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, questions, tiles, more, news, around, suppliers, gap,
     filing: noFigures && newest ? { ...line(newest), text: newest.title.replace(/^.*?: /, '') } : null,
     recheck: !notConnected(r) && (coverage === 'unanswered' || failed.some((id) => id === 'EDGAR' || (id === 'WIKIMEDIA' && !about?.text) || (id === 'USASPENDING' && !topic) || (topic && TOPIC_SOURCES.includes(id)))),
-    sources: { used: answered.filter(uses), other: [...answered.filter((id) => !uses(id)), ...nothing.filter(knownThere)], empty: nothing.filter((id) => !knownThere(id) && id !== 'SECTOR'), failed, noIndustry: nothing.includes('SECTOR') },
+    sources: { tooShort, used: answered.filter(uses), other: [...answered.filter((id) => !uses(id)), ...nothing.filter(knownThere)], empty: nothing.filter((id) => !knownThere(id) && id !== 'SECTOR'), failed, noIndustry: nothing.includes('SECTOR') },
     newsUrl: `https://news.google.com/search?${new URLSearchParams({ q: `"${name}" when:30d` })}`,
   };
 }
