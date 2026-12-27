@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { currentsHeadlines } from '@/lib/agents/currents';
+import { tavilyHeadlines } from '@/lib/agents/tavily';
 import { newsPhrase, pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
 import { createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
@@ -76,29 +76,33 @@ test('a title is shown as published, without the outlet at the end', () => {
   assert.equal(show('Acme cuts 900 jobs - What we know'), 'Acme cuts 900 jobs - What we know');
 });
 
-afterEach(() => { delete process.env.CURRENTS_API_KEY; });
+afterEach(() => { delete process.env.TAVILY_API_KEY; });
 /** Answers each request with the next list of titles and records what was asked. */
-function currents(...replies: string[][]) {
-  process.env.CURRENTS_API_KEY = 'k';
-  const asked: URLSearchParams[] = [];
-  const reply = (async (url: string | URL) => {
-    asked.push(new URL(String(url)).searchParams);
-    return Response.json({ status: 'ok', news: (replies[asked.length - 1] ?? []).map((title, i) => ({ title, url: `https://news.example/${asked.length}/${i}`, published: '2026-12-24 10:00:00 +0000', description: null })) });
+function tavily(...replies: string[][]) {
+  process.env.TAVILY_API_KEY = 'k';
+  const asked: { query: string; time_range: string }[] = [];
+  const reply = (async (_: string | URL, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ results: (replies[asked.length - 1] ?? []).map((title, i) => ({ title, url: `https://news.example/${asked.length}/${i}`, published_date: 'Thu, 24 Dec 2026 10:00:00 GMT', content: null })) });
   }) as typeof fetch;
   return { asked, http: createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter(), fetch: reply }) };
 }
-test('Currents: an everyday word gets a sharper second question, and there is never a third', async () => {
-  const word = currents(['Analyst lifts price target on Nvidia', 'Fed misses inflation target'], ['Target CEO to step down in May']);
-  assert.deepEqual((await currentsHeadlines('Target', true, word.http))!.map((h) => h.title), ['Target CEO to step down in May']);
+test('Tavily: the same question is not paid for twice', async () => {
+  const net = tavily(['Acme cuts 900 jobs'], []);
+  for (let i = 0; i < 2; i++) await tavilyHeadlines('Acme', true, net.http);
+  assert.equal(net.asked.length, 2, 'week and month, once each');
+});
+test('Tavily: an everyday word gets a sharper second question, and there is never a third', async () => {
+  const word = tavily(['Analyst lifts price target on Nvidia', 'Fed misses inflation target'], ['Target CEO to step down in May']);
+  assert.deepEqual((await tavilyHeadlines('Target', true, word.http))!.map((h) => h.title), ['Target CEO to step down in May']);
   assert.equal(word.asked.length, 2);
-  assert.equal(word.asked[0].get('category'), 'economy_business_finance');
-  assert.match(word.asked[1].get('query')!, /^"Target Corp" OR .*"Target CEO"/);
-  const plain = currents(['Acme cuts 900 jobs'], []);
-  await currentsHeadlines('Acme', true, plain.http);
-  assert.deepEqual(plain.asked.map((q) => [q.get('query'), q.get('category')]), [['"Acme"', 'economy_business_finance'], ['"Acme"', null]]);
-  const accent = currents([], []);
-  await currentsHeadlines('Nestlé', true, accent.http);
-  assert.deepEqual(accent.asked.map((q) => q.get('query')), ['"Nestlé"', '"Nestle"']);
+  assert.deepEqual(word.asked.map((q) => q.query), ['"Target" company news', '"Target" company CEO earnings shares stores news']);
+  const plain = tavily(['Acme cuts 900 jobs'], []);
+  await tavilyHeadlines('Acme', true, plain.http);
+  assert.deepEqual(plain.asked.map((q) => [q.query, q.time_range]), [['"Acme" company news', 'week'], ['"Acme" company news', 'month']]);
+  const accent = tavily([], []);
+  await tavilyHeadlines('Nestlé', true, accent.http);
+  assert.deepEqual(accent.asked.map((q) => q.query), ['"Nestlé" company news', '"Nestle" company news']);
   assert.equal(withoutAccents('トヨタ自動車 Nestlé'), 'トヨタ自動車 Nestle');
 });
 

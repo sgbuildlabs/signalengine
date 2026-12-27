@@ -44,7 +44,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   const live = record.evidence_mode === 'live';
   const more = brief.more.filter((f) => f.points > 0);
   async function copy() {
-    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record, news.credit ? 'Powered by [Currents News API](https://currentsapi.services)' : '')); setCopied('yes'); } catch { setCopied('failed'); }
+    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record)); setCopied('yes'); } catch { setCopied('failed'); }
     setTimeout(() => setCopied('no'), 2500);
   }
   function compare(e: FormEvent) {
@@ -55,10 +55,10 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   const names = (ids: typeof brief.sources.used) => ids.map((id) => SOURCES[id].provider).join(', ');
   // The reader's own browser may have reached the news service that did not answer our server.
   const reached = news.gdelt && brief.sources.failed.includes('GDELT');
-  const showsGdelt = reached && !news.credit && news.lines.some((l) => l.source !== 'Hacker News');
+  const showsGdelt = reached && !news.ours && news.lines.some((l) => l.source !== 'Hacker News');
   // Its discussions only stand in until headlines come.
   const talks = news.lines.some((l) => l.source === 'Hacker News') || [...brief.changes, ...brief.more].some((f) => f.source === 'Hacker News');
-  const used = [names(brief.sources.used.filter((id) => id !== 'HACKERNEWS' || talks)), news.credit && 'Currents News API', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
+  const used = [names(brief.sources.used.filter((id) => id !== 'HACKERNEWS' || talks)), news.ours && 'Tavily news search', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
   const checked = names([...brief.sources.other, ...(talks || !brief.sources.used.includes('HACKERNEWS') ? [] : ['HACKERNEWS' as const]), ...(reached && !showsGdelt ? ['GDELT' as const] : [])]);
   const failed = names(brief.sources.failed.filter((id) => id !== 'GDELT' || !reached));
   return (
