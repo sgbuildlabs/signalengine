@@ -94,7 +94,7 @@ test('a page title is shown without the rest of the site', () => {
   assert.equal(show('Acme earnings outlook trails consensus (ACM:NYSE)'), 'Acme earnings outlook trails consensus');
   assert.equal(show('Acme warns of outage as users targeted - Acme (NASDAQ:ACM) - ExampleWire'), 'Acme warns of outage as users targeted');
   assert.equal(show('Exclusive | Acme cuts 900 jobs'), 'Acme cuts 900 jobs');
-  assert.deepEqual(pick('Acme', ['Acme Inc. (ACM) Stock Price, News, Quote & History', 'Acme (ACM) Jumps 0.8%, GF Score 75/100', 'ETFs Bought $79.0M of Acme (ACM) on Wednesday', 'Acme controller sells $2.37M in stock', 'Acme (ACM) Director Jo Example Sells 2,637 Shares', 'Acme Has Just Delivered Incredible News, Making the Stock a No-Brainer Buy']), []);
+  assert.deepEqual(pick('Acme', ['Acme Inc. (ACM) Stock Price, News, Quote & History', 'Acme (ACM) Jumps 0.8%, GF Score 75/100', 'ETFs Bought $79.0M of Acme (ACM) on Wednesday', 'Acme controller sells $2.37M in stock', 'Acme president Jo Example sells $8.18M in company stock', 'Acme CEO Jo Example sells nearly $2 million in company stock', 'Acme (ACM) Director Jo Example Sells 2,637 Shares', 'Acme Has Just Delivered Incredible News, Making the Stock a No-Brainer Buy']), []);
 });
 test('one event told in the ways that finance sites, wires and local papers tell it', () => {
   const day = (title: string, seendate: string, i: number) => ({ title, seendate, url: `https://news.example/${i}` });
