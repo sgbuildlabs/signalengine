@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { sameEvent, telling } from '@/lib/agents/same-event';
 import { test } from 'node:test';
 import { edgar, toQuarters, yearOnYear } from '@/lib/agents/edgar';
 import { matchCompany } from '@/lib/agents/entity';
@@ -103,7 +104,10 @@ test('law firm notices, ratings, code and self-published posts are not news', ()
 test('one story told twice in other words is shown once', () => {
   const both = ['Delta Passenger Agreed To Pay $113 For A Flight — Airline Took $8,037', 'Delta Air Lines Plunges Traveler Into the Red After Adding Mystery $8,000 Fee to Flight Booking'];
   const about = ['A Delta Air Lines customer booked a ticket for $113 and saw $8,037 taken from the bank account, which was overdrawn days before Christmas.', 'A Delta Air Lines customer who booked a $113 ticket had thousands taken from a bank account just before Christmas, leaving it overdrawn.'];
-  assert.equal(shown('Delta Air Lines', both, { ticker: 'DAL', about }).length, 1);
+  const [a, b] = both.map((title, i) => telling(title, about[i], new Set(['delta', 'air', 'lines']), 0));
+  assert.ok(sameEvent(a, b, 0));
+  // One traveller's trouble is not company news, once or twice.
+  assert.deepEqual(shown('Delta Air Lines', both, { ticker: 'DAL', about }), []);
   assert.equal(shown('Delta Air Lines', ['Delta Air Lines orders 60 jets', 'Delta Air Lines sued over data breach'], { ticker: 'DAL', about: ['Delta Air Lines will buy 60 Airbus jets for delivery in 2030.', 'Passengers filed a claim against Delta Air Lines after records leaked.'] }).length, 2);
 });
 

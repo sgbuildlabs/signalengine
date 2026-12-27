@@ -58,7 +58,14 @@ is not in the repo or Drive; the design docs restate its rules).
 58 searches on the live site after M13. Fixed: headlines about namesakes, law firm notices and ratings, the same event told twice, wrong industries (health clubs, waste, charities), growth that mixed restated and original figures, a plant closure told as a company-wide restructuring, and records listed as "had nothing" that were never searched.
 Decision: news rules judge by the summary under a title where they can. Rules on the shape of a title alone dropped real stories.
 
+## M15 - Repeated stories and weak headlines (27 Dec 2026)
+Cause 1: two stories were matched by counting shared words. `lib/agents/same-event.ts` compares what happened, and lets places, names and figures set two events apart.
+Cause 2: a story passed when the name and any business word were in one title. `headlines.ts` now asks what part the name plays, and marks down one person's story, a bare price move, opening hours and teasers, unless the event is grave (`GRAVE`).
+Cause 3: weak stories filled the list up to three. They no longer do.
+Decision: change these rules only against `tests/fixtures/news-weeks.json`, not one headline at a time. Text written for a test is not live news, so check the live site as well.
+
 ## Known limits
+- Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the Currents key is.
 - Wikipedia sometimes refuses hosted servers. The page then says so, and offers a near match instead of guessing.
 - Private firms, universities and public bodies have little beyond news and a description. Grants are not searched, only contracts won.
