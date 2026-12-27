@@ -3,14 +3,14 @@ import type { RunRecord } from '@/lib/types/contracts';
 import { type Brief, type Line, midSentence } from './brief';
 
 /** The brief as text for an email, a document or a chat. */
-export function briefToMarkdown(b: Brief, r: RunRecord, newsCredit = ''): string {
+export function briefToMarkdown(b: Brief, r: RunRecord): string {
   const link = (text: string, url: string) => (url.startsWith('https://') || url.startsWith('http://')
     ? `[${text.replace(/[[\]\\<]/g, '')}](${url.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29')).replace(/\s/g, encodeURIComponent)})` : text);
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
   const day = (iso: string | null) => (iso ? `, ${iso.slice(0, 10)}` : '');
   const line = (l: Line) => `${link(l.text, l.url)} (${l.source}${day(l.date)})`;
   const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.quote && `“${f.quote}”`, b.summary.includes(f.soWhat) ? null : f.soWhat, `(${link(f.source, f.url)}${day(f.published)})`].filter(Boolean).join(' ');
-  const news = [section('Recent news', b.news.map(line)), newsCredit && b.news.length > 0 ? `${newsCredit}\n` : ''].filter(Boolean).join('\n');
+  const news = section('Recent news', b.news.map(line));
   return [
     `# ${b.headline}`,
     b.typed && `Showing ${b.name} for “${b.typed}”.\n`,

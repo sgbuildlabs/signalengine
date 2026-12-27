@@ -66,9 +66,9 @@ const PLACES: Record<string, string> = Object.fromEntries(Object.entries({
  */
 const KINDS: ReadonlyArray<readonly [string, RegExp]> = ([
   ['recall', 'recall(?:s|ed|ing)?'],
-  ['breach', '(?:data|security|privacy) breach\\w*|hack(?:s|ed|ers|ing)?|cyber-?attack\\w*|ransomware|data .{0,20}exposed|exposed .{0,20}data'],
+  ['breach', '(?:data|security|privacy) breach\\w*|cyber-?(?:security )?(?:incident|breach)\\w*|ransom demand|hack(?:s|ed|ers|ing)?|cyber-?attack\\w*|ransomware|data .{0,20}exposed|exposed .{0,20}data'],
   ['strike', 'strik(?:es?|ing) (?!deal|a deal|pact)|walk-?outs?|picket\\w*|(?:labou?r|union|first|national|collective) (?:contract|pact|deal|agreement)|baristas .*contract|workers .*\\bdeal'],
-  ['jobcuts', 'lay(?:s|ing)?[ -]?offs?|laid off|redundanc\\w+|(?:cut|cuts|cutting|slash\\w*|axe\\w*|eliminat\\w+|shed\\w*) .{0,30}\\b(?:jobs|roles|positions|staff|workers|employees|consultants|workforce|headcount)|(?:job|staff|headcount) (?:cuts?|losses|reductions?)|pink slips|jobs to go'],
+  ['jobcuts', 'lay(?:s|ing)?[ -]?offs?|laid off|redundanc\\w+|(?:cut|cuts|cutting|slash\\w*|axe\\w*|eliminat\\w+|shed\\w*) .{0,30}\\b(?:jobs|roles|positions|staff|workers|employees|consultants|workforce|headcount)|(?:job|staff|headcount) (?:cuts?|losses|reductions?)|pink slips|jobs to go|[\\d,]{3,}-job'],
   ['leader', '(?:next|new|interim) (?:ceo|chief executive|boss)|(?:names?|appoints?|picks?|taps?) .{0,40}\\b(?:ceo|chief executive|to (?:lead|succeed))|succeeds? .{0,30}as (?:ceo|chief)|(?:ceo|chief executive) .{0,30}(?:steps? down|resign\\w*|to (?:leave|retire|go|exit))'],
   ['refusal', '(?:declin\\w+|refus\\w+|fail\\w*) to (?:approve|clear|back)|reject\\w*|den(?:y|ies|ied)'],
   ['delay', 'delay\\w*|postpon\\w+'],
@@ -81,10 +81,12 @@ const KINDS: ReadonlyArray<readonly [string, RegExp]> = ([
   ['results', '(?:quarterly|q[1-4]|full-year|annual|second-quarter|first-quarter|third-quarter|fourth-quarter) .{0,24}(?:results|earnings|profits?|loss|revenue|outlook|sales)|earnings|(?:profit|sales|revenue) (?:rises|falls|jumps|drops|beats|misses|outlook|forecast|guidance|warning)|(?:raises|lifts|cuts|lowers|narrows|trims) .{0,24}(?:outlook|guidance|forecast)|street view|(?:tops?|beats?|misses?) .{0,20}(?:estimates|expectations)|revenue beats|forecasts .{0,20}(?:profit|sales|revenue)|outlook disappoints'],
   ['closures', '(?:shut\\w*|clos(?:e|es|ing|ures?|ings)) .{0,50}(?:stores?|plants?|factor(?:y|ies)|branches|facility|hub|cafes?|offices?)|(?:store|plant|factory|branch|cafe) clos(?:ures?|ings?)'],
   ['trial', 'phase (?:[123]|i{1,3})\\b|late-stage|topline|(?:main|primary) (?:goal|endpoint)'],
-  ['hours', 'hours|open on|closed on'],
+  ['hours', '(?<!after[- ])hours|open on|closed on'],
 ].map(([kind, words]) => [kind, new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu')] as const));
 /** A large company has several of these in one week, so the kind alone proves nothing. */
 const MANY_AT_ONCE = new Set(['lawsuit', 'recall', 'probe', 'fine', 'closures', 'refusal', 'order', 'approval', 'trial', 'delay']);
+/** What was stolen comes out over weeks, and two break-ins in a month are rare. */
+const LONG_STORY = new Map([['breach', 21 * 86_400_000]]);
 /** Taking somebody to court, or being taken there. */
 const SUES = (own: Set<string>, opening: string[]) => { const i = opening.findIndex((w) => /^(?:sues|suing)$/.test(w)); return i > 0 && opening.slice(0, i).some((w) => own.has(w)); };
 const OFFICE = /\bchief (?!executive|of\b)(\p{L}+)|\bhead of (\p{L}+)/iu;
@@ -110,7 +112,9 @@ function figures(text: string): Figure[] {
   });
 }
 /** One paper rounds what the other gives in full: $8,000 for $8,037, 720,000 for 723,000. Small counts must agree. */
-const sameFigure = ({ value: a, unit: x }: Figure, { value: b, unit: y }: Figure) => (x === y || !x || !y) && (a === b || (Math.min(a, b) >= 100 && Math.abs(a - b) / Math.max(a, b) <= 0.02));
+const sameFigure = ({ value: a, unit: x }: Figure, { value: b, unit: y }: Figure) => sameShare({ value: a, unit: x }, { value: b, unit: y }) || (x === y || !x || !y) && (a === b || (Math.min(a, b) >= 100 && Math.abs(a - b) / Math.max(a, b) <= 0.02));
+/** "Past 10%" and "10.6%" are one share. */
+const sameShare = (a: Figure, b: Figure) => a.unit === '%' && b.unit === '%' && Math.max(a.value, b.value) >= 10 && Math.trunc(a.value) === Math.trunc(b.value) && (Number.isInteger(a.value) || Number.isInteger(b.value));
 /** 16,000 jobs and 6% of staff, or €2.95bn and $3.5bn, do not contradict each other. */
 const clash = (a: Figure[], b: Figure[]) => a.some((x) => b.some((y) => x.unit === y.unit)) && sharedFigures(a, b) === 0;
 
@@ -146,7 +150,8 @@ function parts(text: string, own: Set<string>, lookAt = text): Parts {
 
 /** own: the words of the name that was searched for, which every story shares. */
 export function telling(title: string, about: string, own: Set<string>, at: number): Telling {
-  const t = plain(title).replace(/['’]s\b/g, '');
+  // Who broke the story is no part of it.
+  const t = plain(title).replace(/(?::|,| -) (?:Bloomberg|Reuters|WSJ|FT|CNBC|AP|sources?|reports?)(?: (?:News|reports?|says?))?$/i, '').replace(/['’]s\b/g, '');
   const opening = t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const office = OFFICE.exec(t);
   return { opening, sues: SUES(own, opening), office: (office?.[1] ?? office?.[2])?.toLowerCase(), title: parts(t, own), kind: kindOf(t), all: parts(`${t}. ${plain(about).replace(/['’]s\b/g, '')}`, own), at };
@@ -160,7 +165,7 @@ const weight = (p: Parts) => p.words.size + p.places.size + p.figures.length + p
 
 /** company: false for a topic, where stories of one kind come from many places. */
 export function sameEvent(a: Telling, b: Telling, windowMs: number, company = true): boolean {
-  if (Math.abs(a.at - b.at) > windowMs) return false;
+  if (Math.abs(a.at - b.at) > windowMs) return company && a.kind !== undefined && a.kind === b.kind && Math.abs(a.at - b.at) <= (LONG_STORY.get(a.kind) ?? 0);
   const count = (x: Parts, y: Parts) => {
     const names = [...new Set([...x.names, ...y.names])].filter((w) => x.words.has(w) && y.words.has(w)).length;
     const places = shared(x.places, y.places);

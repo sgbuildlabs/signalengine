@@ -39,7 +39,7 @@ is not in the repo or Drive; the design docs restate its rules).
 ## Decisions
 - A second-string source (Hacker News, Federal Register, Wikipedia, GitHub) gets 10 s, then the brief goes on without it.
 - A misspelling is corrected only when Wikipedia answered and has no such page. Otherwise the page says that it could not check.
-- Currents headlines are fetched when a brief is opened and never saved, because its free plan does not include caching. Its credit line is shown and copied.
+- Headlines are fetched when a brief is opened, so they are as new as the visit. The server keeps each reply for six hours to save requests.
 - The brief is worked out from the saved run when shown, so older runs follow new wording. No database change was needed.
 - A brief never guesses: no usable sentence in a release gives "has just published new results" and a link.
 - Private companies have few public records. The page says so and points to news and questions.
@@ -64,9 +64,17 @@ Cause 2: a story passed when the name and any business word were in one title. `
 Cause 3: weak stories filled the list up to three. They no longer do.
 Decision: change these rules only against `tests/fixtures/news-weeks.json`, not one headline at a time. Text written for a test is not live news, so check the live site as well.
 
+## M16 - Tavily instead of Currents (27 Dec 2026)
+Why: Currents' free plan allows AI workflows for testing only, and an AI check of headlines is the likely next step. Tavily's help pages allow live use on the free plan, public display, caching and passing results to a model, and ask for no credit line.
+Compared 25 or so sources. Second choice: Webz.io (about $5 of free use a month, but its users must accept its terms). Not allowed for this use: Google News RSS, Bing News RSS, NYT, the free Guardian key, Finnhub.
+Cost: 1,000 requests a month, one or two per brief. Currents gave 250 a day.
+Checked on the preview, 45 names, the same day as Currents, scored by judges who did not know the source: names with something useful 31-32 -> 42, useful headlines 60 -> 86-89, weak ones 16-17 -> 44-48 (share of useful 75% -> about 63%). Repeats stayed at 2-3.
+After that, ten investor-tip and market-report sites were left out, in `NOT_PRESS`. Not through Tavily's `exclude_domains`: tried live, it took 8 seconds and left Salesforce, GE and Pepsi with nothing.
+Still weak: opinion, share talk and small local items from ordinary papers. Word rules cannot settle those; the AI check could.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
-- News rules can only be judged on the live site, where the Currents key is.
+- News rules can only be judged on the live site, where the news key is.
 - Wikipedia sometimes refuses hosted servers. The page then says so, and offers a near match instead of guessing.
 - Private firms, universities and public bodies have little beyond news and a description. Grants are not searched, only contracts won.
 

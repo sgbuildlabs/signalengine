@@ -187,7 +187,7 @@ test('news is fetched for a real brief, credited, and never saved', async ({ pag
   await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, headlines: [{ title: 'Northwind Retail opens a store', url: 'https://www.news.example/a', date: '2026-12-20T00:00:00.000Z' }] } }));
   await page.reload();
   await expect(page.getByText('Northwind Retail opens a store')).toBeVisible();
-  await expect(page.getByRole('link', { name: /Powered by Currents News API/ })).toBeVisible();
+  await expect(page.getByText(/Tavily news search/)).toHaveCount(1);
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('opens a store');
 });
 

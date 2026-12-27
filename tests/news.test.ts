@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { currentsHeadlines } from '@/lib/agents/currents';
+import { tavilyHeadlines } from '@/lib/agents/tavily';
 import { newsPhrase, pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
 import { createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
@@ -76,29 +76,58 @@ test('a title is shown as published, without the outlet at the end', () => {
   assert.equal(show('Acme cuts 900 jobs - What we know'), 'Acme cuts 900 jobs - What we know');
 });
 
-afterEach(() => { delete process.env.CURRENTS_API_KEY; });
+afterEach(() => { delete process.env.TAVILY_API_KEY; });
 /** Answers each request with the next list of titles and records what was asked. */
-function currents(...replies: string[][]) {
-  process.env.CURRENTS_API_KEY = 'k';
-  const asked: URLSearchParams[] = [];
-  const reply = (async (url: string | URL) => {
-    asked.push(new URL(String(url)).searchParams);
-    return Response.json({ status: 'ok', news: (replies[asked.length - 1] ?? []).map((title, i) => ({ title, url: `https://news.example/${asked.length}/${i}`, published: '2026-12-24 10:00:00 +0000', description: null })) });
+function tavily(...replies: string[][]) {
+  process.env.TAVILY_API_KEY = 'k';
+  const asked: { query: string; time_range: string }[] = [];
+  const reply = (async (_: string | URL, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ results: (replies[asked.length - 1] ?? []).map((title, i) => ({ title, url: `https://news.example/${asked.length}/${i}`, published_date: 'Thu, 24 Dec 2026 10:00:00 GMT', content: null })) });
   }) as typeof fetch;
   return { asked, http: createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter(), fetch: reply }) };
 }
-test('Currents: an everyday word gets a sharper second question, and there is never a third', async () => {
-  const word = currents(['Analyst lifts price target on Nvidia', 'Fed misses inflation target'], ['Target CEO to step down in May']);
-  assert.deepEqual((await currentsHeadlines('Target', true, word.http))!.map((h) => h.title), ['Target CEO to step down in May']);
+test('a page title is shown without the rest of the site', () => {
+  const show = (title: string) => pick('Acme', [title])[0];
+  assert.equal(show('Acme to invest $80 million in Ohio plant | Company News | Example Standard'), 'Acme to invest $80 million in Ohio plant');
+  assert.equal(show('Acme cuts 900 jobs — ExampleView News'), 'Acme cuts 900 jobs');
+  assert.equal(show('Acme earnings outlook trails consensus (ACM:NYSE)'), 'Acme earnings outlook trails consensus');
+  assert.equal(show('Acme warns of outage as users targeted - Acme (NASDAQ:ACM) - ExampleWire'), 'Acme warns of outage as users targeted');
+  assert.equal(show('Exclusive | Acme cuts 900 jobs'), 'Acme cuts 900 jobs');
+  assert.deepEqual(pick('Acme', ['Acme Inc. (ACM) Stock Price, News, Quote & History', 'Acme (ACM) Jumps 0.8%, GF Score 75/100', 'ETFs Bought $79.0M of Acme (ACM) on Wednesday', 'Acme controller sells $2.37M in stock', 'Acme president Jo Example sells $8.18M in company stock', 'Acme CEO Jo Example sells nearly $2 million in company stock', 'Acme (ACM) Director Jo Example Sells 2,637 Shares', 'Acme Has Just Delivered Incredible News, Making the Stock a No-Brainer Buy']), []);
+});
+test('one event told in the ways that finance sites, wires and local papers tell it', () => {
+  const day = (title: string, seendate: string, i: number) => ({ title, seendate, url: `https://news.example/${i}` });
+  const count = (...stories: Array<[string, string]>) => pickHeadlines(stories.map(([t, d], i) => day(t, d, i)), 'Acme', true).length;
+  assert.equal(count(['Acme stock sinks 10% on weak earnings and revenue forecast', '20261202'], ['Acme shares fall 10% after hours on weak outlook, CNBC reports', '20261202']), 1);
+  assert.equal(count(['Berkshire increases Acme stake for three straight days, surpassing 10%', '20261221'], ['Berkshire Hathaway increases Acme stake to 10.6%', '20261222']), 1);
+  assert.equal(count(['Acme weighs cutting at least 10,000 jobs in AI push: Bloomberg', '20261127'], ["Acme's second 10,000-job overhaul in two years cuts deep", '20261127']), 1);
+  assert.equal(count(['Acme data breach exposed information of 1 million accounts', '20261221'], ['Acme says it was hit by cyberattack, impacting some consumer data', '20261210']), 1);
+  assert.equal(count(['Acme sales rise 7% in India', '20261221'], ['Acme sales rise 12% in France', '20261222']), 2);
+});
+test('share-tip sites are left out here, because leaving them out of the search empties it', () => {
+  const from = (host: string) => pickHeadlines([{ title: 'Acme cuts 900 jobs', url: `https://${host}/a` }], 'Acme', true).length;
+  assert.deepEqual(['www.fool.com', '247wallst.com', 'news.example'].map(from), [0, 0, 1]);
+});
+test('Tavily: the same question is not paid for twice', async () => {
+  const net = tavily(['Acme cuts 900 jobs'], []);
+  for (let i = 0; i < 2; i++) await tavilyHeadlines('Acme', true, net.http);
+  assert.equal(net.asked.length, 2, 'week and month, once each');
+});
+test('Tavily: an everyday word gets a sharper second question, and there is never a third', async () => {
+  const word = tavily(['Analyst lifts price target on Nvidia', 'Fed misses inflation target'], ['Target CEO to step down in May']);
+  assert.deepEqual((await tavilyHeadlines('Target', true, word.http))!.map((h) => h.title), ['Target CEO to step down in May']);
   assert.equal(word.asked.length, 2);
-  assert.equal(word.asked[0].get('category'), 'economy_business_finance');
-  assert.match(word.asked[1].get('query')!, /^"Target Corp" OR .*"Target CEO"/);
-  const plain = currents(['Acme cuts 900 jobs'], []);
-  await currentsHeadlines('Acme', true, plain.http);
-  assert.deepEqual(plain.asked.map((q) => [q.get('query'), q.get('category')]), [['"Acme"', 'economy_business_finance'], ['"Acme"', null]]);
-  const accent = currents([], []);
-  await currentsHeadlines('Nestlé', true, accent.http);
-  assert.deepEqual(accent.asked.map((q) => q.get('query')), ['"Nestlé"', '"Nestle"']);
+  assert.deepEqual(word.asked.map((q) => q.query), ['"Target" company news', '"Target" company CEO earnings shares stores news']);
+  const plain = tavily(['Acme cuts 900 jobs'], []);
+  await tavilyHeadlines('Acme', true, plain.http);
+  assert.deepEqual(plain.asked.map((q) => [q.query, q.time_range]), [['"Acme" company news', 'week'], ['"Acme" company news', 'month']]);
+  const accent = tavily([], []);
+  await tavilyHeadlines('Nestlé', true, accent.http);
+  assert.deepEqual(accent.asked.map((q) => q.query), ['"Nestlé" company news', '"Nestle" company news']);
+  const long = tavily([], []);
+  await tavilyHeadlines('Chipotle Mexican Grill, Inc.', true, long.http);
+  assert.deepEqual(long.asked.map((q) => q.query), ['"Chipotle Mexican Grill" company news', '"Chipotle" Mexican Grill company news']);
   assert.equal(withoutAccents('トヨタ自動車 Nestlé'), 'トヨタ自動車 Nestle');
 });
 
