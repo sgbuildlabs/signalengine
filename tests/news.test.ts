@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { parallelHeadlines } from '@/lib/agents/parallel';
+import { isAnswerable } from '@/lib/agents/press';
 import { newsPhrase, pickHeadlines, rankHeadlines } from '@/lib/agents/headlines';
 import { createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
@@ -109,6 +110,18 @@ test('one event told in the ways that finance sites, wires and local papers tell
 test('share-tip sites are left out here, because leaving them out of the search empties it', () => {
   const from = (host: string) => pickHeadlines([{ title: 'Acme cuts 900 jobs', url: `https://${host}/a` }], 'Acme', true).length;
   assert.deepEqual(['www.fool.com', '247wallst.com', 'news.example'].map(from), [0, 0, 1]);
+});
+test('a search of the whole web: the press comes first, and sites nobody signs for only make up the numbers', () => {
+  const page = (host: string, title: string) => ({ title, url: `https://${host}/${title.length}` });
+  const hosts = (...pages: ReturnType<typeof page>[]) => { const { headlines, good } = rankHeadlines(pages, 'Acme', true, { pressFirst: true }); return [good, ...headlines.map((h) => new URL(h.url).hostname)]; };
+  const unsigned = [page('acmereport.com', 'Acme sues rival over patents'), page('briefs.example', 'Acme opens a plant in Ohio')];
+  assert.deepEqual(hosts(...unsigned, page('www.reuters.com', 'Acme cuts 900 jobs'), page('news.acme.com', 'Acme names new chief executive'), page('www.sec.gov', 'Acme fined $5 million over filings')), [3, 'www.reuters.com', 'news.acme.com', 'www.sec.gov']);
+  assert.equal(hosts(...unsigned, page('www.reuters.com', 'Acme cuts 900 jobs')).length, 4, 'two of them fill in');
+  assert.deepEqual(hosts(page('briefs.example', 'Acme cuts 900 jobs in Ohio'), page('apnews.com', 'Acme cuts 900 jobs')), [1, 'apnews.com'], 'the same event is told by the press');
+  for (const [url, yes] of [['https://m.economictimes.com/a', true], ['https://notreuters.com/a', false], ['https://reuters.com.evil.example/a', false], ['https://global.toyota/en', true], ['https://toyotareport.com/a', false]] as const) assert.equal(isAnswerable(url, 'Toyota'), yes, url);
+});
+test('Generative AI is called AI in headlines', () => {
+  assert.equal(pickHeadlines([{ title: 'EU delays AI rules for companies', url: 'https://news.example/a' }], 'Generative AI', false).length, 1);
 });
 test('Parallel: the results of one visit are not kept for the next', async () => {
   const net = parallel(['Acme cuts 900 jobs'], []);

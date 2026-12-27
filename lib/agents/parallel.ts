@@ -14,18 +14,18 @@ const DAY = 86_400_000;
 export interface Question { objective: string; search_queries: string[] }
 
 /** What to ask, or null when the name is too short to search for. */
-export function newsQuestion(name: string, company: boolean, everyday = false, ticker?: string, short?: string): Question | null {
+export function newsQuestion(name: string, company: boolean, everyday = false, ticker?: string, short?: string, again = false): Question | null {
   const clean = (s: string) => phrase(s).replace(/[^\p{L}\p{N}&'’.-]+/gu, ' ').trim().slice(0, 120).trim();
   const words = clean(company ? newsPhrase(name, ticker) : name);
   if (words.length < 2) return null;
   // Papers write "Chipotle". The full name stays in the objective, so the search knows which one is meant.
   const called = company && short ? clean(short) : words;
-  const avoid = 'Dated articles in English from newspapers, trade press and news agencies. Not share tips, stock quote pages, market research adverts, shopping offers or encyclopedia pages.';
+  const avoid = 'Prefer articles in English by established newspapers, news agencies and trade press with named editors. Not aggregators, machine-written sites, share tips, stock quote pages, market research adverts, shopping offers or encyclopedia pages.';
   return company
     ? {
       objective: `Find the latest news reports about the company ${words}${ticker ? ` (${clean(ticker)})` : ''}: results, deals, jobs, leadership, products, prices, lawsuits. ${avoid}`,
       // "Target" alone brings back price targets and sales targets.
-      search_queries: everyday ? [`${called} CEO company news`, `${called} stores earnings shares`] : [`${called} company news`, `${called} announces deal jobs results`],
+      search_queries: everyday ? [`${called} CEO company news`, `${called} stores earnings shares`] : [`${called} company news`, again ? `${called} lawsuit funding leadership change` : `${called} announces deal jobs results`],
     }
     : { objective: `Find the latest news reports about ${words} and what it means for businesses. ${avoid}`, search_queries: [`${words} industry news`, `${words} companies new rules prices`] };
 }
@@ -63,9 +63,9 @@ export async function parallelHeadlines(name: string, company: boolean, http: Ht
     });
   };
   const first = await ask(newsQuestion(name, company, false, ticker), 7);
-  const picked = rankHeadlines(first, name, company, { ticker });
+  const picked = rankHeadlines(first, name, company, { ticker, pressFirst: true });
   if (picked.good >= ENOUGH) return picked.headlines;
   // Many English papers drop the accents. What the first request found is still worth showing when the second fails.
-  const more = await ask(newsQuestion(plain(name), company, picked.everyday, ticker, shortName(plain(name))), 30).catch(() => []);
-  return rankHeadlines([...first, ...more], name, company, { ticker }).headlines;
+  const more = await ask(newsQuestion(plain(name), company, picked.everyday, ticker, shortName(plain(name)), true), 30).catch(() => []);
+  return rankHeadlines([...first, ...more], name, company, { ticker, pressFirst: true }).headlines;
 }

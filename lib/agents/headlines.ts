@@ -1,3 +1,4 @@
+import { isAnswerable } from './press';
 import { z } from 'zod';
 import { sameEvent, telling } from './same-event';
 import { COMPANY_CUE, coreName, escaped, isLower, namePattern, phrase, plain, safeUrl } from './text';
@@ -115,8 +116,8 @@ const LONGER_NAME = /^\s+\p{Lu}[\p{L}\p{N}-]+(?:\s+\p{Lu}[\p{L}\p{N}-]+)?(?::|['
 const LONGER_TICKER = /^(?!\s+(?:Class|Group|Holdings?|Inc|Corp|Co|Ltd|PLC|AG|SA|SE|NV)\b)(?:\s+\p{Lu}[\p{L}\p{N}&-]*){1,2}\s+\((?:[A-Z]{2,}[A-Za-z]*:\s?)?([A-Z]{1,5})\)/u;
 /** Listed separately since the group was split, and in the news far more. */
 const SPLIT_OFF = /^\s+(?:Vernova|Health ?Care)\b/;
-/** Code and social posts, share tips, automatic stock notes and paid market reports. */
-const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com|247wallst\.com|fool\.com|simplywall\.st|gurufocus\.com|zacks\.com|tipranks\.com|moomoo\.com|marketbeat\.com|openpr\.com|arizton\.com)$/;
+/** Code and social posts, share tips, automatic stock notes, paid market reports, claims leads, satire and machine-written articles. */
+const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com|247wallst\.com|fool\.com|simplywall\.st|gurufocus\.com|zacks\.com|tipranks\.com|moomoo\.com|marketbeat\.com|openpr\.com|arizton\.com|econotimes\.com|claimmoney\.com|lawyersandsettlements\.com|energycosts\.co\.uk|foodworldnews\.com|fourweekmba\.com|ad-hoc-news\.de|postlaboreconomics\.com|wireread\.com|vetau24h\.com|fazzler\.com)$/;
 /** Words that complete a company's own name rather than start another: "Ford Motor", "Meta Platforms". */
 const OWN_WORDS = 'Mexican Grill|Air ?lines?|Airways|Motors?|Surgical|Technolog(?:y|ies)|Pharmaceuticals?|Aerospace|Energy|Foods|Brands|Stores|Financial|Platforms|Networks|Systems|Semiconductors?|Electronics|Wholesale|Communications';
 /**
@@ -227,6 +228,7 @@ const ALSO: Record<string, RegExp> = {
   semiconductor: /\b(?:chips?|chipmak\w+|dram|foundr(?:y|ies)|wafers?)\b/gi,
   tariff: /\b(?:dut(?:y|ies)|lev(?:y|ies)|import tax(?:es)?|trade (?:pact|deal|war))\b/gi,
   'artificial intelligence': /\bAI\b(?!['’])/g,
+  'generative ai': /\b(?:AI|GenAI|LLMs?|ChatGPT|chatbots?)\b(?!['’])/g,
   'cloud computing': /\b(?:cloud(?! (?:cover|of|over))|aws|azure|hyperscalers?|data cent(?:re|er)s?)\b/gi,
   restaurant: /\b(?:hospitality|eating out|dining out|eater(?:y|ies)|fast[- ]food|diners)\b/gi,
   'electric vehicle': /\b(?:EVs?|electric cars?|electric (?:trucks?|vans?|suvs?)|battery-electric|plug-in)\b/gi,
@@ -262,7 +264,7 @@ export const shortName = (name: string) => (SHORTENS.exec(coreName(name)) ?? UNU
  * Scores each story for being about the target and useful to someone about to deal with it, and keeps the best telling of each.
  * Fewer stories, or none, are better than stories about something else.
  */
-export function rankHeadlines(articles: Article[], name: string, company: boolean, { ticker }: { ticker?: string } = {}): NewsPick {
+export function rankHeadlines(articles: Article[], name: string, company: boolean, { ticker, pressFirst = false }: { ticker?: string; /** For a search of the whole web: who published a story counts before how well it scores. */ pressFirst?: boolean } = {}): NewsPick {
   const pattern = namePattern(name, company);
   if (!pattern) return { headlines: [], good: 0, everyday: false };
   const core = coreName(name);
@@ -348,10 +350,15 @@ export function rankHeadlines(articles: Article[], name: string, company: boolea
       same[0].push(...same.slice(1).flat(), k);
     }
   }
-  const best = stories.map((s) => s[0]);
-  const good = Math.min(best.filter((b) => b.score >= GOOD).length, MAX_HEADLINES);
+  const signed = (k: (typeof kept)[number]) => !pressFirst || isAnswerable(k.url, core);
+  const told = stories.map((s) => s.find((k) => k.score >= GOOD && signed(k)) ?? s[0]);
+  const press = told.filter((b) => b.score >= GOOD && signed(b));
+  // Sites nobody signs for only make up the numbers.
+  const unsigned = told.filter((b) => b.score >= GOOD && !signed(b)).slice(0, Math.max(0, FILL_TO - press.length));
+  const best = [...press.slice(0, MAX_HEADLINES), ...unsigned, ...told.filter((b) => b.score < GOOD && signed(b))];
+  const good = Math.min(press.length, MAX_HEADLINES);
   // A story that names the target late but reports an event may stand in when there is little else. A weak one never does.
-  const spare = best.slice(good).filter((b) => b.sound).slice(0, Math.max(0, FILL_TO - good));
+  const spare = best.slice(good).filter((b) => b.sound || b.score >= GOOD).slice(0, Math.max(0, FILL_TO - good));
   return { good, everyday, headlines: [...best.slice(0, good), ...spare].map(({ title, url, at }) => ({ title, url, date: Number.isFinite(at) ? new Date(at).toISOString() : null })) };
 }
 
