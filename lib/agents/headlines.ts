@@ -115,7 +115,6 @@ const LONGER_NAME = /^\s+\p{Lu}[\p{L}\p{N}-]+(?:\s+\p{Lu}[\p{L}\p{N}-]+)?(?::|['
 const LONGER_TICKER = /^(?!\s+(?:Class|Group|Holdings?|Inc|Corp|Co|Ltd|PLC|AG|SA|SE|NV)\b)(?:\s+\p{Lu}[\p{L}\p{N}&-]*){1,2}\s+\((?:[A-Z]{2,}[A-Za-z]*:\s?)?([A-Z]{1,5})\)/u;
 /** Listed separately since the group was split, and in the news far more. */
 const SPLIT_OFF = /^\s+(?:Vernova|Health ?Care)\b/;
-/** Code and self-published posts, not reporting. */
 /** Code and social posts, share tips, automatic stock notes and paid market reports. */
 const NOT_PRESS = /^(?:www\.|m\.)?(?:github\.com|gitlab\.com|dev\.to|medium\.com|reddit\.com|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|tiktok\.com|x\.com|quora\.com|247wallst\.com|fool\.com|simplywall\.st|gurufocus\.com|zacks\.com|tipranks\.com|moomoo\.com|marketbeat\.com|openpr\.com|arizton\.com)$/;
 /** Words that complete a company's own name rather than start another: "Ford Motor", "Meta Platforms". */
