@@ -83,7 +83,7 @@ test('no signals at all: a calm, low-confidence, never-throwing answer', () => {
 
 test('realistic evidence spreads across the bands, symmetrically', () => {
   // Most signals agree, a few mildly do not. Named, so that adding or removing a signal does not change who disagrees.
-  const dissent = new Set(['restructuring_events', 'debt_level', 'regulatory_activity', 'sector_job_openings']);
+  const dissent = new Set(['restructuring_events', 'debt_level', 'services_job_openings', 'regulatory_activity', 'sector_job_openings']);
   const mostly = (z: number) => all((i) => (dissent.has(DEFS[i].signal_type) ? -0.3 : z));
   assert.equal(run(all((i) => (i % 2 ? 0.4 : -0.4))).output.band, 'steady');
   assert.equal(run(mostly(1)).output.band, 'early_momentum');
