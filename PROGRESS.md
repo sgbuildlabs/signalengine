@@ -103,7 +103,7 @@ Each page now has one point, what to do about it, four facts at most, how sure w
 9. Rumelt's kernel: one diagnosis, then steps that follow from it.
 Looked at and left out: Altman Z, Piotroski, Rule of 40, Five Forces, Ansoff, PESTLE, Wardley maps, Challenger, Jobs to be Done, Kotter and ADKAR. They need figures or inside knowledge that public records do not give.
 New sources, all free and without a key: company peers (SEC figures), SEC full text search, LDA.gov lobbying reports, ClinicalTrials.gov, openFDA, CPSC and NHTSA recalls, Grants.gov, CISA. USAspending now also gives grants won, who pays, who wins and which contracts end. Results releases and plan filings are read for the company's own reasons, checked against the figures in the same release.
-Parallel AI stays the news source only: $0.001 a request, at most three a brief. It could return some of this data, but the agencies' own records are free, exact and may be stored.
+Parallel AI stays the news source only: $0.001 a request, at most two a brief. It could return some of this data, but the agencies' own records are free, exact and may be stored.
 Decision: wording is made by fixed rules, so a brief costs nothing beyond the news search and never invents a figure.
 
 Review of the output (28 Dec 2026): four readers gave 60 comments on 40 live briefs. Fixed as rules, not one by one:
