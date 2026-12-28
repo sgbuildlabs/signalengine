@@ -21,7 +21,9 @@ export async function POST(req: Request) {
     const { text, role } = body.parse(await readJson(req));
     const intent = await parseIntent(text, role, getLlmClient('agent'));
     const { target, target_type } = intent.mission;
-    if (target && !isCompany(target_type) && await isListedName(target, defaultHttp())) intent.mission.target_type = 'client';
+    // The full name of a listed company needs no reading, whatever words or stops are in it.
+    if (text !== target && text.length <= 60 && await isListedName(text, defaultHttp())) Object.assign(intent.mission, { target: text, target_type: 'client' });
+    else if (target && !isCompany(target_type) && await isListedName(target, defaultHttp())) intent.mission.target_type = 'client';
     return NextResponse.json({ ok: true, ...intent });
   } catch (error) { return fail(error); }
 }

@@ -7,7 +7,7 @@ import { DANGLING, decode, htmlToText, sentences } from './filing-text';
  * A split is a true partition or it is not used: its parts and what they leave over give the total, in both years.
  */
 const DAY = 86_400_000;
-const REVENUE = new Set(['Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'RevenuesNetOfInterestExpense', 'SalesRevenueNet', 'Revenue', 'RevenueFromContractsWithCustomers',
+const REVENUE = new Set(['Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'RevenuesNetOfInterestExpense', 'SalesRevenueNet', 'Revenue', 'RegulatedAndUnregulatedOperatingRevenue', 'RegulatedOperatingRevenue', 'RegulatedOperatingRevenueWater', 'RevenueFromContractsWithCustomers',
   'RegulatedAndUnregulatedOperatingRevenue', 'RegulatedOperatingRevenue', 'RegulatedOperatingRevenueWater']);
 const PROFIT = new Set(['OperatingIncomeLoss', 'ProfitLossFromOperatingActivities']);
 const AXES: Record<string, Parts['by']> = {
@@ -160,7 +160,7 @@ export interface ReportParts {
 export function partsInReport(html: string): ReportParts {
   const facts = tagged(html, new Set([...REVENUE, ...PROFIT]));
   const length = (f: { start: number; end: number }) => Math.round((f.end - f.start) / DAY);
-  const isQuarter = (f: Tagged) => length(f) >= 80 && length(f) <= 100;
+  const isQuarter = (f: Tagged) => length(f) >= 80 && length(f) <= 120;
   const isYear = (f: Tagged) => length(f) >= 350 && length(f) <= 380;
   const totals = facts.filter((f) => f.dims.length === 0 && REVENUE.has(f.tag));
   // A yearly report has no quarters of its own.
@@ -350,6 +350,7 @@ export function oneOffsIn(text: string, end: string | null, published: number | 
   let closings: Array<{ line: string; day: string }> | null = null;
   /** A quarter with a year next to it can be last year's. The fourth is reported in the year after. */
   const otherYear = (s: string) => published !== null && [...s.matchAll(/\b(first|second|third|fourth)[- ]quarter (?:of )?(?:fiscal (?:year )?)?(20\d\d)\b/gi)].some((m) => Number(m[2]) < new Date(published).getUTCFullYear() - (/fourth/i.test(m[1]) ? 1 : 0));
+  const thisQuarter = end ? ofQuarter(end) : null;
   for (const line of lines) {
     if (!/refund|\breversed\b|attributable to/i.test(line)) continue;
     const duties = /refund/i.test(line) && DUTIES.test(line);
@@ -366,7 +367,7 @@ export function oneOffsIn(text: string, end: string | null, published: number | 
         continue;
       }
       // A report tells what came once a year ago too, so the sentence has to name this quarter.
-      if (end ? !ofQuarter(end).test(s) : !NAMED_QUARTER.test(s) && !/three months ended/i.test(s) || otherYear(s)) continue;
+      if (thisQuarter ? !thisQuarter.test(s) : !NAMED_QUARTER.test(s) && !/three months ended/i.test(s) || otherYear(s)) continue;
       const of = (what: OneOff['what'], on: OneOff['on'], money: string, sign: 1 | -1) => {
         const amount = quarterAmount(s, new RegExp(money, 'i'));
         if (amount !== null) add({ what, on, amount: sign * amount, text: s });

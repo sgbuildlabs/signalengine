@@ -761,7 +761,7 @@ test('a filing on leadership that we could not read is mentioned next to any oth
 
 test('a business that left stays on the page for a year', () => {
   const quote = 'Immediately prior to the consummation of the Spin-Off, Acme Freight was a wholly owned subsidiary of the Company.';
-  assert.equal(factsOf([event('2.01', '2026-06-01', quote)]).of('deal')!.title, 'Completed a sale or split-off');
+  assert.equal(factsOf([event('2.01', '2026-06-01', quote)]).of('deal')!.title, 'Acme Freight left the company');
   assert.equal(factsOf([event('2.01', '2026-06-01', 'The Company completed its acquisition of Example, Inc.')]).of('deal'), undefined);
 });
 

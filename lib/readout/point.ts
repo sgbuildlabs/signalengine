@@ -297,15 +297,6 @@ function stepped(growth: number[]): boolean {
   const down = growth.reduce((at, v, i) => (i > 0 && growth[i - 1] - v >= 20 ? i : at), -1);
   return up > 0 && down - up >= 3 && down - up <= 5 && growth.slice(up, down).every((v) => v > growth[up - 1] + 15) && growth[down] < growth[up - 1] + 10;
 }
-/** Below the quarter before, below the ones in between, and well below where it was. */
-function slowingOf(growth: number[], change: number, yearAgo: number | null, before: number | null): Known['slowing'] {
-  if (before === null || change < 1 || change > before - 0.5) return null;
-  const between = growth.slice(-4, -1);
-  if (between.length && change > between.reduce((a, b) => a + b, 0) / between.length) return null;
-  const well = (from: number | null) => from !== null && from - change >= 5 && change <= 0.8 * from;
-  // One strong quarter in between is no pace that was lost.
-  return well(yearAgo) ? { from: yearAgo!, when: 'a year ago' } : well(before) && well(growth.at(-3) ?? null) ? { from: before, when: 'the quarter before' } : null;
-}
 const resultOf = (f: Figure | null | undefined): Result | null => {
   if (!f || f.value === null || f.prior === null || !['operating_profit', 'pretax_profit', 'net_result'].includes(f.kind)) return null;
   const clean = f.gain && f.value > f.gain.value ? f.value - f.gain.value : null;
@@ -428,9 +419,9 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   return {
     name, parent: r.entity.parent ?? null,
     sales: change === null ? null : { change, when: sales!.when ?? 'last quarter', date: sales!.date, end, value: f?.value ?? null, prior: f?.prior ?? null, currency: f?.currency ?? 'USD', yearAgo, before: restated ? null : before, period: f?.period ?? 'quarter' },
-    history: { growth, margin }, slowing: change === null || restated || days || fresh ? null : slowingOf(growth.map((p) => p.value), change, yearAgo, before),
+    history: { growth, margin }, slowing: sales?.slowing ?? null,
     profit: result, net, collapsed, everProfit: margin.some((p) => p.value > 0) || (result?.prior ?? 0) > 0 || (result?.value ?? 0) > 0,
-    oddYearAgo: (yearAgo ?? 0) <= -10 && !!lossThen[1] && lossThen[1].value < 0 && lossThen.every((p) => !p || p === lossThen[1] || p.value > 0),
+    oddYearAgo: !!sales?.unusual || (yearAgo ?? 0) <= -10 && !!lossThen[1] && lossThen[1].value < 0 && lossThen.every((p) => !p || p === lossThen[1] || p.value > 0),
     margins, parts, once, cleanProfit, kept,
     backlog: backlog?.value != null && backlog.change !== null ? { value: backlog.value, change: backlog.change } : null,
     cost: kept === 'less' && margins && f ? risingCost({ sales: f, margins, costs: costFigures }) : null, costs: outran ? costs : null, costWhy: outran ? reasonIn(costWords)?.text ?? null : null,
@@ -522,7 +513,7 @@ export function profitLine(k: Known, p: Result | null = k.profit ?? mover(k)): s
 const netLine = (k: Known): string | null => (netAgainst(k) ? `${cap(resultWords(k.net!))}, although ${LABEL[k.profit!.kind]} ${k.profit!.value > k.profit!.prior ? 'rose' : 'fell'}.` : null);
 /** Growth that has already lost pace says so wherever growth is told. */
 export const slowLine = (k: Known): string | null => (k.slowing ? `Growth slowed to ${pct(k.sales!.change)}, from ${pct(k.slowing.from)} ${k.slowing.when}.` : null);
-export const oddLine = (k: Known): string | null => (k.oddYearAgo ? 'A year ago was a weak quarter: sales had dropped and it made a loss.' : null);
+export const oddLine = (k: Known): string | null => (k.oddYearAgo ? 'A year ago it made an unusual loss, so take this comparison with care.' : null);
 
 /** One sentence that joins two facts. Null when the page has nothing to join, and the strongest fact speaks for itself. */
 function headline(id: Diagnosis, k: Known): string | null {
@@ -799,7 +790,7 @@ export function pointOf(k: Known, all: Fact[], now: number): Point | null {
     if (f.kind === 'deal' && k.deal?.name && f.url === k.deal.url) card.title = k.deal.what === 'left' ? `${k.deal.name} left the company` : `Bought ${k.deal.name}`;
     if (f.id !== 'sales') return card;
     // Growth a year ago was that of a differently built company, and one earlier quarter does not make a trend.
-    card.detail = f.detail?.replace(/ A year ago it was growing .*$/, id === 'recount' || k.sales?.yearAgo == null || !k.slowing || k.slowing.when !== 'a year ago' ? '' : '$&') ?? null;
+    card.detail = keep(id === 'recount' ? f.detail?.replace(/ (?:A year ago it was growing|The quarter before, it grew) .*$/, '') ?? null : f.detail, k, c);
     // A number in the headline has to be on the page, in the company's own words.
     return k.basis && (id === 'recount' || id === 'new_sites') ? { ...card, quote: k.basis.quote, url: k.basis.url, published: k.basis.date, source: 'Results release' } : card;
   });

@@ -109,7 +109,7 @@ export const CLAIMS: Claim[] = [
   { id: 'existing locations', says: /existing locations|locations it (?:already )?had/i, holds: (k) => k.like?.how === 'existing' },
   { id: 'extra week', says: /\bextra week\b/i, holds: (k) => k.counted === 'week' },
   { id: 'losing money', says: /\blosing money\b|\bYou lost\b/i, holds: (k, c) => has(c, 'loss') || (k.profit?.value ?? 0) < 0 },
-  { id: 'one-time charge', says: /without a one-time gain/i, holds: (k) => !!k.profit?.clean },
+  { id: 'one-time charge', says: /without a one-time gain/i, holds: (k, c) => !!k.profit?.clean || (c.at === 'card' && c.facts.some((f) => f.clean)) },
   { id: 'government work', says: /government (?:work|money|contracts)|awarded/i, holds: (_k, c) => has(c, 'grants', 'agencies', 'contracts_up', 'contracts_down', 'winners', 'ending') || c.at === 'sign' },
   { id: 'a sales level tests it', says: /^Sales for a (?:quarter|year) (?:pass|drop below)/, holds: (k, c) => ['shrink', 'steady', 'profit', 'lag'].includes(c.id) && !!k.sales && Math.abs(k.sales.change) < (k.sales.change < 0 ? 100 : 5) && !k.oddYearAgo },
   { id: 'guesses at what is usual', says: /\b(?:usually|often|typically|normally)\b/i, holds: never },
