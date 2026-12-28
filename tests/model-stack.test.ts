@@ -82,7 +82,9 @@ test('no signals at all: a calm, low-confidence, never-throwing answer', () => {
 });
 
 test('realistic evidence spreads across the bands, symmetrically', () => {
-  const mostly = (z: number) => all((i) => (i % 5 === 4 ? -0.3 : z)); // most signals agree, a few mildly do not
+  // Most signals agree, a few mildly do not. Named, so that adding or removing a signal does not change who disagrees.
+  const dissent = new Set(['restructuring_events', 'debt_level', 'regulatory_activity', 'sector_job_openings']);
+  const mostly = (z: number) => all((i) => (dissent.has(DEFS[i].signal_type) ? -0.3 : z));
   assert.equal(run(all((i) => (i % 2 ? 0.4 : -0.4))).output.band, 'steady');
   assert.equal(run(mostly(1)).output.band, 'early_momentum');
   assert.equal(run(mostly(1.5)).output.band, 'early_momentum');
@@ -122,7 +124,7 @@ test('source statuses: excluded, failed and silent sources are missing; optional
 });
 
 test('dirty input is dropped and traced, never propagated', () => {
-  const i = input({ news_tone: 1, public_attention: 1, credit_spread: 1 });
+  const i = input({ news_tone: 1, public_attention: 1, debt_level: 1 });
   const tone = i.signals[0];
   i.signals.push(
     { ...tone, signal_type: 'news_velocity', raw_value: NaN }, { ...tone, source: 'EDGAR', signal_type: 'revenue_growth', raw_value: Infinity },

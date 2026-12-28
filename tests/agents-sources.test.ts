@@ -373,12 +373,9 @@ test('Parallel: pages without a date, a title or a recent date are not news', ()
 
 // ---------- FRED ----------
 const months = (n: number) => Array.from({ length: n }, (_, i) => iso(Date.UTC(2026, 4 - n + i, 1)));
-const fredCsv = (id: string): string => (id === 'BAA10Y'
-  ? `observation_date,BAA10Y\n${Array.from({ length: 400 }, (_, i) => 401 - i).map((ago) => iso(TODAY - ago * DAY)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()))
-    .map((d) => `${d},${d === '2026-06-08' ? '.' : d === '2026-06-05' ? '' : d > '2026-05-20' ? '2.00' : '1.50'}`).join('\n')}\n`
-  : `observation_date,${id}\n${months(20).map((d, i) => `${d},${i === 5 ? '.' : 100 + i}`).join('\n')}\n`);
+const fredCsv = (id: string): string => `observation_date,${id}\n${months(20).map((d, i) => `${d},${i === 5 ? '.' : 100 + i}`).join('\n')}\n`;
 
-test('FRED: three indicators in their own rhythm, gaps ignored, no key needed', async () => {
+test('FRED: two monthly indicators, gaps ignored, no key needed', async () => {
   const { result, calls } = run(fred, (u) => new Response(fredCsv(u.searchParams.get('id')!)));
   const r = await result;
   assert.equal(r.status, 'success', r.errors.join());
@@ -386,13 +383,9 @@ test('FRED: three indicators in their own rhythm, gaps ignored, no key needed', 
   assert.equal(by.industrial_output.s.raw_value, 119);
   assert.equal(by.industrial_output.s.timestamp.slice(0, 10), '2026-04-30');
   assert.equal(by.industrial_output.points.length, 12);
-  assert.equal(by.credit_spread.s.raw_value, 2);
-  // 8 June is missing and 5 June is blank, so the newest reading is the 4th.
-  assert.equal(by.credit_spread.s.timestamp.slice(0, 10), '2026-06-04');
-  assert.ok(by.credit_spread.points.every((p) => p.value >= 1.5 && p.value <= 2));
-  assert.deepEqual(calls.map((c) => c.url.searchParams.get('id')).sort(), ['BAA10Y', 'INDPRO', 'JTS540099JOL']);
+  assert.deepEqual(calls.map((c) => c.url.searchParams.get('id')).sort(), ['INDPRO', 'JTS540099JOL']);
   assert.equal(r.evidence[0].url, 'https://fred.stlouisfed.org/series/INDPRO');
-  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['industrial_output'], ['credit_spread'], ['services_job_openings']]);
+  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['industrial_output'], ['services_job_openings']]);
 });
 
 test('FRED: tolerates the older header, refuses a web page, survives one bad series', async () => {
@@ -401,7 +394,7 @@ test('FRED: tolerates the older header, refuses a web page, survives one bad ser
   assert.throws(() => parseFredCsv('', 'INDPRO'), { kind: 'schema' });
   const r = await run(fred, (u) => new Response(u.searchParams.get('id') === 'INDPRO' ? '<html>' : fredCsv(u.searchParams.get('id')!))).result;
   assert.equal(r.status, 'partial');
-  assert.equal(r.signals.length, 2);
+  assert.equal(r.signals.length, 1);
   await assert.rejects(run(fred, () => new Response('<html>')).result);
 });
 
@@ -411,7 +404,7 @@ test('FRED: with a key the official service is used, and the key never reaches a
   const { result, calls } = run(fred, (u) => ({ observations: rows(u.searchParams.get('series_id')!) }));
   const r = await result;
   assert.equal(r.status, 'success', r.errors.join());
-  assert.deepEqual(r.signals.map((x) => x.raw_value), [119, 2, 119]);
+  assert.deepEqual(r.signals.map((x) => x.raw_value), [119, 119]);
   assert.ok(calls.every((c) => c.url.hostname === 'api.stlouisfed.org' && c.url.searchParams.get('api_key') === 'secret-key'));
   assert.doesNotMatch(JSON.stringify(r), /secret-key/);
   await assert.rejects(run(fred, () => new Response('{}', { status: 400 })).result, (e: Error) => !/secret-key/.test(e.message));
@@ -420,7 +413,7 @@ test('FRED: with a key the official service is used, and the key never reaches a
 test('FRED: without a key a silent server is asked once per series', async () => {
   const { result, calls } = run(fred, () => new TypeError('fetch failed'));
   await assert.rejects(result);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
 });
 
 // ---------- Wikimedia ----------

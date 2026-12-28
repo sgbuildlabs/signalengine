@@ -68,7 +68,7 @@ export const storylineOf = (key: string): Storyline =>
 
 /** The economy is the same whoever is being looked at. */
 const MACRO: Shifts = {
-  industrial_output: -0.6, credit_spread: 0.7, services_job_openings: 0.5,
+  industrial_output: -0.6, services_job_openings: 0.5,
   sector_outlook: -0.5, sector_ai_use: 1.4, sector_job_openings: -0.3, it_services_jobs: 0.3, it_services_revenue: 0.6, equipment_orders: -0.2,
 };
 
@@ -76,7 +76,7 @@ const MACRO: Shifts = {
 const LEVELS: Record<string, { mean: number; sd: number; digits: number; floor?: number; scaled?: boolean }> = {
   revenue_growth: { mean: 5, sd: 1.6, digits: 1 }, operating_margin: { mean: 13, sd: 1.3, digits: 1 }, material_events: { mean: 3, sd: 0.9, digits: 0, floor: 0 },
   news_velocity: { mean: 0.02, sd: 0.003, digits: 4, floor: 0, scaled: true }, news_tone: { mean: -0.4, sd: 0.6, digits: 2 },
-  industrial_output: { mean: 103, sd: 0.7, digits: 1 }, credit_spread: { mean: 1.75, sd: 0.09, digits: 2 }, services_job_openings: { mean: 1290, sd: 70, digits: 0 },
+  industrial_output: { mean: 103, sd: 0.7, digits: 1 }, services_job_openings: { mean: 1290, sd: 70, digits: 0 },
   public_attention: { mean: 2400, sd: 260, digits: 0, floor: 0, scaled: true }, community_discussion: { mean: 24, sd: 4.5, digits: 0, floor: 0, scaled: true },
   hiring_mentions: { mean: 30, sd: 5, digits: 0, floor: 0, scaled: true }, regulatory_activity: { mean: 14, sd: 3, digits: 0, floor: 0 },
   open_source_activity: { mean: 46, sd: 7, digits: 0, floor: 0, scaled: true }, forum_discussion: { mean: 18, sd: 4, digits: 0, floor: 0 },
@@ -133,13 +133,13 @@ export function unavailableSource(key: string): SourceId | null {
   return COULD_FAIL[Math.floor(hash01(key, 'gap source') * COULD_FAIL.length)];
 }
 
-const FRED_TITLES = ['Corporate credit spread, latest reading', 'Industrial production index, latest reading', 'Professional services job openings, latest reading'];
+const FRED_TITLES = ['Industrial production index, latest reading', 'Professional services job openings, latest reading'];
 const SECTOR_TITLES = ['Survey of business conditions and AI use in the sector', 'Jobs in IT services and open jobs in the sector', 'IT services revenue and equipment orders'];
 type Titles = { up: string[]; down: string[]; flat: string[] };
 const TITLES: Partial<Record<SourceId, { lead: string } & Titles>> = {
   EDGAR: { lead: 'revenue_growth', up: ['Quarterly report shows faster revenue growth', 'Filing describes new investment plans'], down: ['Quarterly report shows slower revenue growth', 'Filing describes a cost reduction programme'], flat: ['Quarterly report in line with earlier periods', 'Filing with a routine announcement'] },
   GDELT: { lead: 'news_tone', up: ['Coverage of a well-received announcement', 'Interview about expansion plans', 'Analysis piece with a positive outlook'], down: ['Coverage of critical commentary', 'Article about mounting pressure', 'Analysis piece with a cautious outlook'], flat: ['Routine industry coverage'] },
-  FRED: { lead: 'credit_spread', up: FRED_TITLES, down: FRED_TITLES, flat: FRED_TITLES },
+  FRED: { lead: 'industrial_output', up: FRED_TITLES, down: FRED_TITLES, flat: FRED_TITLES },
   WIKIMEDIA: { lead: 'public_attention', up: ['Reference page with rising views'], down: ['Reference page with falling views'], flat: ['Reference page with steady views'] },
   HACKERNEWS: { lead: 'community_discussion', up: ['Busy thread comparing recent experience', 'Monthly hiring thread'], down: ['Short thread with few replies', 'Monthly hiring thread'], flat: ['Regular discussion thread', 'Monthly hiring thread'] },
   FEDREG: { lead: 'regulatory_activity', up: ['Proposed rule open for comment', 'Notice of a new reporting requirement', 'Final rule with a compliance date'], down: ['Routine notice'], flat: ['Routine notice', 'Meeting announcement'] },
@@ -152,7 +152,7 @@ const TITLES: Partial<Record<SourceId, { lead: string } & Titles>> = {
 /** Which signals a sample title backs, for sources with more than one; first match wins. */
 const SUPPORTS: Array<[RegExp, string[]]> = [
   [/^Quarterly report/, ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level']], [/^Filing/, ['material_events', 'leadership_changes', 'restructuring_events', 'deal_activity']],
-  [/credit spread/, ['credit_spread']], [/^Industrial production/, ['industrial_output']], [/job openings/, ['services_job_openings']],
+  [/^Industrial production/, ['industrial_output']], [/job openings/, ['services_job_openings']],
   [/^Survey/, ['sector_outlook', 'sector_ai_use']], [/^Jobs in IT/, ['it_services_jobs', 'sector_job_openings']], [/^IT services revenue/, ['it_services_revenue', 'equipment_orders']],
   [/hiring thread/, ['hiring_mentions']], [/thread/, ['community_discussion']],
 ];

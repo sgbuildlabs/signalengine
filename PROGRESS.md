@@ -86,7 +86,8 @@ Nothing useful found: Harvard University, American Red Cross, Healthcare staffin
 `app/terms/page.tsx`. Needed because Parallel requires visitors to accept terms as protective as its own; FRED requires our terms to bind visitors to its terms, a privacy policy and a notice; the Census Bureau and BLS require notices, now below every page (`app/layout.tsx`).
 Agreement is the line under the search box. The privacy part describes what the code does: update it when a source, storage or model changes.
 The owner chose "Signal Engine" as the name and gave the contact address. Not reviewed by a lawyer.
-Open: FRED series `BAA10Y` (`lib/agents/fred.ts`) is Moody's copyright and may not be redistributed without its written consent. Parallel wants its data processing addendum signed before personal data is sent to it.
+FRED series `BAA10Y` was removed: it is Moody's copyright and may not be redistributed without its written consent. The two series left come from the Federal Reserve Board and BLS.
+Open: Parallel wants its data processing addendum signed before personal data is sent to it.
 
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.

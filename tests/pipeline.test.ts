@@ -40,6 +40,16 @@ test('every template yields a complete, jargon-free readout', async () => {
     assert.match(text, /Not real evidence/);
   }
 });
+test('a brief saved with a signal that has since been removed still opens and re-scores', async () => {
+  const { record } = await run(missionOf(0));
+  const [signal, series] = [record.raw_signals.find((s) => s.source === 'FRED')!, record.series.find((s) => s.source === 'FRED')!];
+  const old: RunRecord = { ...record, raw_signals: [...record.raw_signals, { ...signal, signal_type: 'retired' }], series: [...record.series, { ...series, signal_type: 'retired' }],
+    model: { ...record.model, signals: [...record.model.signals, { ...record.model.signals[0], source: 'FRED', signal_type: 'retired' }] } };
+  assert.equal(briefToMarkdown(buildBrief(old), old), briefToMarkdown(buildBrief(record), record));
+  const again = applyChallenge(old, modificationFor('exclude', ['news']), 'c', now.toISOString());
+  assert.ok(!again.model.signals.some((s) => s.signal_type === 'retired'));
+  assert.equal(applyRunToMemory(emptyMemory(), old).run_count, 1);
+});
 test('events are ordered, numbered and end at a readable progress', async () => {
   const { events } = await run(missionOf(0), emptyMemory(), 'r', { startSeq: 7 });
   assert.deepEqual(events.map((e) => e.seq), events.map((_, i) => i + 7));
