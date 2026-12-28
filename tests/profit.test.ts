@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildBrief } from '@/lib/readout/brief';
+import { movedCost } from '@/lib/readout/explain';
+import type { EvidenceItem, Figure, RunRecord } from '@/lib/types/contracts';
+import saved from './fixtures/briefs.json';
+
+const base = (saved as unknown as Record<string, RunRecord>).stripe;
+const item = (id: string, more: object) => ({ id, source: 'EDGAR', title: 'x', url: 'https://www.sec.gov/q', published_at: '2026-10-25', highlight: null, signal_types: [], ...more }) as unknown as EvidenceItem;
+const figure = (kind: Figure['kind'], value: number, prior: number, more: Partial<Figure> = {}) => item(kind, { figure: { kind, value: value * 1e6, prior: prior * 1e6, change: prior > 0 ? (value / prior - 1) * 100 : null, end: '2026-09-30', period: 'quarter', currency: 'USD', ...more } });
+const release = (said: Array<[string, string]>, published = '2026-10-20') => item('rel', { title: 'Acme: Quarterly results (8-K item 2.02)', event: '2.02', url: 'https://www.sec.gov/r', published_at: published, opened: true, said: said.map(([about, text]) => ({ about, text })) });
+/** Operating margins of the four quarters before, oldest first, and any older ones by date. */
+const margins = (now: number, before: number[], older: Array<[string, number]> = []) => ({
+  raw_signals: [{ ...base.raw_signals[0], source: 'EDGAR', signal_type: 'operating_margin', raw_value: now, timestamp: '2026-09-30T00:00:00Z' }],
+  series: [{ signal_type: 'operating_margin', points: [...older, ...['2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30'].map((ts, i): [string, number] => [ts, before[i]])].map(([ts, value]) => ({ ts: `${ts}T00:00:00Z`, value })) }],
+});
+const page = (evidence: EvidenceItem[], more: object = {}, goal: 'sell' | 'buy' | 'join' | 'general' | 'compete' = 'general') => buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', legal_name: undefined, cik: '0000000001' }, evidence,
+  sources: base.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'success' } : s)), raw_signals: [], series: [], rules: 2, ...more } as unknown as RunRecord, goal);
+const whole = (b: ReturnType<typeof buildBrief>) => [b.headline, b.summary, ...b.changes.flatMap((f) => [f.title, f.detail, f.soWhat]), ...b.steps.map((s) => s.text), ...b.signs.map((s) => s.text), b.sure?.unknown].join('\n');
+
+test('a profit that collapsed is measured against the costs on record, and no charge is guessed', () => {
+  const b = page([figure('sales', 1000, 990), figure('operating_profit', 25, 58), figure('gross_profit', 220, 180), figure('research_cost', 98, 57)], margins(2.5, [5.9, 5.7, 4.2, 4.1]));
+  assert.match(b.summary, /Research rose from 5\.8% to 9\.8% of sales/);
+  assert.doesNotMatch(whole(b), /one-time|charge/);
+  const none = page([figure('sales', 1060, 1000), figure('operating_profit', 3, 75), figure('gross_profit', 700, 675)]);
+  assert.match(none.summary, /Gross profit rose 3\.7%, so the cost of what it sells is not the reason/);
+  assert.doesNotMatch(whole(none), /one-time|charge/);
+});
+
+test('a margin that has shrunk year after year is told as that', () => {
+  const b = page([figure('sales', 1260, 1000), figure('operating_profit', 3, 12)], margins(0.2, [1.2, -2.5, 3, 2], [['2023-09-30', 4.6], ['2024-09-30', 2.5]]));
+  assert.match(b.summary, /Each year since 2023, it has kept less of each dollar/);
+});
+
+test('a cost counts in both directions, on thin margins too, and only when it covers half of the move', () => {
+  const of = (now: number, before: number) => figure('overhead_cost', now, before).figure!;
+  const sales = figure('sales', 100, 100).figure!;
+  assert.deepEqual(movedCost(sales, [0.6, 0.9], [{ name: 'Overhead', figure: of(42.5, 41.2) }])?.name, 'Overhead', 'a thin margin');
+  assert.ok((movedCost(sales, [22, 20.8], [{ name: 'Overhead', figure: of(21.8, 22.9) }])?.now ?? 99) < 22, 'a cost that fell');
+  assert.equal(movedCost(sales, [22, 20.8], [{ name: 'Overhead', figure: of(23, 22) }]), null, 'a cost that rose does not explain a better margin');
+  assert.equal(movedCost(sales, [10, 20], [{ name: 'Overhead', figure: of(23, 20) }]), null, 'less than half of the move');
+  const b = page([figure('sales', 121, 100), figure('operating_profit', 13, 18), figure('gross_profit', 85.3, 77.3)], {}, 'compete');
+  assert.match(b.summary, /The cost of what it sells rose from 22\.7% to 29\.5% of sales/);
+  assert.match(whole(b), /Why the cost of what it sells takes a larger share of sales/);
+  assert.doesNotMatch(whole(b), /Which cost or charge/);
+});
+
+test('net profit is compared with the profit above it only on the same basis', () => {
+  const gain = figure('operating_profit', 33, 17, { gain: { label: 'Gain on sale of Lakes', value: 20e6 } });
+  assert.doesNotMatch(whole(page([figure('sales', 104.5, 100), gain, figure('net_result', 28, 13)])), /although operating profit fell/);
+  assert.match(page([figure('sales', 104.5, 100), figure('operating_profit', 15, 17), figure('net_result', 28, 13)]).summary, /Net profit more than doubled, although operating profit fell/);
+});
+
+test('a net loss, and a net profit that moved far more, are on the page', () => {
+  const lost = page([figure('sales', 103, 100), figure('operating_profit', 5, -20), figure('net_result', -2, -22)]);
+  assert.ok(lost.changes.some((f) => f.title === 'Made a net loss, although it made an operating profit'));
+  const more = page([figure('sales', 101, 100), figure('operating_profit', 21.5, 20), figure('net_result', 19.8, 12)]);
+  assert.match(whole(more), /Net profit rose 65%, far more than operating profit/);
+  assert.doesNotMatch(whole(more), /raise prices|cut cost/, 'nothing about running the business moved it');
+  assert.doesNotMatch(whole(page([figure('sales', 101, 100), figure('operating_profit', 21.5, 20), figure('net_result', 12.8, 12)])), /far more than/);
+});
+
+test('a margin of another unit is no reason for the margin of the company', () => {
+  const of = (now: string) => whole(page([figure('sales', 105, 100), figure('operating_profit', 11.3, 3), release([['margin_reason', `Operating margin of ${now} expanded from 3.0% in the prior year, primarily due to the sale of the Lakes stores.`]])], margins(10.8, [3, 5, 6, 7])));
+  assert.match(of('10.8%'), /sale of the Lakes stores/);
+  assert.doesNotMatch(of('19.7%'), /sale of the Lakes stores/);
+});
+
+test('a profit above sales is never told as an ordinary rise', () => {
+  const b = page([figure('sales', 100, 97), figure('operating_profit', 113, 33)]);
+  assert.match(whole(b), /more than sales, so something other than sales is in it/);
+  assert.doesNotMatch(b.summary, /more than tripled/);
+});
+
+test('a sign does not foretell what already happened', () => {
+  const signs = (evidence: EvidenceItem[], more: object = {}) => page(evidence, more).signs.map((s) => s.text).join('\n');
+  const grow = [figure('sales', 110, 100), figure('operating_profit', 21, 20)];
+  assert.match(signs(grow), /Operating profit falls while sales grow/);
+  assert.match(signs([...grow, figure('net_result', 10, 13)]), /Net profit falls again/);
+});
+
+test('the mark that changes the view means something and differs from today once printed', () => {
+  const mark = (b: ReturnType<typeof buildBrief>) => b.steps.find((s) => s.label === 'What would change our view')?.text ?? '';
+  assert.match(mark(page([figure('sales', 107, 100), figure('operating_profit', 4.8, 0.5)], margins(4.5, [0.5, 3, 2, 3]))), /half of what it keeps now/);
+  const flat = page([figure('sales', 107.9, 100), figure('pretax_profit', 1063.5, 1060.5)]);
+  assert.doesNotMatch(mark(flat), /\$1\.06B.*\$1\.06B/);
+});
+
+test('one leap in a loss is not told as running out of money', () => {
+  const evidence = [figure('sales', 72, 67), figure('operating_profit', -16, -0.3), figure('gross_profit', 51, 49)];
+  const leap = whole(page(evidence, margins(-22.2, [-0.4, -1.7, 5.1, -1.3]), 'join'));
+  assert.doesNotMatch(leap, /next 12 months|how long it can go on/);
+  assert.match(whole(page(evidence, margins(-22.2, [-20, -21, -22, -21]), 'join')), /how long it can go on/);
+});
+
+test('refunds stay out of the summary, and a cut quote says that there is more', () => {
+  const sum = page([figure('sales', 1070, 1000), figure('operating_profit', 167, 95), item('rel', { title: 'Acme: Quarterly results (8-K item 2.02)', event: '2.02', published_at: '2026-10-20', opened: true, one_offs: [{ what: 'refund', on: 'profit', amount: 30e6, text: '' }], adjusted: { value: 170e6, prior: 111e6 } })]).summary;
+  assert.doesNotMatch(sum, /rose 76%/);
+  const cost = page([figure('sales', 104, 100), figure('pretax_profit', 20, 21), release([['overheads', 'Noninterest expense was $27.0 billion, up 12%, driven by higher compensation, including growth in the number of front office employees, as well as higher brokerage expense and distribution fees, higher marketing expense and higher technology expense across all lines of business.']])]);
+  assert.match(whole(cost), /among other things because of “higher compensation/);
+  assert.doesNotMatch(whole(cost), /one-time/);
+});
+
+test('newer results without a profit do not hide that profit fell in the last full report', () => {
+  const b = page([figure('sales', 105.1, 100, { end: '2026-08-30' }), figure('operating_profit', 31.9, 33.9, { end: '2026-08-30' }),
+    item('rel', { title: 'Acme: Quarterly results (8-K item 2.02)', event: '2.02', url: 'https://www.sec.gov/r', published_at: '2026-12-17', opened: true, quote: 'Total sales increased 6.0% to $106 million.', figure: { kind: 'sales', value: 106e6, prior: null, change: 6, currency: 'USD', period: 'quarter', end: null } })]);
+  assert.match(whole(b), /Operating profit fell 5\.9% in the quarter to Aug 2026/);
+  assert.match(b.headline, /grew 6%/);
+  assert.match(whole(b), /Operating profit falls again\. In its last full report it fell 5\.9%/);
+});

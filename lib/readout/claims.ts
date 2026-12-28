@@ -53,8 +53,24 @@ export const ordersMatter = (k: Known) => !!k.backlog && !!k.sales?.value && Mat
 export const heavyLoss = (k: Known) => !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
 /** No figure moved by a tenth or crossed zero, and there was a profit figure to look at. */
 export const quiet = (k: Known) => !!k.sales && Math.abs(k.sales.change) < 5 && !!(k.profit ?? k.net) && [k.profit, k.net].every((p) => !p || (p.change !== null && Math.abs(p.change) < 10));
-/** The result after everything moved against the profit above it. */
-export const netAgainst = (k: Known) => !!k.profit && !!k.net && (k.net.value - k.net.prior) * (k.profit.value - k.profit.prior) < 0 && Math.abs(k.net.value - k.net.prior) >= 0.03 * Math.abs(k.net.prior);
+/** How the result after everything stands to the profit above it: a loss under a profit, a move the other way, or a profit that moved at least twice as much. */
+export function beside(above: { value: number; prior: number } | null, net: { value: number; prior: number } | null): 'loss' | 'against' | 'further' | null {
+  if (!above || !net) return null;
+  if (net.value < 0 && above.value > 0) return 'loss';
+  const [a, n] = [above, net].map((x) => (x.prior ? ((x.value - x.prior) / Math.abs(x.prior)) * 100 : 0));
+  if (a * n < 0) return Math.abs(n) >= 3 ? 'against' : null;
+  return above.value > 0 && net.value > 0 && Math.abs(n) >= Math.max(10 + Math.abs(a), 2 * Math.abs(a)) ? 'further' : null;
+}
+/** Only on the same basis: net profit still holds a gain that was taken out above. */
+export const netApart = (k: Known) => { const x = beside(k.profit, k.net); return x === 'loss' || !k.profit?.clean ? x : null; };
+export const netAgainst = (k: Known) => netApart(k) === 'against';
+const kept = (k: Known) => (k.profit && k.sales?.value && k.sales.prior ? [k.profit.value / k.sales.value * 100, k.profit.prior / k.sales.prior * 100] : null);
+/** The loss is ten cents of each dollar larger than a year ago and than the quarter before. One such quarter is no slow decline. */
+export const leapt = (k: Known): boolean => {
+  const now = kept(k)?.[0];
+  const back = (days: number) => k.history.margin.find((p) => Math.abs((Date.parse(k.sales!.end!) - Date.parse(p.ts)) / DAY - days) <= 25)?.value;
+  return now !== undefined && now < 0 && k.profit!.kind === 'operating_profit' && !!k.sales!.end && [365, 91].every((d) => { const then = back(d); return then !== undefined && now < then - 10; });
+};
 /** Advice about customers needs customers in the evidence. */
 export const moreVisits = (k: Known) => (k.traffic?.visits ?? 0) >= 0.5;
 export const priceOrVolumeKnown = (k: Known) => k.drivers.price || k.drivers.volume || !!k.traffic;
@@ -80,6 +96,9 @@ const never = () => false;
 const unexplained = (k: Known, c: Ctx) => ABOUT_PROFIT.has(c.id) ? !(k.profitWhy && (c.id === 'profit' || k.profitWhy.down)) && !k.costWhy : (!k.reason || k.reason.where) && !k.profitWhy;
 /** The quotation gives this rate, and not as the end of a range. */
 const stated = (quote: string, rate: number) => new RegExp(`(?<![\\d.]|\\d\\s?(?:%|percent)?\\s?(?:-|–|—|to)\\s?)${String(Math.abs(rate)).replace('.', '\\.')}(?:\\.0+)?\\s?(?:%|percent\\b)(?!\\s?(?:-|–|—|to)\\s?\\d+(?:\\.\\d+)?\\s?(?:%|percent))`).test(quote);
+const PROFITS = { 'operating profit': 'operating_profit', 'profit before tax': 'pretax_profit', 'net profit': 'net_result' } as const;
+/** The profit a sentence names. */
+const named = (k: Known, label: string) => { const kind = PROFITS[label.toLowerCase() as keyof typeof PROFITS]; return [k.profit, k.net].find((p) => p?.kind === kind) ?? null; };
 const cents = (n: number, text: string) => Number(text) === Number(n.toFixed(1));
 
 export const CLAIMS: Claim[] = [
@@ -94,12 +113,26 @@ export const CLAIMS: Claim[] = [
   { id: 'keeps less of each dollar', says: /\bkeeps? (?:less of|a smaller share)/i, holds: (k) => k.kept === 'less' },
   { id: 'cents of each dollar', says: /\bkeeps (−?[\d.]+) cents of each dollar.*against (−?[\d.]+)/i, holds: (k, _c, m) => !!k.margins && k.profit?.kind !== 'pretax_profit' && cents(k.margins[0], m[1].replace('−', '-')) && cents(k.margins[1], m[2].replace('−', '-')) },
   { id: 'costs grew faster', says: /\bcosts (?:grew|are up|still grow|grow)\b/i, holds: (k) => k.costs !== null },
-  { id: 'a cost behind the drop', says: /^(?:Research|Overhead) rose from/, holds: (k) => !!k.cost && !!k.margins && k.cost.now - k.cost.before >= (k.margins[1] - k.margins[0]) / 2 },
+  { id: 'a cost behind the move', says: /^(Research|Overhead|The cost of what it sells) (rose|fell) from/, holds: (k, _c, m) => {
+    const [c, share] = [k.cost, kept(k)];
+    return !!c && !!share && c.name === m[1] && c.now > c.before === (m[2] === 'rose') && (c.now - c.before) * (share[1] - share[0]) > 0 && Math.abs(c.now - c.before) >= Math.abs(share[1] - share[0]) / 2;
+  } },
+  { id: 'not the reason', says: /\b(?:is not|neither is) the reason\b/i, holds: (k) => k.cleared.length > 0 && !k.cost },
+  { id: 'a one-time charge', says: /one-time (?:charge|cost|matter)|\bcame once\b|same item comes again|outside your day-to-day/i, holds: (k) => !!k.profitWhy?.once || !!k.cleanProfit },
+  { id: 'net against the profit above', says: /\bnet (?:profit|loss)\b.*, although (?:operating profit|profit before tax) (?:rose|fell)/i, holds: netAgainst },
+  { id: 'net apart from the profit above', says: /difference comes from (?:interest, )?tax|far more than (?:operating profit|profit before tax)|something outside operations/i, holds: (k, c) => netApart(k) !== null || (c.at === 'card' && c.facts.some((f) => f.id === 'net')) },
+  { id: 'still lost', says: /\bit still lost\b/i, holds: (k) => (k.net?.value ?? 0) < 0 && (k.profit?.value ?? 0) > 0 },
+  { id: 'a profit above sales', says: /(operating profit|profit before tax|net profit) (?:rose \d|more than (?:doubled|tripled))/i, holds: (k, c, m) => c.at === 'card' || !named(k, m[1])?.over },
+  { id: 'more than sales', says: /(operating profit|profit before tax|net profit) was more than sales/i, holds: (k, _c, m) => !!named(k, m[1])?.over },
+  { id: 'refunds in the profit', says: /^Operating profit (?:rose|more than|fell)/, holds: (k, c) => c.at !== 'summary' || !k.cleanProfit },
+  { id: 'profit falls: still to come', says: /(operating profit|profit before tax|net profit|\bprofit) falls while sales grow/i, holds: (k, c, m) => c.at !== 'sign' || ![named(k, m[1]) ?? k.profit, k.net, k.lastProfit].some((p) => p && p.value < p.prior) },
+  { id: 'a mark that differs from today', says: /(?:than|below|above|passes)(?: the)? ([−$€\d][^\s,]*).*\((?:last quarter|now) \+?(?:a loss of )?([−$€\d][^\s),]*)/i, holds: (_k, _c, m) => m[1] !== m[2] },
+  { id: 'less each year', says: /\beach year since \d{4}, it has kept less/i, holds: (k) => k.fallingSince !== null },
   { id: 'growth is slowing', says: /\bgrowth (?:is slowing|(?:at .+? )?slowed)\b/i, holds: (k) => !!k.slowing },
   { id: 'growth picked up', says: /\bgrowth picked up\b/i, holds: (k) => !!k.sales && k.sales.yearAgo !== null && k.sales.change > k.sales.yearAgo && (k.sales.before === null || k.sales.change >= k.sales.before - 0.5) },
-  { id: 'it says why', says: /\bIt (?:puts [^“]*down[^“]*|says (?:why|where)[^“]*|says costs [^“]*)“([^”]+)”/i, holds: (k, _c, m) => [k.reason?.text, k.profitWhy?.text, k.costWhy].includes(m[1]) },
+  { id: 'it says why', says: /\bIt (?:puts [^“]*down[^“]*|says (?:why|where)[^“]*|says costs [^“]*)“([^”]+)”/i, holds: (k, _c, m) => [k.reason?.text, k.profitWhy?.text, k.costWhy?.text].includes(m[1]) },
   { id: 'where, not why', says: /\bIt puts [^“]*down[^“]*“([^”]+)”|you credit/i, holds: (k, _c, m) => !(m[1] ? [k.reason, k.profitWhy].some((x) => x?.where && x.text === m[1]) : k.credit === null) },
-  { id: 'the company says so', says: /\bcompany says so itself/i, holds: (k, c) => !!k.like || c.facts.some((f) => CONDUCT.test(f.quote ?? '')) || !!(k.reason && !k.reason.where) || !!(k.profitWhy && !k.profitWhy.where) || k.costs !== null },
+  { id: 'the company says so', says: /\bcompany says so itself/i, holds: (k, c) => !!k.like || c.facts.some((f) => CONDUCT.test(f.quote ?? '')) || !!(k.reason && !k.reason.where) || !!(k.profitWhy && !k.profitWhy.where) || k.costs !== null || k.costWhy !== null },
   { id: 'we do not know prices', says: /customers or higher prices|comes from higher prices|only pay more|More customers, or/i, holds: (k) => !priceOrVolumeKnown(k) || (!!k.traffic && k.traffic.visits < 0.5 && !k.drivers.price) },
   { id: 'no release found', says: /found no results release/i, holds: never },
   { id: 'release gives no reason', says: /results release gives no reason/i, holds: (k, c) => k.release.state === 'read' && unexplained(k, c) },
@@ -177,7 +210,7 @@ export const keep = (text: string | null, k: Known, c: Ctx): string | null => (t
 // ---------- The whole page ----------
 export interface Page { headline: string; summary: string; changes: Fact[]; exhibit: Exhibit | null; steps: Step[]; signs: Sign[]; sure: Sure | null }
 /** What a reader has to see without looking for it. */
-export const mustShow = (f: Fact, k: Known) => f.points > 0 && topJob(f) && (['ceo', 'cfo', 'loss', 'late', 'bankruptcy', 'accounts', 'cyber'].includes(f.kind) || (f.id === 'profit' && (k.profit?.change ?? 0) <= -20));
+export const mustShow = (f: Fact, k: Known) => f.points > 0 && topJob(f) && (['ceo', 'cfo', 'loss', 'late', 'bankruptcy', 'accounts', 'cyber'].includes(f.kind) || (f.id === 'profit' && (k.profit?.change ?? 0) <= -20) || (f.id === 'net' && netApart(k) !== null));
 
 export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, day?: number): Violation[] {
   const out: Violation[] = [];
@@ -203,7 +236,7 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
     const [sum, change] = [x.bars.reduce((n, b) => n + b.value, 0), k.parts.total - k.parts.before];
     if (!k.parts.own && Math.abs(sum - change) > 0.011 * Math.abs(change)) add('bars add up to the total', 'chart', `${sum} against ${change}`);
   }
-  for (const f of facts) if (mustShow(f, k) && !shown.some((s) => s.id === f.id || (s.kind === f.kind && f.id !== 'profit')) && x?.stands !== f.id && (shown.length < 3 || shown.some((s) => !mustShow(s, k) && s.tone !== 'hard'))) add('always visible', 'card', f.title);
+  for (const f of facts) if (mustShow(f, k) && !(f.id === 'net' && netApart(k) !== 'loss' && /\bnet profit\b/i.test(page.summary)) && !shown.some((s) => s.id === f.id || (s.kind === f.kind && f.id !== 'profit')) && x?.stands !== f.id && (shown.length < 3 || shown.some((s) => !mustShow(s, k) && s.tone !== 'hard'))) add('always visible', 'card', f.title);
   if (shown.some((f) => f.kind === 'peers' && !/different quarter/.test(f.soWhat ?? '')) && otherQuarter(k)) add('another quarter', 'card', 'peers');
   const [who, when] = ['Talk to', 'When'].map((l) => page.steps.find((s) => s.label === l)?.text ?? '');
   if (/^Nobody/.test(who) && when) add('nobody, and when', 'step', `${who} / ${when}`);

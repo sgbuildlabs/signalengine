@@ -167,7 +167,8 @@ function compare(s: string, row: Row, unit: number): Verdict {
   return row.before > 0 && Math.abs((row.now / row.before - 1) * 100 - change) <= 0.56 * 10 ** -decimals ? { by: 'percent' } : 'no';
 }
 function compareMargin(s: string, part: Row, whole: Row): Verdict {
-  const shares = [...s.matchAll(/(\d{1,2}(?:\.\d+)?)\s?(?:%|percent)/g)].map((m) => ({ value: Number(m[1]), step: 10 ** -(m[1].split('.')[1]?.length ?? 0) }));
+  // After "from" or "compared with" stands the margin of a year ago. Another unit can have had then what the company has now.
+  const shares = [...s.matchAll(/(\d{1,2}(?:\.\d+)?)\s?(?:%|percent)/g)].filter((m) => !/\b(?:from|versus|vs\.?|against|compared (?:to|with)) ?$/i.test(s.slice(0, m.index))).map((m) => ({ value: Number(m[1]), step: 10 ** -(m[1].split('.')[1]?.length ?? 0) }));
   if (shares.length === 0) return null;
   return shares.some((p) => Math.abs((part.now / whole.now) * 100 - p.value) <= 0.6 * p.step) ? { by: 'amount' } : 'no';
 }

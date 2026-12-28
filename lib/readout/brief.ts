@@ -4,8 +4,9 @@ import type { EvidenceItem, Figure, HistoryPoint, RunRecord, SourceId } from '@/
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { NO_PART } from '@/lib/agents/report-facts';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
+import { beside } from './claims';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
-import { DAY, day, grew, midSentence, money, monthYear, pct, possessive, rise, signed } from './words';
+import { DAY, day, grew, midSentence, money, moneyPair, monthYear, pct, possessive, rise, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
 import { even, fiscalIn, learn, planOf, pointOf, said, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
@@ -493,8 +494,11 @@ function profitWords(f: Figure, value: number, prior: number, name: string, span
     ? { title: `M${made.slice(1)}, ${against}`, lead: `${name} ${made} ${span}, ${against}`, follow: `it ${made}, ${against}` }
     : { title: `${noun} ${verb}${span !== 'last quarter' ? when : ''}`, lead: `${possessive(name)} ${midSentence(noun)} ${verb}${when}`, follow: `${midSentence(noun)} ${verb}` } };
 }
-const profitAmounts = (f: Figure) => `${f.value! < 0 ? 'A' : ''}${profitText(f.value!, f.currency).slice(f.value! < 0 ? 1 : 0)} in the ${f.period} to ${day(f.end!)}, against ${profitText(f.prior!, f.currency)} a year earlier.`;
-/** More than half of it is gone although sales held: too much for ordinary costs, whatever the quarters before looked like. */
+function profitAmounts(f: Figure): string {
+  const [now, then] = moneyPair(Math.abs(f.value!), Math.abs(f.prior!), f.currency);
+  return `${f.value! < 0 ? 'A loss of ' : ''}${now} in the ${f.period} to ${day(f.end!)}, against ${f.prior! < 0 ? 'a loss of ' : ''}${then} a year earlier.`;
+}
+/** More than half of it is gone although sales held, whatever the quarters before looked like. */
 const collapsed = (value: number, prior: number, sales: Figure | undefined) => prior > 0 && value < prior / 2 && sales?.change != null && sales.change > -5;
 
 function profitFact(r: RunRecord, name: string, now: number): Fact[] {
@@ -543,9 +547,11 @@ function profitFact(r: RunRecord, name: string, now: number): Fact[] {
   // More than doubled, with no history to say which of the two quarters is the odd one.
   const leap = !margins && plain && !down && moved >= 100;
   const kind: FactKind = net ? 'net_result' : loss ? 'loss' : down ? 'profit_down' : justCrossed ? 'profit_back' : wasLoss ? 'profit_swing' : thinner ? 'profit_thin' : 'profit_up';
-  const unusual = strange || lowBase || gone || leap || kind === 'profit_swing';
+  // Costs alone cannot leave more than what came in.
+  const over = !gain && !!s?.value && s.currency === f.currency && raw > s.value;
+  const unusual = strange || lowBase || gone || leap || over || kind === 'profit_swing';
   const soWhat = gain && margins ? `Without that gain it keeps ${margins[0].toFixed(1)}% of revenue, against ${margins[1].toFixed(1)}% a year earlier.`
-    : gone ? 'Sales held up, so a one-time charge may be behind it. We did not read which.'
+    : over ? 'It is more than sales, so something other than sales is in it.' : gone ? 'Sales held up, so the fall is not a matter of selling less.'
       : strange ? 'This is far from its usual level. Find out why before you quote it.' : leap ? `A rise this large can come from a weak ${f.period} a year ago.` : lowBase ? 'The quarter a year ago was unusually weak, so the rise looks stronger than it is.'
         : kind === 'profit_swing' && usual.length < 4 ? 'A loss a year ago makes this comparison look strong.' : lags && !down ? `Sales grew ${share(s!.change!)}, so profit did not keep up.` : f.kind === 'pretax_profit' && moved >= 10 ? 'Profit before tax can include gains and losses on investments.' : SO_WHAT[kind] ?? null;
   const once = gain ? { title: `Without a one-time gain, ${words.follow}`, lead: `Without a one-time gain, ${words.lead}`, follow: `without a one-time gain, ${words.follow}` } : null;
@@ -561,16 +567,17 @@ function netFact(r: RunRecord, name: string, now: number): Fact[] {
   const f = item?.figure;
   if (!item || !f || !above || !samePeriod(above, f)) return [];
   const { loss, wasLoss, down, moved, words } = profitWords(f, f.value!, f.prior!, name, spanOf(f.period, f.end!, now, replaced(r, f.end!, f.period)), false);
-  const aboveMoved = above.prior ? ((above.value! - above.prior) / Math.abs(above.prior)) * 100 : 0;
-  const other = PROFIT[above.kind]!.name;
-  const opposite = moved >= 10 && down === aboveMoved > 0 && aboveMoved !== 0;
-  // Both fell, but the bottom line by twice as much or more.
-  const further = down && !wasLoss && aboveMoved <= 0 && moved >= 20 && moved >= 2 * -aboveMoved && moved + aboveMoved >= 20;
-  if (!opposite && !further) return [];
+  const other = PROFIT[above.kind]!;
+  const how = beside({ value: above.value!, prior: above.prior! }, { value: f.value!, prior: f.prior! });
+  if (!how || (how === 'against' && moved < 10)) return [];
+  const [label, items] = [midSentence(other.name), above.kind === 'operating_profit' ? 'interest, tax' : 'tax'];
   const helped = above.gain && !(above.value! < 0) && down ? ' with a one-time gain' : '';
-  const beside = opposite ? `while ${midSentence(other)} ${above.value! < 0 ? `was ${down ? 'a smaller' : 'a'} loss` : `${down ? 'rose' : 'fell'}${helped}`}` : `far more than ${midSentence(other)}`;
-  return [{ id: 'net', kind: 'net_result', points: freshResults(r) ? 0 : (loss && !wasLoss) || (down && moved > 50) ? 6 : 5, tone: down ? 'hard' : 'ask', title: `${words.title}, ${beside}`, lead: `${words.lead}, ${beside}`, follow: `${words.follow}, ${beside}`, period: f.period,
-    detail: profitAmounts(f), quote: null, soWhat: above.kind === 'operating_profit' ? 'Something below operating profit moved it: interest, tax, investments or a business it left.' : 'Something below profit before tax moved it: tax, or a business it left.',
+  const tail = how === 'loss' ? `although it made ${other.a}` : how === 'against' ? `while ${label} ${above.value! < 0 ? `was ${down ? 'a smaller' : 'a'} loss` : `${down ? 'rose' : 'fell'}${helped}`}` : loss === wasLoss ? `far more than ${label}` : null;
+  const with_ = (t: string) => [t, tail].filter(Boolean).join(', ');
+  const said_ = how === 'loss' ? { title: 'Made a net loss', lead: `${name} made a net loss`, follow: 'it made a net loss' } : words;
+  return [{ id: 'net', kind: 'net_result', points: freshResults(r) ? 0 : (loss && !wasLoss) || (down && moved > 50) ? 6 : 5, tone: down ? 'hard' : 'ask', title: with_(said_.title), lead: with_(said_.lead), follow: with_(said_.follow), period: f.period,
+    detail: profitAmounts(f), quote: null, soWhat: how === 'loss' ? `${items[0].toUpperCase()}${items.slice(1)} and other items took more than the ${label}.`
+      : above.kind === 'operating_profit' && above.value! > 0 && f.value! > above.value! ? 'It is more than operating profit, so something outside operations is in it.' : above.kind === 'operating_profit' ? 'Something below operating profit moved it: interest, tax, investments or a business it left.' : 'Something below profit before tax moved it: tax, or a business it left.',
     source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];
 }
 

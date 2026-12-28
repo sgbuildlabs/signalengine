@@ -69,6 +69,11 @@ test('margin and overheads are checked against their own rows', () => {
   assert.match(said.overheads, /lower wages/);
   assert.deepEqual(about(release(['Gross margin was 61.2 percent, primarily due to lower product costs.', 'Selling and administrative expense increased 25 percent, primarily due to advertising.'], NIKE)), {});
 });
+test('the margin of a year ago does not make the margin of a unit that of the company', () => {
+  const of = (now: string, before: string) => about(release([`Gross margin of ${now} percent expanded from ${before} percent in the prior year, primarily due to lower product costs.`], NIKE)).margin_reason;
+  assert.equal(of('49.7', '40.8'), undefined);
+  assert.match(of('40.8', '39.9'), /lower product costs/);
+});
 test('expectations count for the whole company and never for a period we cannot tell', () => {
   const outlook = (body: string[], name?: string) => readRelease(release([`Example Corp today announced its results for the quarter that ended on ${'September 30, 2026, and gave an update on its plans'}.`, ...body], NIKE), name).said.filter((s) => s.about === 'outlook').map((s) => s.text);
   assert.deepEqual(outlook(['For the fourth quarter, the Company expects:', '•Revenues to decline in the high-single digit range.', '•A tax rate of 20%.']), ['Revenues to decline in the high-single digit range.']);

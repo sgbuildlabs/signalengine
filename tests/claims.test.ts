@@ -70,6 +70,10 @@ function made(seed: number): RunRecord {
   if (d.chance(0.05)) evidence.push(doc({ id: 'signed', event: '1.01', url: 'https://www.sec.gov/s', published_at: '2026-06-01', quote: 'On May 30, 2026, Acme entered into an Agreement and Plan of Merger with Birch Energy, Inc.' }));
   if (d.chance(0.12)) evidence.push(doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: d.pick(['On August 14, 2026, the Company completed its acquisition of Brightline Software, Inc.', 'On August 14, 2026, the Company completed the spin-off of Lakes Corp.', 'On August 14, 2026, the Company completed the sale to Birch Corp of the rights to the Lakes business in Canada.', undefined]) }));
   if (d.chance(0.06)) evidence.push(doc({ id: 'cyber', event: '1.05', url: 'https://www.sec.gov/c', published_at: d.pick(['2026-12-01', '2026-07-20']), quote: 'The Company identified unauthorized activity in its systems.' }));
+  // The lines above and below the profit, a profit larger than sales, a margin of another unit, and newer results without a profit.
+  if (d.chance(0.4)) evidence.push(doc({ id: 'gross', figure: figure('gross_profit', value * d.between(0.2, 0.7), prior * d.between(0.2, 0.7)) }));
+  if (d.chance(0.05)) evidence.splice(evidence.findIndex((e) => e.id === 'profit'), evidence.some((e) => e.id === 'profit') ? 1 : 0, doc({ id: 'profit', figure: figure('operating_profit', value * 1.1, prior * 0.3) }));
+  if (d.chance(0.1)) said.push({ about: 'margin_reason', text: 'Operating margin of 19.7% expanded from 10.8% in the prior year, driven by the sale of the Lakes business.' });
   const own = change * 100 + d.pick([0, 0, 0, 8]);
   if (d.chance(0.6)) evidence.push(doc({ id: 'peers', source: 'PEERS', title: `Acme ${own}%, the middle one of 24 other ${d.pick(['oil and gas producers', 'software makers', 'restaurant chains'])} grew 8%`, url: 'https://www.sec.gov/f', published_at: '2026-09-30', record: { kind: 'peers', unit: 'percent', value: own, ...(d.chance(0.8) ? { prior: d.between(-10, 30), weighted: d.between(-10, 30) } : { prior: null }), of: 24, until: d.pick(['2026-09-30', '2026-03-31']),
     names: ((near) => ['Birch', 'Cedar', 'Dale', 'Elm', 'Fern'].map((name) => ({ name, value: near ? own + d.between(-1, 1) : d.between(-10, 40) })))(d.chance(0.4)) } }));
@@ -111,14 +115,15 @@ test('no sentence without its support, whatever the figures are', () => {
 });
 
 const nothing: Known = {
-  name: 'Acme', parent: null, sales: { change: 10, when: 'last quarter', date: '2026-09-30', end: '2026-09-30', value: 110e6, prior: 100e6, currency: 'USD', yearAgo: null, before: null, period: 'quarter' }, history: { growth: [], margin: [] }, slowing: null, profit: null, net: null, collapsed: false, everProfit: false, oddYearAgo: false,
-  margins: null, parts: null, once: [], cleanProfit: null, backlog: null, cost: null, costs: null, costWhy: null, traffic: null, reason: null, profitWhy: null, credit: null, drivers: { price: false, volume: false }, release: { state: 'unknown', date: null }, deal: null, rivals: null, like: null, basis: null, opened: false, halves: null, forecastMoved: null, counted: null, days: null, smaller: false, where: null, whereSaid: false,
+  name: 'Acme', parent: null, sales: { change: 10, when: 'last quarter', date: '2026-09-30', end: '2026-09-30', value: 110e6, prior: 100e6, currency: 'USD', yearAgo: null, before: null, period: 'quarter' }, history: { growth: [], margin: [] }, slowing: null, profit: null, net: null, lastProfit: null, fallingSince: null, collapsed: false, everProfit: false, oddYearAgo: false,
+  margins: null, parts: null, once: [], cleanProfit: null, backlog: null, cost: null, cleared: [], costs: null, costWhy: null, traffic: null, reason: null, profitWhy: null, credit: null, drivers: { price: false, volume: false }, release: { state: 'unknown', date: null }, deal: null, rivals: null, like: null, basis: null, opened: false, halves: null, forecastMoved: null, counted: null, days: null, smaller: false, where: null, whereSaid: false,
   plan: null, earlierPlan: false, cutting: null, kept: null, peers: null, compared: null, commodity: false, boss: null, next: null, nextAbout: null, refund: false, forecast: false, publicMove: null,
 };
 const PLAN = { cost: null, savings: null, until: null, site: null, act: 'closing' };
 const sales = (change: number, more: object = {}) => ({ sales: { ...nothing.sales!, change, ...more } });
 const field = (own: number, median: number) => ({ ...sales(own), peers: { own, median, weighted: median, of: 24, group: 'mills', date: '2026-09-30' }, compared: { own, until: '2026-09-30' }, rivals: { own, list: [-0.5, 0, 0.2, 0.5, 30].map((v, i) => ({ name: `Rival ${i}`, value: median + v })) } });
 const profit = (value: number, prior: number, more: object = {}) => ({ kind: 'operating_profit' as const, value, prior, change: value > 0 && prior > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', ...more });
+const net = (value: number, prior: number) => ({ ...profit(value, prior), kind: 'net_result' as const });
 const split = (...list: Array<[string, number, number]>) => ({ sales: { ...nothing.sales!, value: list.reduce((n, x) => n + x[1], 0) * 1e6, prior: list.reduce((n, x) => n + x[2], 0) * 1e6 }, parts: { by: 'segment' as const, period: 'quarter' as const, end: '2026-09-30', currency: 'USD', total: list.reduce((n, x) => n + x[1], 0) * 1e6, before: list.reduce((n, x) => n + x[2], 0) * 1e6, list: list.map(([name, v, p]) => ({ name, value: v * 1e6, prior: p * 1e6 })) } });
 const boss = { role: 'chief executive' as const, from: null, date: null, pending: false, near: true, how: null, arrives: false, name: null, left: null, interim: false, holder: null, others: 0 };
 const why = { text: 'higher prices', where: false, whole: true };
@@ -132,7 +137,18 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'keeps less of each dollar': ['Acme keeps less of each dollar', {}, { kept: 'less' }],
   'cents of each dollar': ['Acme keeps 9.0 cents of each dollar it sells, against 12.0 a year ago', { margins: [9, 11] }, { margins: [9, 12] }],
   'costs grew faster': ['Acme’s costs grew 14% while its revenue grew 10%', {}, { costs: 14 }],
-  'a cost behind the drop': ['Research rose from 10.0% to 11.0% of sales in a year.', { margins: [10, 20], cost: { name: 'Research', now: 11, before: 10 } }, { margins: [10, 11], cost: { name: 'Research', now: 11, before: 10 } }],
+  'a cost behind the move': ['Research rose from 10.0% to 14.0% of sales in a year.', { profit: profit(11e6, 30e6), cost: { name: 'Research', now: 14, before: 10 } }, { profit: profit(22e6, 25e6), cost: { name: 'Research', now: 14, before: 10 } }],
+  'not the reason': ['Gross profit rose 22%, so the cost of what it sells is not the reason.', {}, { cleared: [{ name: 'Gross profit', change: 22 }] }],
+  'a one-time charge': ['Check for a one-time charge.', { collapsed: true }, { profitWhy: { ...why, what: 'profit', down: true, once: true } }],
+  'net against the profit above': ['Net profit more than doubled, although operating profit fell.', { profit: profit(8, 10, { clean: true }), net: net(28, 13) }, { profit: profit(8, 10), net: net(28, 13) }],
+  'net apart from the profit above': ['The difference comes from tax and other items.', { profit: profit(12, 10), net: net(12, 10) }, { profit: profit(10.3, 10), net: net(13, 10) }],
+  'still lost': ['After interest, tax and other items it still lost $116M.', { profit: profit(5, 4), net: net(1, -4) }, { profit: profit(5, -4), net: net(-1, -5) }],
+  'a profit above sales': ['Operating profit more than tripled from $33M to $120M.', { profit: profit(120, 33, { over: true }) }, { profit: profit(100, 33) }],
+  'more than sales': ['Operating profit was more than sales.', { profit: profit(100, 33) }, { profit: profit(120, 33, { over: true }) }],
+  'refunds in the profit': ['Operating profit rose 76% from $948M to $1.67B.', { cleanProfit: { change: 24, how: 'Without duty refunds' } }, {}, { at: 'summary' }, { at: 'summary' }],
+  'profit falls: still to come': ['Operating profit falls while sales grow.', { profit: profit(12, 10), net: net(8, 10) }, { profit: profit(12, 10), net: net(12, 10) }, { at: 'sign' }, { at: 'sign' }],
+  'a mark that differs from today': ['Profit before tax for a quarter drops below $1.06B, the level of a year ago (now $1.06B).', {}, null],
+  'less each year': ['Each year since 2023, it has kept less of each dollar in this quarter of the year.', {}, { fallingSince: 2023 }],
   'growth is slowing': ['Growth slowed to 10%, from 20% a year ago.', sales(10, { yearAgo: 20 }), { slowing: { from: 20, when: 'a year ago' } }],
   'growth picked up': ['Growth picked up from 8% a year ago to 10%', sales(10, { yearAgo: 8, before: 16 }), sales(10, { yearAgo: 8, before: 9 })],
   'it says why': ['It puts the growth down to “higher prices”.', {}, { reason: why }],

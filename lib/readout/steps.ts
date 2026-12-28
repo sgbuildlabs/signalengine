@@ -1,9 +1,9 @@
 import type { Fact } from './brief';
 import type { Goal } from './brief-copy';
-import { ahead, behind, broken, type Ctx, market, moreVisits, quiet } from './claims';
+import { ahead, behind, broken, type Ctx, leapt, market, moreVisits, quiet } from './claims';
 import { triggerOf } from './exhibit';
-import { type Boss, type Diagnosis, elsewhere, type Known, mover, type Point, type Result } from './point';
-import { DAY, grew, list, money, pct, rise, shortDay } from './words';
+import { below, type Boss, type Diagnosis, elsewhere, type Known, mover, type Point, type Result } from './point';
+import { DAY, grew, list, midSentence, money, pct, rise, shortDay } from './words';
 
 /** What to do with the page. The facts are the same for every reader; only this part changes with why they are looking. */
 export interface Step { label: string; text: string }
@@ -41,6 +41,7 @@ const upOrDown = (k: Known) => (Math.abs(k.sales!.change) < 1 ? 'flat' : `${k.sa
 /** The same for the profit that moved, "operating profit fell 21%". */
 const profitWords = (k: Known, first: Result | null = k.profit) => {
   const p = [first, k.profit, k.net].find((x) => x?.change != null);
+  if (p?.over) return `${PROFIT[p.kind].toLowerCase()} was more than sales`;
   if (p && !p.clean && p.change! < -95) return `almost all of the ${PROFIT[p.kind].toLowerCase()} is gone`;
   return p && !p.clean ? `${PROFIT[p.kind].toLowerCase()} ${Math.abs(p.change!) < 0.5 ? 'was flat' : p.change! < 0 ? `fell ${pct(p.change!)}` : rise(p.change!)}` : null;
 };
@@ -157,27 +158,41 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
   thin: (k) => {
     const p = profitWords(k);
     const known = k.profitWhy?.down || k.costWhy;
+    const cost = !known && k.cost ? midSentence(k.cost.name) : null;
+    const fact = `Sales are ${upOrDown(k)}${k.costs !== null && k.kept !== 'less' ? ` and costs are up ${pct(k.costs)}` : p ? `, and ${p}` : ', but profit is not keeping up'}`;
+    // Nothing on record says that running costs did it, so nothing here speaks of budgets.
+    if (!known && !cost && k.costs === null) return {
+      who: 'Finance, or whoever runs the area you serve.',
+      say: `“${fact}. Does that touch ${AREA}, or not at all?”`, stop: 'they say it has nothing to do with their area.',
+      buy: 'Ask if prices or terms will change this year.', write: 'Price, for as long as you can get it.',
+      find: 'What held its profit back. We could not read it.',
+      ask: '“What held profit back in the past year?”', avoid: ANY.avoid,
+      wonder: k.profit?.kind === 'pretax_profit' ? 'Was it the business itself, or other items such as investments?' : k.profit && k.profit.value < k.profit.prior ? `Why did profit fall${k.profit.clean ? ' without the one-time gain' : ''}?` : 'What kept profit from growing with sales?',
+    };
     return {
       who: 'Finance, or whoever runs the area you serve.',
-      say: `“Sales are ${upOrDown(k)}${k.costs !== null && k.kept !== 'less' ? ` and costs are up ${pct(k.costs)}` : p ? `, and ${p}` : ', but profit is not keeping up'}. Does that change what you can spend on ${AREA}?”`,
+      say: `“${fact}. Does that change what you can spend on ${AREA}?”`,
       stop: 'your offer adds cost before it saves any.',
       buy: 'Ask if it plans to change prices, fees or terms at your next renewal.', write: 'A cap on increases before the current term ends.',
-      find: known ? 'Whether the reason it gives hits you too.' : 'Which cost or charge is behind it, and if it stays.', careful: 'Do not take this as a price cut to win customers. The figures do not say so.',
+      find: cost ? `Why ${cost} takes a larger share of sales, and if that stays.` : 'Whether the reason it gives hits you too.', careful: 'Do not take this as a price cut to win customers. The figures do not say so.',
       ask: '“Where is the company watching costs most closely?”', avoid: 'Do not sell yourself only on growth. Bring an example of getting more from less.',
-      wonder: known ? 'Is the reason it gives here to stay?' : 'Which cost or charge is behind it, and does it come again?',
+      wonder: cost ? `Why did ${cost} rise faster than sales?` : 'Is the reason it gives here to stay?',
     };
   },
   profit: (k) => {
     const up = k.kept === 'more' || ((k.profit?.value ?? k.net?.value ?? 0) > (k.profit?.prior ?? k.net?.prior ?? 0));
-    const p = profitWords(k, k.kept ? k.profit : mover(k));
+    const after = below(k) ? PROFIT[k.profit!.kind].toLowerCase() : null;
+    const p = profitWords(k, k.kept || after ? k.profit : mover(k));
+    const cost = k.cost && midSentence(k.cost.name);
     return {
       who: 'The finance lead, or whoever decides on spending in the area you serve.',
-      say: `“Your sales were ${upOrDown(k)}${p ? `, and ${p}` : k.kept === 'more' ? ', and you keep more of each dollar than a year ago' : ''}. Does that change what ${AREA} can spend this year?”`,
+      // A revaluation is no money to spend.
+      say: k.profitWhy?.once ? `“Your profit moved for reasons outside your day-to-day sales. What does that leave for ${AREA} this year?”` : `“Your sales were ${upOrDown(k)}${p ? `, and ${p}` : k.kept === 'more' ? ', and you keep more of each dollar than a year ago' : ''}. Does that change what ${AREA} can spend this year?”`,
       stop: 'the money is already promised elsewhere.',
       buy: up && k.kept === 'more' ? 'Ask for a better price. It keeps more of each sale than a year ago.' : 'Ask if prices or terms will change this year.', write: 'Price, for as long as you can get it.',
-      find: k.profitWhy ? 'Whether the reason it gives will last.' : 'What moved its profit: prices, costs, or something that came once.', careful: 'Do not read it as strength or weakness before you know what moved it.',
+      find: k.profitWhy ? 'Whether the reason it gives will last.' : after ? `What moved net profit, when ${after} moved far less.` : cost ? `Why ${cost} takes a ${k.cost!.now > k.cost!.before ? 'larger' : 'smaller'} share of sales, and if that stays.` : 'What moved its profit: prices, volume or costs.', careful: 'Do not read it as strength or weakness before you know what moved it.',
       ask: '“What changed in the past year that moved profit this much?”',
-      wonder: k.profitWhy?.once ? 'What does profit look like without the amounts that came once?' : 'Did it raise prices, cut cost, or did something come once?',
+      wonder: k.profitWhy?.once ? 'What does profit look like without the amounts that came once?' : k.profitWhy ? 'Will the reason it gives last another year?' : after ? `What lies between ${after} and net profit this time?` : cost ? `Will ${cost} stay at this share of sales?` : 'What made profit move so much more than sales?',
     };
   },
   slow: (k) => ({
@@ -268,6 +283,8 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
   }),
   loss: (k) => {
     const p = k.profit;
+    const calm = leapt(k) && { stop: ANY.stop, buy: 'Read what its report says caused the loss.', write: ANY.write, find: 'What made the loss so much larger in one quarter.', careful: 'Do not take one quarter as a sign that it is running out of money.',
+      ask: ANY.ask, avoid: ANY.avoid, wonder: 'Is this one bad quarter, or the start of larger losses?' };
     return {
       who: 'The head of the area you serve, and finance.',
       say: `“${p && p.value < 0 ? `You lost ${money(-p.value, p.currency)} ${k.sales?.when ?? 'last quarter'}${p.prior < 0 ? `, ${p.value > p.prior ? 'less' : 'more'} than a year ago` : ''}` : 'Your last report shows a loss'}. Does ${AREA} have to pay for itself this year?”`,
@@ -276,6 +293,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       find: 'Which customers or prices are costing it money.', careful: 'Do not match its prices before you know if they cover its costs.',
       ask: '“How is this team funded for the next 12 months?”', avoid: 'Do not leave the money question for later. It is fair to ask.',
       wonder: 'What has to go right for it to make money, and by when?',
+      ...calm,
     };
   },
   trouble: () => ({

@@ -128,7 +128,7 @@ export function reasonIn(sentence: string | null, names: string[] = [], most = 2
   const places = /^(?:\p{Lu}[\w®™’-]*(?: |$)|(?:and|the|of) )+$/u.test(first) || names.some((n) => first.toLowerCase().includes(n.toLowerCase().split(/ and | & /)[0]));
   return { text, where: places || (WHERE.test(first) && !PRICE.test(first) && !VOLUME.test(first)), whole: text === all };
 }
-export const PRICE = /\bpric(?:e|es|ing)\b|\byield\b|surcharge|average (?:ticket|transaction|check)|rate increases/i;
+export const PRICE = /\bpric(?:e|es|ing)\b|\byields?\b|surcharge|average (?:ticket|transaction|check)|rate increases/i;
 export const VOLUME = /\bvolumes?\b|\bcustomers?\b(?! (?:traffic )?(?:refund|credit))|\btraffic\b|\btransactions\b|memberships?\b|\bsubscribers?\b|concentrate sales|\bunits\b/i;
 
 /** Growth without the amounts that came once. A bought business counts only once it is known what it brought. */
@@ -185,12 +185,14 @@ export function mergerWith(quote: string, own: string[]): string | null {
     .find((p) => new RegExp(`^${PROPER}$`).test(p) && !/\b(?:Sub|Merger|Parent|Holdco|Company)\b|^(?:Inc|Corp|LLC|Ltd|L\.P|N\.V|S\.A)\b/.test(p) && !new RegExp(`^(?:${MONTH}) `).test(p) && words(p) !== '' && !mine.some((m) => same(m, words(p)))) ?? null;
 }
 
-/** The cost that rose most as a share of the same quarter's sales. A reason only when it covers half of what the margin lost. */
-export function risingCost(figures: { sales: Figure; margins: [now: number, before: number]; costs: Array<{ name: string; figure: Figure }> }): { name: string; now: number; before: number } | null {
-  const { sales, margins, costs } = figures;
+export interface Cost { name: 'The cost of what it sells' | 'Research' | 'Overhead'; now: number; before: number }
+/** The cost that moved profit most, as a share of the same quarter's sales. It counts only when it covers half of what the share kept as profit moved by. */
+export function movedCost(sales: Figure, kept: [now: number, before: number], costs: Array<{ name: Cost['name']; figure: Figure }>): Cost | null {
   if (!sales.value || !sales.prior) return null;
-  const top = costs.flatMap(({ name, figure: f }) => (f.value !== null && f.prior !== null && f.end === sales.end && f.period === sales.period ? [{ name, now: (f.value / sales.value!) * 100, before: (f.prior / sales.prior!) * 100 }] : [])).sort((a, b) => b.now - b.before - (a.now - a.before))[0];
-  return top && top.now - top.before >= 0.5 && top.now - top.before >= (margins[1] - margins[0]) / 2 ? top : null;
+  const by = kept[0] - kept[1];
+  const against = (c: Cost) => (c.now - c.before) * -Math.sign(by);
+  const top = costs.flatMap(({ name, figure: f }): Cost[] => (f.value !== null && f.prior !== null && f.end === sales.end && f.period === sales.period && f.currency === sales.currency ? [{ name, now: (f.value / sales.value!) * 100, before: (f.prior / sales.prior!) * 100 }] : [])).sort((a, b) => against(b) - against(a))[0];
+  return top && Math.abs(by) >= 0.2 && against(top) >= 0.5 && against(top) >= Math.abs(by) / 2 ? top : null;
 }
 
 /** As many sentences as fit in a line or two, best first. */
