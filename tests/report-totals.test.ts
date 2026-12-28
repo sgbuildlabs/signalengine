@@ -24,17 +24,18 @@ function report(statement: Line[], note: Line[] = [], prose = '', periods: Recor
 }
 
 // ---------- The filings service ----------
-interface World { service?: Record<string, Fact[] | Error>; html?: string | Error; forms?: Array<[form: string, date: string, covers: string, items?: string]>; sic?: string; files?: Record<string, string | Error> }
+interface World { /** The one file with every tag comes as well. */ whole?: boolean; service?: Record<string, Fact[] | Error>; html?: string | Error; forms?: Array<[form: string, date: string, covers: string, items?: string]>; sic?: string; files?: Record<string, string | Error> }
 const NOW = new Date('2026-12-01T12:00:00Z');
 const accession = (i: number) => `0000000001-26-${String(i).padStart(6, '0')}`;
 const TEN_Q: NonNullable<World['forms']>[number] = ['10-Q', '2026-11-04', '2026-09-30'];
 const RESULTS: NonNullable<World['forms']>[number] = ['8-K', '2026-10-28', '2026-10-28', '2.02,9.01'];
-function run({ service = {}, html = new Error('blocked'), forms = [TEN_Q], sic, files = {} }: World) {
+function run({ whole = false, service = {}, html = new Error('blocked'), forms = [TEN_Q], sic, files = {} }: World) {
   const { http, calls } = fakeHttp((u): Reply => {
     if (u.pathname.startsWith('/submissions/')) return {
       name: 'INITRODE CORP', ...(sic && { sic }), filings: { files: [], recent: {
         accessionNumber: forms.map((_, i) => accession(i)), form: forms.map((f) => f[0]), filingDate: forms.map((f) => f[1]), reportDate: forms.map((f) => f[2]), items: forms.map((f) => f[3] ?? ''),
         primaryDocument: forms.map((_, i) => `form${i}.htm`) } } };
+    if (whole && u.pathname.startsWith('/api/xbrl/companyfacts/')) return { facts: { 'us-gaap': Object.fromEntries(Object.entries(service).map(([tag, f]) => [tag, { units: { USD: f } }])) } };
     const tag = /us-gaap\/(\w+)\.json$/.exec(u.pathname)?.[1];
     if (tag) { const f = service[tag]; return f instanceof Error ? f : f ? { units: { USD: f } } : new Response('', { status: 404 }); }
     const file = u.pathname.split('/').at(-1)!;
@@ -234,4 +235,15 @@ test('sales a bought business brought along are read only when the release says 
   assert.equal(boughtIn(quote, 'Vandelay is our oldest division.'), null);
   assert.equal(boughtIn('Sales rose 9%, including $1.2 billion from the acquisition of Hooli.', 'The acquisition of Hooli closed in May.')?.amount, 1.2e9);
   assert.equal(boughtIn('Revenue rose 9%, driven by demand.', 'acquisition of Hooli'), null);
+});
+
+test('all figures come in one request, and tag by tag only when that fails', async () => {
+  const world: World = { service: { Revenues: filed(steady(100)), OperatingIncomeLoss: filed(steady(10)), NetIncomeLoss: filed(steady(8)) }, html: report([['Revenues', 133.1, 121], ['OperatingIncomeLoss', 13.31, 12.1], TAX]) };
+  const [one, many] = [run({ ...world, whole: true }), run(world)];
+  const [a, b] = [await one.result, await many.result];
+  assert.deepEqual(a.evidence, b.evidence);
+  assert.ok(figure(a, 'sales'));
+  const asked = (x: typeof one) => x.calls.filter((c) => String(c.url).includes('/xbrl/')).length;
+  assert.equal(asked(one), 1);
+  assert.ok(asked(many) > 10);
 });

@@ -31,6 +31,7 @@ const conceptSchema = z.object({
     start: z.string().optional(), end: z.string(), val: z.number(), filed: z.string(), form: z.string().optional(), accn: z.string().optional(),
   }))),
 });
+const wholeSchema = z.object({ facts: z.record(z.string(), z.record(z.string(), z.unknown())) });
 export type Fact = { start?: string; end: string; val: number; filed: string; accn?: string };
 interface Span { start: number; end: number; value: number }
 export interface Quarter extends Span {
@@ -647,8 +648,13 @@ export const edgar: Agent = async (ctx) => {
     throw new AgentIssue('not_listed', 'no confident match among SEC registrants');
   }
 
-  /** A company that never used a tag gets a 404. */
+  /** Everything the company ever tagged, in one request instead of twenty. The file runs to megabytes, so it is not kept. */
+  const whole = ctx.http.text(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, { ...opts, ttlSeconds: 0, timeoutMs: 10_000, retries: 0 })
+    .then((body) => wholeSchema.parse(JSON.parse(body)).facts).catch(() => null);
+  /** Tag by tag when that file did not come. A company that never used a tag gets a 404. */
   const units = async (taxonomy: 'us-gaap' | 'ifrs-full', tag: string): Promise<Record<string, Fact[]>> => {
+    const everything = await whole;
+    if (everything) { const own = everything[taxonomy]?.[tag]; return own === undefined ? {} : conceptSchema.parse(own).units; }
     try {
       return (await fetchJson(ctx.http, `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/${taxonomy}/${tag}.json`, conceptSchema, { ...opts, missingTtlSeconds: 86_400 })).units;
     } catch (e) {

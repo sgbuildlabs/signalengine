@@ -8,7 +8,8 @@ import { AgentIssue, coreName, nameTokens, phrase, startsWithTokens } from './sh
 import { escaped } from './text';
 
 // ---------- SEC ----------
-export const SEC_LIMIT = { max: 5, windowSeconds: 1 };
+/** The SEC allows ten requests a second. */
+export const SEC_LIMIT = { max: 8, windowSeconds: 1 };
 /** The SEC asks automated clients to identify themselves with a contact. */
 export function secHeaders(): Record<string, string> | null {
   const ua = process.env.SEC_USER_AGENT?.trim();
