@@ -242,6 +242,7 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
   if (!ABOUT_PROFIT.has(id)) both('no reason, and a reason', /gives no reason|could not read a reason|do not know why sales/i, /It puts [^“]*down/);
   // The steps lean only on reasons a reader can see.
   if (/\breasons? it gives\b|\bgrowth it names\b/.test(all) && ![k.reason?.text, k.profitWhy?.text, k.costWhy?.text].some((t) => t && all.includes(`“${t}”`))) add('a reason nobody sees', 'page', /[^\n]*(?:reasons? it gives|growth it names)[^\n]*/.exec(all)![0]);
+  if (k.cutting && /\bteam is being cut\b|\blos(?:e|ing) people\b/.test(all) && !all.includes(`“${k.cutting}”`)) add('cuts nobody sees', 'page', k.cutting);
   both('slowed, and picked up', /growth (?:is slowing|slowed)/i, /growth picked up/i);
   both('keeps more, and keeps less', /keeps more of/i, /keeps less of/i);
   both('nothing new, and a big move', /nothing (?:here|new)|moved little/i, /more than (?:doubled|tripled)|times as much|losing money|turned into a loss/i);

@@ -317,6 +317,19 @@ test('job cuts are told, and the steps follow', () => {
   assert.ok(b.steps.some((s) => /which teams lose people/i.test(s.text)));
 });
 
+test('two lines above the cards: its own reason, then a deal, and nothing twice', () => {
+  const why = says('sales_reason', 'Sales increased 10%, driven by higher prices.');
+  const bought = says('overheads', 'Operating expense increased 7.1 percent primarily due to the impact of the BRX acquisition, as well as higher compensation.');
+  assert.match(page([figure('sales', 110, 100), release({ said: [why, bought] })]).summary, /^It puts the growth down to “higher prices”\. It bought BRX/);
+  const cuts = page([figure('sales', 110, 100), figure('operating_profit', 13, 10), figure('net_result', 5, 9), release({ said: [why, says('overheads', 'Noninterest expense was down 1%, reflecting an 8% reduction in headcount.')] })]);
+  const seen = [cuts.summary, cuts.exhibit?.note, ...cuts.changes.map((f) => f.soWhat)].join(' ');
+  assert.match(seen, /Its results speak of “an 8% reduction in headcount”/, 'the steps speak of these cuts, so the page shows them');
+  // The card on net profit says it, so the card on operating profit does not.
+  assert.equal(cuts.changes.filter((f) => /Net profit fell 44%/.test(`${f.title} ${f.soWhat}`)).length, 1);
+  const thin = page([figure('sales', 110, 100), figure('operating_profit', 8, 10), release({ opened: true, said: [why] })]);
+  assert.match(thin.summary, /gives no reason for its profit that we could read/, 'its reason for sales stands on the same page');
+});
+
 test('the words of a step fit the trade, and are neutral when the trade is not on record', () => {
   const steps = (title: string | null, goal: 'buy' | 'general') => buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', cik: '0000000001' }, evidence: [filed, figure('sales', 110, 100), ...(title ? [{ ...filed, id: 'field', source: 'SECTOR', title, url: 'https://www.census.gov/x' }] : [])], raw_signals: [], series: [], rules: 2 } as unknown as RunRecord, goal).steps.map((s) => s.text).join('\n');
   assert.match(steps('20% of US firms in finance and insurance use AI', 'buy'), /fees, rates or terms/);

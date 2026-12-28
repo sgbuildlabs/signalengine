@@ -857,7 +857,9 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const people = (f: Fact) => ['ceo', 'cfo', 'executive'].includes(f.kind);
   const changes = room > 0 ? [...picked, ...facts.filter((f) => f.by === 'EDGAR' && f.points >= IMPORTANT && !picked.some((c) => c.id === f.id || (people(c) && people(f)))).slice(0, room)] : picked;
   const more = facts.filter((f) => !changes.some((c) => c.id === f.id)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-  const steps = point && !leads ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
+  // A page without a chart may have no room for its job cuts. Then the steps do not speak of them either.
+  const cutsShown = !!reader.cutting && [summary, exhibit?.note, ...picked.map((f) => f.soWhat)].some((t) => t?.includes(reader.cutting!));
+  const steps = point && !leads ? stepsFor(point, cutsShown ? reader : { ...reader, cutting: null }, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
   const results = newestResults(r);
   // "Revenues increased, to cover expected increases in cost" looks back.
   const looksBack = (t: string) => /\b(?:increased|decreased|grew|declined|rose|fell)\b/i.test(t) && !/\b(?:expects?|anticipates?|will|forecasts?|guidance|outlook|projects?|raises?|raising|reaffirm\w*|estimates?|targets?|(?:is|are|be|now) expect\w+)\b/i.test(t);

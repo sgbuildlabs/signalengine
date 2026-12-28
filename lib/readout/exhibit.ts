@@ -3,7 +3,7 @@ import type { Fact } from './brief';
 import type { Tone } from './brief-copy';
 import { ahead, behind, keep, splitFits } from './claims';
 import { allParts, onceLine, partsLine, restName, restOf } from './explain';
-import { dealLine, type Diagnosis, elsewhere, even, type Known, mover, oddLine, slowLine } from './point';
+import { cutLine, dealLine, type Diagnosis, elsewhere, even, type Known, mover, oddLine, slowLine } from './point';
 import { DAY, grew, midSentence, money, moneyPair, monthYear, pct, signed } from './words';
 
 /** The one chart of a page: the numbers behind the headline, picked by what explains most. */
@@ -78,7 +78,12 @@ export function exhibitOf(_r: RunRecord, id: Diagnosis | null, k: Known, facts: 
   // The card it replaces may hold a warning. It moves under the title.
   const middle = hidden?.kind === 'peers' && k.peers ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
   const twice = hidden?.kind === 'peers' && /market does not explain|is the market/.test(summary);
-  const extra = hidden && !alone ? [middle, k.deal?.what === 'left' && dealLine(k), x.form === 'rows' && id !== 'slow' && slowLine(k), oddLine(k), !twice && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t)) : [];
+  // The card on net profit already names what left.
+  const named = facts.some((f) => f.id === 'net' && f.soWhat?.includes(dealLine(k) ?? '–'));
+  const extra = hidden && !alone ? [middle, !named && k.deal?.what === 'left' && dealLine(k), x.form === 'rows' && id !== 'slow' && slowLine(k), oddLine(k), !twice && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t)) : [];
+  // The steps speak of these cuts, so they stand somewhere on the page.
+  const cuts = cutLine(k);
+  if (cuts && !summary.includes(cuts)) extra.push(cuts);
   const c = { id: id ?? 'steady', facts, at: 'chart' };
   return { ...x, title: keep(x.title, k, c) ?? 'The figures behind the headline', note: keep([x.note, ...new Set(extra)].join(' '), k, c) ?? '' };
 }

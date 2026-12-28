@@ -244,6 +244,9 @@ test('the whole page: pairs that cannot both be true, and what must not be missi
   const leans = { steps: [{ label: 'The open question', text: 'Will the reasons it gives last another year?' }] };
   assert.ok(rules(page(leans), { reason: why }).includes('a reason nobody sees'));
   assert.ok(!rules(page({ ...leans, summary: 'It puts the growth down to “higher prices”.' }), { reason: why }).includes('a reason nobody sees'));
+  const cut = { steps: [{ label: 'Talk to', text: 'The head of the area you serve. Ask first if that team is being cut.' }] };
+  assert.ok(rules(page(cut), { cutting: 'headcount reductions' }).includes('cuts nobody sees'));
+  assert.ok(!rules(page({ ...cut, summary: 'Its results speak of “headcount reductions”.' }), { cutting: 'headcount reductions' }).includes('cuts nobody sees'));
   for (const kind of ['ceo', 'cfo', 'loss', 'late'] as const) assert.ok(rules(page({}), {}, [fact(kind)]).includes('always visible'), kind);
   assert.ok(rules(page({}), { profit: profit(5, 10) }, [fact('profit_down', { id: 'profit' })]).includes('always visible'), 'a profit that halved');
   const parts = split(['Air', 70, 50], ['Land', 40, 40]);
