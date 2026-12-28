@@ -1,16 +1,20 @@
 import { isCompany, SOURCES, TOO_SHORT } from '@/lib/catalog/sources';
 import { RULES } from '@/lib/catalog/rules';
-import type { EvidenceItem, HistoryPoint, RunRecord, SourceId } from '@/lib/types/contracts';
+import type { EvidenceItem, Figure, HistoryPoint, RunRecord, SourceId } from '@/lib/types/contracts';
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
-import { DAY, day, midSentence, money, pct, possessive, rise, signed } from './words';
+import { DAY, day, midSentence, money, monthYear, pct, possessive, rise, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
 import { amountIn, lastYear, stillAhead, learn, pointOf, said, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
+import { dealOf } from './explain';
+import { DIED, DISMISSED, leadershipKind, type Leadership, readLeadership, surname } from './leadership';
 import { recordFacts } from './records';
 import { type Step, stepsFor } from './steps';
 import { topicPoint } from './topic';
+
+export { leadershipKind };
 
 /**
  * Turns a finished run into one page: what happened, what it usually means, what to ask. Worked out when the page is shown,
@@ -136,16 +140,22 @@ export interface Brief {
 
 const MAX_ROWS = 3;
 const MIN_ROW = 2;
+/** Never left out while there is room for a card. */
+const IMPORTANT = 5;
 /** An announcement older than this is history. */
 const EVENT_DAYS = 180;
 
 /** "-$4.8B" reads as a typing error. */
 const profitText = (n: number, currency: string) => (n < 0 ? `a loss of ${money(-n, currency)}` : money(n, currency));
+/** A fall of 99.5% leaves something, and so does a rise of 99.6%. */
+const share = (v: number) => (Math.abs(v) >= 99.5 && Math.abs(v) < 100 ? 'more than 99%' : pct(v));
+const signedShare = (v: number) => (share(v) === pct(v) ? signed(v) : `${v < 0 ? 'Down' : 'Up'} ${share(v)}`);
+const climbed = (v: number) => (v < 100 ? `rose ${share(v)}` : rise(v));
 /** By now another quarter has ended, and usually been reported too. */
 const isOld = (date: string, now: number) => (now - Date.parse(date)) / DAY > 200;
-/** "last quarter" while that is true, otherwise the period by name. A year may end a few days into January. */
-function spanOf(period: 'quarter' | 'year', end: string, now: number): string {
-  if (period === 'quarter' && !isOld(end, now)) return 'last quarter';
+/** "last quarter" while that is true and nothing newer has come out, otherwise the period by name. A year may end a few days into January. */
+function spanOf(period: 'quarter' | 'year', end: string, now: number, replaced = false): string {
+  if (period === 'quarter' && !isOld(end, now) && !replaced) return 'last quarter';
   const d = new Date(Date.parse(end) - 7 * DAY);
   return period === 'year' && d.getUTCMonth() === 11 ? `in ${d.getUTCFullYear()}` : `in the ${period} to ${new Date(end).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
 }
@@ -171,52 +181,6 @@ function yearBefore(points: HistoryPoint[], at: string): HistoryPoint | null {
   return best && gap(best) <= 25 ? best : null;
 }
 
-const CHIEF_EXECUTIVE = '(?:[Cc]hief [Ee]xecutive(?: [Oo]fficer|(?! [Oo]fficer))|CEO)';
-const CHIEF_FINANCIAL = '(?:[Cc]hief [Ff]inancial [Oo]fficer|CFO)';
-const REGION = 'North|South|Latin|Asia|Europe|EMEA|Americas?|International|U\\.?S\\.?|China|India|Global';
-const LEGAL_FORM = 'Inc|Incorporated|Corp|Corporation|Company|Co|Group|Holdings|plc|Ltd';
-/** What may follow a title and a comma without naming a division: another title, a person, a date. */
-const NOT_A_UNIT = 'Chief|President|Vice|Senior|Executive|Chair\\w*|Director|Treasurer|Secretary|General Counsel|Principal|Controller|Head|Interim|Member|Mr|Ms|Mrs|Dr|Effective|January|February|March|April|May|June|July|August|September|October|November|December';
-const PAY = /award|compensation|deferred|retention|severance|bonus|incentive|salary|equity|stock option|\bplan\b/i;
-/** Somebody comes or goes, said so plainly that a word about pay next to it does not matter. */
-const PLAIN_MOVE = /\b(?:appointed|named (?!executive)|resign(?:s|ed|ing)?|retires?|step(?:s|ped|ping)? (?:down|aside)|elected|ceas(?:e|es|ed|ing) (?:to (?:serve|be)|serving|being)|(?:leave|leaves|leaving|left) (?:the Company|her|his|their|its)|died|pass(?:ed|es|ing) away)\b/i;
-const MOVE = /appoint|elect|succe(?:ed|ssor)|retir|resign|transition|depart|terminat\w+ (?:of )?(?:[\w.’']+ ){0,4}employment|will (?:become|serve)|not (?:to )?stand/i;
-/** Whose job a leadership filing is about. The title has to be the one changing hands at this company: a boss, an old job or the head of a region is not. When unsure, the answer claims less. */
-export function leadershipKind(said: string | undefined, name = '', legalName = ''): FactKind {
-  if (!said) return 'executive';
-  const legalWords = legalName.split(/[\s,]+/).filter((w) => /^\p{L}+$/u.test(w)).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
-  const longer = [LEGAL_FORM, ...legalWords].join('|');
-  let quote = said.replace(/,? (?:who (?:will )?)?report(?:s|ing)? (?:directly )?to [^.;]*/g, '')
-    .replace(/,? who (?:has |had |have |previously |formerly |most recently |currently )*(?:serve[sd]|was|is|held|been)\b[^,.;]*/g, '')
-    // "retired Chief Executive Officer and Chairman of Acme Corp.": what somebody used to be.
-    .replace(/,? (?:the |a )?(?:[Rr]etired|[Ff]ormer|[Ff]ormerly|[Pp]reviously|[Ee]x-?) ?(?=Chief|C[EF]O|Chair|President|Vice|Executive|Senior)[^,;]*?(?=[,;]|\.?$| (?:as|to|and (?:as|to|will|has|was)) )/g, '')
-    // "elected Jane Doe, Chief Executive Officer of Acme, as a director": the new job comes after "as".
-    .replace(/((?:[Aa]ppoint|[Ee]lect|[Nn]am)(?:s|es|ed|ing|ment of)? [^,;]{1,80}), [^;]{1,160}?,(?= (?:as|to serve as|to (?:the|its|our|[\w.&’]+’s?)(?: [\w.&’]+){0,3} Board)\b)/g, '$1');
-  // "of Walmart" and ", Walmart Inc." are the company, "of Walmart U.S." is a part of it.
-  for (const own of new Set([name, coreName(legalWords.join(' '))].filter(Boolean))) {
-    quote = quote.replaceAll(new RegExp(`(?: (?:of|at|for)|(?<=Officer|Executive|CEO|CFO),)(?: [Tt]he)? ${escaped(own)}(?=(?:,? (?:${longer}|&)\\b\\.?)*(?!\\s\\p{Lu}))(?!\\s(?!${longer}|&)\\p{Lu})`, 'gu'), ' of the Company');
-  }
-  // Someone is dismissed "from" or "as" something. A plan is terminated too, and that is about pay.
-  const dismissed = /\b(?:terminated|removed|dismissed|ousted) (?:(?!\b(?:plan|agreement|award|program)\b)[^.;]){0,60}?\b(?:from|as) (?!of\b)/i.test(quote);
-  const plainly = dismissed || PLAIN_MOVE.test(quote);
-  if (!plainly && PAY.test(quote)) return 'pay';
-  if (!plainly && !MOVE.test(quote)) return 'unread';
-  const elsewhere = `(?! (?:of|at) (?!(?:the|our|its) (?:Company|Firm|Corporation|Registrant)))(?! for \\p{Lu})(?! and (?:[\\p{L}-]+ ){1,3}(?:of|at|for) (?!the\\b)\\p{Lu})(?![\\s,–—-]*(?:${REGION})\\b)`;
-  // ", Old Navy" is a division. After "the Company’s" the comma is followed by the person who has the job.
-  const unit = `(?:(?<=(?:[’']s|\\b[Oo]ur|\\b[Ii]ts|\\b[Tt]he) (?:(?:[Cc]hairman|[Pp]resident|[Ii]nterim|[Cc]urrent|and),? )*${'TITLE'})|(?!, (?:the )?(?!(?:${NOT_A_UNIT})\\b)\\p{Lu}))`;
-  const arriving = `(?:(?<!${/\b(?:died|passed away)\b/i.test(quote) ? 'never ' : 'serv(?:ed|es|ing) '})\\bas|\\b(?:appointed|named|elected|become)|\\b(?:role|position|office|retirement|resignation|departure|appointment|transition|death|passing) of|\\bnew|\\bceas\\w+ (?:to (?:serve|be)|serving|being)(?: as)?)`;
-  // "Jane Doe, Chief Financial Officer, will retire": no other job may be named in between.
-  const leaving = '(?:(?!Chief|President|Officer)[^.;]){0,80}\\b(?:retir|resign|step(?:s|ped|ping)? (?:down|aside)|depart|dismiss|ceas|leav(?:e|es|ing)\\b|left\\b|died\\b|pass(?:ed|es|ing) away|(?:was|been|is) (?:terminat|remov|oust))';
-  const changesHands = (title: string) => {
-    const here = `${title}${unit.replace('TITLE', title)}${elsewhere}`;
-    return new RegExp(`${arriving} (?:(?!(?:to|for|with|by|[Aa]dvis[eo]r|[Aa]ssistant)\\b)[\\w’'&-]+,? ){0,8}?${here}|${here}${leaving}`, 'u').test(quote);
-  };
-  if (changesHands(CHIEF_EXECUTIVE)) return 'ceo';
-  if (changesHands(CHIEF_FINANCIAL)) return 'cfo';
-  if (/accounting officer|controller/i.test(quote)) return 'finance_role';
-  return /(?:as an?|as a new|an) (?:\w+ ){0,3}director|members? of (?:the|its) Board|to the (?:[\w&.-]+ ){0,3}Board|from (?:the|its|our) (?:Company’s )?Board|serve on (?:the|its) Board|appointed (?:[\w.’'-]+ ){1,8}to (?:the|its) (?:[\w,&-]+ ){1,6}Committee\b|Fill the resulting vacancy|elected .{0,80} as a director|not (?:to )?stand/i.test(quote) ? 'board' : 'executive';
-}
-
 interface EventCopy { points: number; tone: Tone; title: string; lead: string | null; follow: string | null }
 const EVENTS: Partial<Record<FactKind, (name: string) => EventCopy>> = {
   bankruptcy: (n) => ({ points: 9, tone: 'hard', title: 'Filed for bankruptcy protection or receivership', lead: `${n} is in bankruptcy or receivership`, follow: 'it is in bankruptcy or receivership' }),
@@ -230,19 +194,35 @@ const EVENTS: Partial<Record<FactKind, (name: string) => EventCopy>> = {
   ceo: (n) => ({ points: 7, tone: 'ask', title: 'Change involving the chief executive', lead: `The chief executive role is changing at ${n}`, follow: 'the chief executive role is changing' }),
   cfo: (n) => ({ points: 6, tone: 'ask', title: 'Change involving the finance chief', lead: `The finance chief role is changing at ${n}`, follow: 'the finance chief role is changing' }),
   executive: (n) => ({ points: 4, tone: 'ask', title: 'Change in senior leadership', lead: `Senior leadership is changing at ${n}`, follow: 'senior leadership is changing' }),
+  late: (n) => ({ points: 7, tone: 'hard', title: 'Could not file a report on time', lead: `${n} could not file a report on time`, follow: 'it could not file a report on time' }),
   board: (n) => ({ points: 3, tone: 'ask', title: 'Change on the board', lead: `${n} is changing its board`, follow: null }),
   auditor: (n) => ({ points: 3, tone: 'ask', title: 'Changed its auditor', lead: `${n} changed its auditor`, follow: null }),
   finance_role: () => ({ points: 2, tone: 'ask', title: 'Change involving the head of accounting', lead: null, follow: null }),
   unread: () => ({ points: 1, tone: 'ask', title: 'Filing on leadership, the board or pay', lead: null, follow: null }),
   pay: () => ({ points: 1, tone: 'ask', title: 'Decision on executive pay', lead: null, follow: null }),
 };
-const KIND_OF: Record<string, FactKind> = { '1.03': 'bankruptcy', '1.05': 'cyber', '4.02': 'accounts', '5.01': 'control', '2.05': 'restructuring', '2.06': 'writedown', '2.01': 'deal', '4.01': 'auditor' };
+export const EVENT_KINDS: Record<string, FactKind> = { '1.03': 'bankruptcy', '1.05': 'cyber', '4.02': 'accounts', '5.01': 'control', '2.05': 'restructuring', '2.06': 'writedown', '2.01': 'deal', '4.01': 'auditor', NT: 'late', /** Told apart by leadershipKind. */ '5.02': 'executive' };
+/** Results are read by salesFact and leavingFact. */
+export const NOT_EVENTS = new Set(['2.02']);
+/** After this many days these are history, unless a new filing brings them back. */
+const LEADS_FOR = 60;
+const FADES = new Set<FactKind>(['cyber', 'accounts']);
+
+/** What a leadership filing says plainly about how somebody left. */
+function leftCopy(name: string, kind: FactKind, how: Leadership['how'], quote: string): Partial<EventCopy> {
+  if (how !== 'forced' && how !== 'sudden') return {};
+  const role = kind === 'ceo' ? 'chief executive' : kind === 'cfo' ? 'finance chief' : kind === 'executive' ? 'senior leader' : null;
+  if (!role) return {};
+  const did = DIED.test(quote) ? 'has died' : how === 'sudden' ? 'left at once' : DISMISSED.test(quote) ? 'was dismissed' : /violat|misconduct|wrongdoing|breach|cause|investigation/i.test(quote) ? 'left over questions about conduct' : 'was asked to leave';
+  const at = kind === 'executive' ? `A ${role} at ${name}` : `${possessive(name)} ${role}`;
+  return { points: { ceo: 8, cfo: 7 }[kind as string] ?? 6, tone: 'hard', title: `${kind === 'executive' ? 'A' : 'The'} ${role} ${did}`, lead: `${at} ${did}`, follow: `${kind === 'executive' ? 'a' : 'its'} ${role} ${did}` };
+}
 
 /** Says which way a deal went, when the filing plainly does. */
 function dealCopy(name: string, quote = ''): Pick<EventCopy, 'title' | 'lead' | 'follow'> | null {
   if (/\bParent\b|merger sub|surviving corporation|(?:acquisition|purchase) of (?:the Company|the Registrant)/i.test(quote)) return null;
   const bought = /complet\w+ (?:its|the) (?:[\w-]+ ){0,4}(?:acquisition|purchase) of/i.test(quote);
-  const sold = /complet\w+ (?:its|the) (?:[\w-]+ ){0,4}(?:sale|divestiture|disposition|separation|spin-?off) of/i.test(quote);
+  const sold = /complet\w+ (?:its|the) (?:[\w-]+ ){0,4}(?:sale|divestiture|disposition|separation|spin-?off) of|(?:consummation|completion) of the (?:Spin-?Off|Separation|Distribution)\b/i.test(quote);
   if (bought === sold) return null;
   const what = bought ? 'completed an acquisition' : 'completed a sale or split-off';
   return { title: bought ? 'Completed an acquisition' : 'Completed a sale or split-off', lead: `${name} ${what}`, follow: `it ${what}` };
@@ -253,22 +233,63 @@ const isBusiness = (quote = '') => /\b(?:Inc|Corp|LLC|Ltd|plc|N\.V|S\.A|GmbH|mer
 
 /** The size and the end of a plan, which matter more than its name. */
 function planDetail(e: EvidenceItem, now: number): string | null {
-  const of = (about: string) => e.said?.find((x) => x.about === about)?.text ?? null;
+  const text = (about: string) => e.said?.find((x) => x.about === about)?.text ?? null;
+  // "$5 million in compensation expense savings" is what a plan brings in, not what it costs.
+  const of = (about: string) => (about === 'plan_cost' && /\$[\d.,]+ (?:million|billion)[^.;$]{0,80}\b(?:savings|reductions?)\b/i.test(text(about) ?? '') ? null : text(about));
   const [cost, savings, until] = [amountIn(of('plan_cost')), amountIn(of('plan_savings')), stillAhead(lastYear(of('plan_when')), now)];
   // Cash is often paid long after a cost was booked.
   const booked = /recogni[sz]ed|recorded|incurred/i.test(of('plan_when') ?? '') && !/paid in cash|cash (?:payments|expenditures)/i.test(of('plan_when') ?? '');
   return [cost && `It costs ${cost}${until && booked ? `, booked until ${until}` : ''}.`, savings && `It expects to save ${savings}.`, until && !(cost && booked) && `It runs to ${until}.`].filter(Boolean).join(' ') || null;
 }
+/** A late report is no longer missing once a report came out after the notice. */
+function lateDetail(r: RunRecord, e: EvidenceItem): { filed: boolean; detail: string } {
+  const report = r.evidence.filter((x) => REPORT.test(x.title) && x.published_at && x.published_at > e.published_at!).sort((a, b) => a.published_at!.localeCompare(b.published_at!))[0];
+  const which = /annual/i.test(e.title) ? 'annual' : /quarterly/i.test(e.title) ? 'quarterly' : null;
+  return { filed: !!report, detail: `It told the SEC that its ${which ? `${which} report` : 'report'} would be late. ${report ? `A report followed on ${day(report.published_at!)}.` : 'We found no report since.'}` };
+}
+/** The head of a part that the company reports by itself matters more than another vice president. */
+function partLed(r: RunRecord, quote: string): string | null {
+  const names = r.evidence.flatMap((e) => e.parts?.list ?? []).map((p) => p.name).filter((n) => n.length > 2 && !/^(?:Head office|Other|All other|Corporate)\b/i.test(n));
+  return names.find((n) => new RegExp(`(?:Chief Executive(?: Officer)?|CEO|President|Chair\\w*|[Hh]ead)(?:[\\s,—–-]|\\bof\\b|\\bthe\\b)+${escaped(n)}(?![\\p{L}\\d])`, 'u').test(quote)) ?? null;
+}
 function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
-  return r.evidence.flatMap((e): Fact[] => {
-    if (!e.event || e.event === '2.02' || !e.published_at) return [];
-    const age = (now - Date.parse(e.published_at)) / DAY;
-    const known = e.event === '5.02' ? !e.quote ? 'unread' : leadershipKind(e.quote, name, r.entity.legal_name ?? '') : KIND_OF[e.event];
+  const facts = r.evidence.flatMap((e): Fact[] => {
+    if (!e.event || NOT_EVENTS.has(e.event) || !e.published_at) return [];
+    const since = (ms: number) => (now - ms) / DAY;
+    const age = since(Date.parse(e.published_at));
+    const who = e.event === '5.02' && e.quote ? readLeadership(e.quote, { name, legalName: r.entity.legal_name ?? '', published: e.published_at }) : null;
+    const known = e.event === '5.02' ? who?.kind ?? 'unread' : EVENT_KINDS[e.event];
     const kind = known === 'deal' && !isBusiness(e.quote) ? 'asset_deal' : known;
-    const copy = kind && EVENTS[kind]?.(name);
-    if (!copy || age > EVENT_DAYS) return [];
+    const base = kind && EVENTS[kind]?.(name);
+    if (!base) return [];
     const deal = known === 'deal' ? dealCopy(name, e.quote) : null;
-    return [{ id: e.id, kind, ...copy, ...deal, points: kind === 'pay' || kind === 'unread' ? 1 : copy.points + (age <= 30 ? 1 : age > 90 ? -2 : 0), detail: kind === 'restructuring' ? planDetail(e, now) : kind === 'unread' && !e.quote ? 'We could not read what changed. Open the filing before you mention it.' : null, quote: e.said?.find((x) => x.about === 'plan_what')?.text ?? e.quote ?? null, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at }];
+    // A business that left within a year still explains the figures. A change at the top is news until it has taken effect.
+    const gone = known === 'deal' && !!e.quote && (/sale or split/.test(deal?.title ?? '') || dealOf(e.quote, e.published_at, e.url)?.what === 'left');
+    const ahead = !!who && ((who.effect !== null && who.effect > now) || (who.pending && !r.evidence.some((x) => x.event === '5.02' && x.quote && x.published_at! > e.published_at! && leadershipKind(x.quote, name, r.entity.legal_name ?? '') === kind)));
+    if (age > (gone || ahead ? 365 : EVENT_DAYS)) return [];
+    const counted = ahead ? 0 : who?.effect ? Math.min(age, since(who.effect)) : age;
+    const late = kind === 'late' ? lateDetail(r, e) : null;
+    const faded = FADES.has(kind) && age > LEADS_FOR;
+    const month = ` in ${monthYear(e.published_at)}`;
+    const part = kind === 'executive' && e.quote ? partLed(r, e.quote) : null;
+    const copy: EventCopy = { ...base, ...deal, ...(part && { points: 5, title: `Change at the top of ${part}`, lead: `The top of ${part} is changing at ${name}` }), ...(who && leftCopy(name, kind, who.how, e.quote!)), ...(faded && { title: `${base.title}${month}`, lead: `${base.lead}${month}`, follow: `${base.follow}${month}` }) };
+    if (part && who?.how === 'forced') copy.title = `The head of ${part} was made to leave`;
+    const points = kind === 'pay' || kind === 'unread' ? 1 : late?.filed ? 3 : faded ? 4 : copy.points + (age <= 30 ? 1 : late ? 0 : counted > 90 ? (age > EVENT_DAYS ? -3 : -2) : 0);
+    return [{ id: e.id, kind, ...copy, points, detail: late ? late.detail : kind === 'restructuring' ? planDetail(e, now) : kind === 'unread' && !e.quote ? 'We could not read what changed. Open the filing before you mention it.' : null, quote: e.said?.find((x) => x.about === 'plan_what')?.text ?? e.quote ?? null, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at,
+      ...(who && { how: who.how, successor: who.successor }) }];
+  });
+  return withPeople(facts, now);
+}
+/** Two filings on the same job: one says how the old chief left, the other who comes. */
+function withPeople(facts: Fact[], now: number): Fact[] {
+  const leaders = facts.filter((f) => f.kind === 'executive').sort((a, b) => b.date!.localeCompare(a.date!));
+  return facts.map((f) => {
+    if (f === leaders[0] && leaders.length > 1 && (now - Date.parse(f.date!)) / DAY <= EVENT_DAYS) return { ...f, detail: `One of ${leaders.length} such filings in the past six months.` };
+    if (f.kind !== 'ceo' && f.kind !== 'cfo') return f;
+    const others = facts.filter((x) => x !== f && x.kind === f.kind && Math.abs(Date.parse(x.date!) - Date.parse(f.date!)) / DAY <= 120);
+    const next = f.successor ?? others.map((x) => x.successor).find((s) => s && !f.quote?.includes(surname(s.name))) ?? null;
+    return { ...f, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next,
+      detail: next ? `${next.name} takes over${next.interim ? ' for now' : ''}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail };
   });
 }
 
@@ -276,119 +297,240 @@ function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
 function leavingFact(r: RunRecord, name: string, now: number): Fact[] {
   const e = r.evidence.filter((x) => x.event === '2.02').sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))[0];
   const text = e?.said?.find((x) => x.about === 'leaving')?.text;
-  if (!text || !e?.published_at || (now - Date.parse(e.published_at)) / DAY > EVENT_DAYS || r.evidence.some((x) => x.event === '2.05' && x.published_at && (now - Date.parse(x.published_at)) / DAY <= EVENT_DAYS)) return [];
+  // What a release says about its own arithmetic announces nothing.
+  if (!text || /non-GAAP|\bsuch as\b|\btypically\b|\bmay\b|adjustments/i.test(text) || !e?.published_at || (now - Date.parse(e.published_at)) / DAY > EVENT_DAYS || r.evidence.some((x) => x.event === '2.05' && x.published_at && (now - Date.parse(x.published_at)) / DAY <= EVENT_DAYS)) return [];
   return [{ id: `${e.id}:leaving`, kind: 'restructuring', points: 6, tone: 'hard', title: 'Announced that it is giving something up', detail: null, quote: text, soWhat: null, source: 'Results release', by: 'EDGAR', url: e.url, date: e.published_at, published: e.published_at,
     lead: `${name} plans to close or leave part of its business`, follow: null }];
 }
 
 const signalOf = (r: RunRecord, type: string) => r.raw_signals.find((s) => s.signal_type === type);
 const historyOf = (r: RunRecord, type: string) => r.series.find((s) => s.signal_type === type)?.points ?? [];
-const figureOf = (r: RunRecord, kind: string) => r.evidence.find((e) => e.figure?.kind === kind && e.figure.end !== null);
+/** The filed figure for the latest period. What a release says about itself is read by freshResults. */
+const figureOf = (r: RunRecord, kind: string) => r.evidence.filter((e) => e.figure?.kind === kind && e.figure.end !== null && e.event !== '2.02').sort((a, b) => b.figure!.end!.localeCompare(a.figure!.end!))[0] as EvidenceItem | undefined;
 const REPORT = /\((?:10-Q|10-K|20-F)\)$/;
+const newestResults = (r: RunRecord) => r.evidence.filter((e) => e.event === '2.02').sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))[0] as EvidenceItem | undefined;
 
-/** Results come out weeks before the quarterly report that the figures are read from. */
+/** Results or a quarterly report that come out this long after a period ended are about a later one. A yearly report takes longer. */
+const isLater = (e: EvidenceItem, end: string, period: 'quarter' | 'year') => !!e.published_at && (Date.parse(e.published_at) - Date.parse(end)) / DAY > (period === 'year' && /\((?:10-K|20-F)\)$/.test(e.title) ? 400 : 95);
+/** The company has reported on a later period than this one. */
+const replaced = (r: RunRecord, end: string, period: 'quarter' | 'year') => r.evidence.some((e) => (REPORT.test(e.title) || e.event === '2.02') && !e.figure?.end && isLater(e, end, period));
+/** When a release does not say which day its quarter ended, it was about 40 days before. */
+const endOf = (e: EvidenceItem) => (e.figure?.end ? Date.parse(e.figure.end) : Date.parse(e.published_at!) - 40 * DAY);
+/** The reading this many quarters before a day. */
+const quarterBack = (points: HistoryPoint[], end: number, back: number): HistoryPoint | null => {
+  const off = (p: HistoryPoint) => Math.abs((end - Date.parse(p.ts)) / DAY - back * 91.25);
+  return points.reduce<HistoryPoint | null>((a, p) => (off(p) <= 45 && (!a || off(p) < off(a)) ? p : a), null);
+};
+
+/** The newest results, when they cover a later quarter than any figure we hold. The day of filing decides nothing. */
 function freshResults(r: RunRecord): EvidenceItem | null {
-  const results = r.evidence.find((e) => e.event === '2.02');
-  const report = r.evidence.find((e) => REPORT.test(e.title));
-  return results?.published_at && (!report?.published_at || results.published_at > report.published_at) ? results : null;
+  const results = newestResults(r);
+  if (!results?.published_at) return null;
+  const filed = figureOf(r, 'sales')?.figure;
+  const old = signalOf(r, 'revenue_growth');
+  const [end, period] = filed ? [filed.end!, filed.period] : [old?.timestamp ?? null, 'quarter' as const];
+  if (end === null) return results.figure ? results : null;
+  // A quarter without a figure takes nothing away from a whole year.
+  if (period === 'year' && !results.figure) return null;
+  return (results.figure?.end ? Date.parse(results.figure.end) - Date.parse(end) > 45 * DAY : isLater(results, end, period)) ? results : null;
 }
 
-/** The filing at the same address, if it is one of those listed. */
-const publishedOn = (r: RunRecord, url: string) => r.evidence.find((e) => e.url === url && !e.figure && e.published_at)?.published_at ?? null;
+/** When the report at this address came out, if it is about the period that ended on this day. */
+const publishedOn = (r: RunRecord, url: string, end: string | null, period: 'quarter' | 'year') => {
+  const report = r.evidence.find((e) => e.url === url && !e.figure && e.published_at);
+  return !report || (end && isLater(report, end, period)) ? null : report.published_at;
+};
+
+/** A quarter of 14 weeks sells more than one of 13. */
+function daysNote(f: Figure, noun: string): string | null {
+  if (!f.days || f.days[0] === f.days[1]) return null;
+  const both = `This ${f.period} had ${f.days[0]} days, against ${f.days[1]} a year earlier.`;
+  if (f.value === null || f.prior === null || f.value <= 0 || f.prior <= 0) return both;
+  const perDay = (f.value / f.days[0] / (f.prior / f.days[1]) - 1) * 100;
+  return `${both} Per day, ${noun} ${Math.abs(perDay) < 0.5 ? 'was flat' : `${perDay < 0 ? 'fell' : 'rose'} ${share(perDay)}`}.`;
+}
+
+/**
+ * Growth is called slowing when it is below a year ago, below the quarter before and below the average between, or when it
+ * lost more than a third in one quarter. Growth that a purchase added for a year and that now ends is no slowdown.
+ */
+function slowdown(points: HistoryPoint[], end: number, change: number): string | null {
+  const [before, yearAgo] = [quarterBack(points, end, 1), quarterBack(points, end, 4)];
+  if (change < 0 || !before) return null;
+  const step = [5, 6, 7].some((n) => { const base = quarterBack(points, end, n); return base && change >= base.value - 5 && [1, 2, 3, 4, 5].filter((k) => k < n && (quarterBack(points, end, k)?.value ?? -Infinity) >= base.value + 20).length >= 3; });
+  if (step) return null;
+  if (before.value - change >= 5 && change < before.value * (2 / 3)) return `The quarter before, it grew ${share(before.value)}, so growth slowed sharply.`;
+  if (!yearAgo) return null;
+  const between = [1, 2, 3].flatMap((n) => quarterBack(points, end, n)?.value ?? []);
+  const slower = yearAgo.value - change >= 5 && change < yearAgo.value * 0.8 && change < before.value && change < between.reduce((a, b) => a + b, 0) / between.length;
+  return slower ? `A year ago it was growing ${share(yearAgo.value)}, so growth is slowing.` : null;
+}
+/** A year ago one bad quarter stood out from those around it, so growth on it says little. */
+function oddYearAgo(r: RunRecord, end: string | null): boolean {
+  if (!end) return false;
+  const gross = figureOf(r, 'gross_profit')?.figure;
+  if (gross?.end === end && gross.prior !== null && gross.prior < 0) return true;
+  const margins = historyOf(r, 'operating_margin');
+  const [then, ...around] = [4, 3, 5].map((n) => quarterBack(margins, Date.parse(end), n)?.value);
+  return then !== undefined && then < 0 && around.every((v) => v !== undefined && v >= then + 10);
+}
 
 function salesFact(r: RunRecord, name: string, now: number): Fact[] {
   const fresh = freshResults(r);
   const reported = figureOf(r, 'sales');
   const history = historyOf(r, 'revenue_growth');
   const old = signalOf(r, 'revenue_growth');
+  const amounts = (f: Figure) => (f.value !== null && f.prior !== null && f.end ? `${money(f.value, f.currency)} in the ${f.period} to ${day(f.end)}, against ${money(f.prior, f.currency)} a year earlier.` : null);
   let change: number | null;
-  let at: { url: string; date: string | null; detail: string | null; quote: string | null };
-  let before: number | null;
+  let at: { url: string; date: string | null; detail: string | null; quote: string | null; published: string | null };
+  let points = history;
+  let end: number;
   let span = 'last quarter';
   let period: Fact['period'];
+  let stale = false;
+  const figure = fresh ? fresh.figure : reported?.figure;
   if (fresh) {
+    end = endOf(fresh);
+    const recent = (now - Date.parse(fresh.published_at!)) / DAY <= 30;
     if (!fresh.figure) {
-      return [{ id: fresh.id, kind: 'results', points: 4, tone: 'ask', title: `Published new results on ${day(fresh.published_at!)}`, detail: reported ? 'The figures further down are from the report before.' : null, quote: fresh.quote ?? null,
-        soWhat: null, source: 'Results release', by: 'EDGAR', url: fresh.url, date: fresh.published_at, published: fresh.published_at, lead: `${name} has just published new results`, follow: null }];
+      const before = reported?.figure && (end - Date.parse(reported.figure.end!)) / DAY > 140 ? `quarter to ${day(reported.figure.end!)}` : 'report before';
+      return [{ id: fresh.id, kind: 'results', points: 4, tone: 'ask', title: `Published new results on ${day(fresh.published_at!)}`, detail: [fresh.opened === false && 'We could not open them.', reported && `The figures further down are from the ${before}.`].filter(Boolean).join(' ') || null, quote: fresh.quote ?? null,
+        soWhat: null, source: 'Results release', by: 'EDGAR', url: fresh.url, date: fresh.published_at, published: fresh.published_at, lead: recent ? `${name} has just published new results` : `${name} published new results on ${day(fresh.published_at!)}`, follow: null }];
     }
     change = fresh.figure.change;
-    before = old?.raw_value ?? null;
-    at = { url: fresh.url, date: fresh.published_at, detail: null, quote: said(r, 'sales_reason') ?? said(r, 'regions') ?? fresh.quote ?? null };
+    if (old) points = [...history, { ts: old.timestamp, value: old.raw_value }];
+    stale = isOld(new Date(end).toISOString(), now);
+    span = fresh.figure.end ? spanOf('quarter', fresh.figure.end, now) : stale ? `in the quarter reported in ${monthYear(fresh.published_at!)}` : span;
+    at = { url: fresh.url, date: fresh.published_at, published: fresh.published_at, detail: amounts(fresh.figure), quote: said(r, 'sales_reason') ?? said(r, 'regions') ?? fresh.quote ?? null };
   } else if (reported?.figure) {
     const f = reported.figure;
-    change = f.change;
-    before = history.at(-1)?.value ?? null;
-    period = f.period;
-    span = spanOf(period, f.end!, now);
-    at = { url: reported.url, date: f.end, quote: null, detail: f.value !== null && f.prior !== null ? `${money(f.value, f.currency)} in the ${f.period} to ${day(f.end!)}, against ${money(f.prior, f.currency)} a year earlier.` : null };
+    [change, period, end] = [f.change, f.period, Date.parse(f.end!)];
+    stale = replaced(r, f.end!, f.period) || (period === 'year' ? (now - end) / DAY > 400 : isOld(f.end!, now));
+    span = spanOf(period, f.end!, now, stale);
+    at = { url: reported.url, date: f.end, published: publishedOn(r, reported.url, f.end, f.period), quote: null, detail: amounts(f) };
   } else if (old) {
-    change = old.raw_value;
-    before = history.at(-1)?.value ?? null;
-    period = 'quarter';
-    span = spanOf(period, old.timestamp, now);
-    at = { url: old.source_url ?? '', date: old.timestamp, quote: null, detail: `In the quarter to ${day(old.timestamp)}, against the same quarter a year earlier.` };
+    [change, period, end] = [old.raw_value, 'quarter', Date.parse(old.timestamp)];
+    stale = replaced(r, old.timestamp, period) || isOld(old.timestamp, now);
+    span = spanOf(period, old.timestamp, now, stale);
+    at = { url: old.source_url ?? '', date: old.timestamp, published: publishedOn(r, old.source_url ?? '', old.timestamp, period), quote: null, detail: `In the quarter to ${day(old.timestamp)}, against the same quarter a year earlier.` };
   } else return [];
   if (change === null) return [];
   const flat = Math.abs(change) < 1;
   const kind: FactKind = flat || (change > 0 && change < 5) ? 'sales_flat' : change < 0 ? 'sales_down' : 'sales_up';
+  const before = period === 'year' ? null : quarterBack(points, end, 1)?.value ?? null;
   const turned = kind === 'sales_down' && before !== null && before > 1;
-  const points = flat ? 4 : turned ? 8 : change <= -3 || change >= 10 ? 7 : 5;
-  const yearAgo = !fresh && period === 'quarter' && at.date ? yearBefore(history, at.date) : null;
-  const slower = !reported?.figure?.restated && yearAgo && change > 0 && yearAgo.value - change >= 5 && change < yearAgo.value * 0.67 ? yearAgo : null;
-  const words = flat ? 'revenue was flat' : `revenue ${change < 0 ? 'fell' : 'grew'} ${pct(change)}`;
-  const stale = at.date !== null && (period === 'year' ? (now - Date.parse(at.date)) / DAY > 400 : isOld(at.date, now));
-  return [{ id: 'sales', kind, points: stale ? points - 2 : points, tone: change < 0 && !flat ? 'hard' : kind === 'sales_flat' ? 'ask' : 'good', title: `${words[0].toUpperCase()}${words.slice(1)} ${span}`, ...at, published: publishedOn(r, at.url), detail: at.detail && turned ? `${at.detail} The quarter before, it grew ${pct(before!)}.` : at.detail && slower ? `${at.detail} A year ago it was growing ${pct(slower.value)}, so growth is slowing.` : at.detail,
-    soWhat: SO_WHAT[kind] ?? null, change, when: span, source: fresh ? 'Results release' : provider('EDGAR'), by: 'EDGAR', period, lead: `${possessive(name)} ${words} ${span}`, follow: `its ${words}` }];
+  const weight = flat ? 4 : turned ? 8 : change <= -3 || change >= 10 ? 7 : 5;
+  const days = figure ? daysNote(figure, 'revenue') : null;
+  // Growth rates of a company put together differently, of a longer quarter or of an old one say nothing about its pace.
+  const pace = turned ? `The quarter before, it grew ${share(before!)}.` : stale || days || period === 'year' || reported?.figure?.restated ? null : slowdown(points, end, change);
+  const odd = !fresh && period === 'quarter' && oddYearAgo(r, at.date);
+  const words = flat ? 'revenue was flat' : `revenue ${change < 0 ? 'fell' : 'grew'} ${share(change)}`;
+  return [{ id: 'sales', kind, points: stale ? weight - 2 : weight, tone: change < 0 && !flat ? 'hard' : kind === 'sales_flat' ? 'ask' : 'good', title: `${words[0].toUpperCase()}${words.slice(1)} ${span}`, ...at, detail: [at.detail, days, pace].filter(Boolean).join(' ') || null,
+    soWhat: odd ? 'A year ago it made an unusual loss, so take this comparison with care.' : SO_WHAT[kind] ?? null, ...(odd && { unusual: true }), change, when: span, source: fresh ? 'Results release' : provider('EDGAR'), by: 'EDGAR', period, lead: `${possessive(name)} ${words} ${span}`, follow: `its ${words}` }];
 }
 
+/** Only operating profit is what is left of each dollar sold. The other two include investments, interest or tax, so they get no share of sales. */
+const PROFIT: Partial<Record<Figure['kind'], { name: string; loss: string; a: string }>> = {
+  operating_profit: { name: 'Operating profit', loss: 'Operating loss', a: 'an operating profit' },
+  pretax_profit: { name: 'Profit before tax', loss: 'Loss before tax', a: 'a profit before tax' },
+  net_result: { name: 'Net profit', loss: 'Net loss', a: 'a net profit' },
+};
+const usable = (e: EvidenceItem | undefined) => (e?.figure && e.figure.value !== null && e.figure.prior !== null ? e : undefined);
+const aboveNet = (r: RunRecord) => usable(figureOf(r, 'operating_profit')) ?? usable(figureOf(r, 'pretax_profit'));
+const profitOf = (r: RunRecord) => aboveNet(r) ?? usable(figureOf(r, 'net_result'));
+const samePeriod = (a: Figure | undefined, b: Figure) => !!a?.end && a.period === b.period && Math.abs(Date.parse(a.end) - Date.parse(b.end!)) <= 5 * DAY;
+
+/** What changed in a profit, in words, whichever profit it is. */
+function profitWords(f: Figure, value: number, prior: number, name: string, span: string, justCrossed: boolean) {
+  const label = PROFIT[f.kind]!;
+  const [loss, wasLoss, down] = [value < 0, prior < 0, value < prior];
+  const moved = prior === 0 ? 100 : (Math.abs(value - prior) / Math.abs(prior)) * 100;
+  const noun = loss && wasLoss ? label.loss : label.name;
+  const verb = loss && wasLoss ? (down ? 'widened' : 'narrowed') : loss ? 'turned into a loss' : wasLoss ? 'returned after a loss' : value === prior ? 'was flat' : down ? `fell ${share(moved)}` : climbed(moved);
+  // "Operating profit returned after a loss last quarter" would say the loss was last quarter.
+  const when = span !== 'last quarter' || !wasLoss ? ` ${span}` : '';
+  const made = `made ${loss ? `a${/^O/.test(label.loss) ? 'n' : ''} ${midSentence(label.loss)}` : label.a}`;
+  const against = `against a ${loss ? 'profit' : 'loss'} a year earlier`;
+  return { loss, wasLoss, down, moved, words: loss !== wasLoss && !justCrossed
+    ? { title: `M${made.slice(1)}, ${against}`, lead: `${name} ${made} ${span}, ${against}`, follow: `it ${made}, ${against}` }
+    : { title: `${noun} ${verb}${span !== 'last quarter' ? when : ''}`, lead: `${possessive(name)} ${midSentence(noun)} ${verb}${when}`, follow: `${midSentence(noun)} ${verb}` } };
+}
+const profitAmounts = (f: Figure) => `${f.value! < 0 ? 'A' : ''}${profitText(f.value!, f.currency).slice(f.value! < 0 ? 1 : 0)} in the ${f.period} to ${day(f.end!)}, against ${profitText(f.prior!, f.currency)} a year earlier.`;
+/** More than half of it is gone although sales held: too much for ordinary costs, whatever the quarters before looked like. */
+const collapsed = (value: number, prior: number, sales: Figure | undefined) => prior > 0 && value < prior / 2 && sales?.change != null && sales.change > -5;
+
 function profitFact(r: RunRecord, name: string, now: number): Fact[] {
-  const item = figureOf(r, 'operating_profit') ?? figureOf(r, 'pretax_profit');
+  const item = profitOf(r);
   const f = item?.figure;
   if (!item || !f || f.value === null || f.prior === null) return [];
-  const s = figureOf(r, 'sales')?.figure;
-  const label = f.kind === 'operating_profit' ? 'Operating profit' : 'Profit before tax';
-  const margins = s?.end === f.end && s?.value && s.prior ? [(f.value / s.value) * 100, (f.prior / s.prior) * 100] : null;
-  const loss = f.value < 0;
-  const wasLoss = f.prior < 0;
-  const down = f.value < f.prior;
+  const { value: raw, prior } = f;
+  const net = f.kind === 'net_result';
+  const own = figureOf(r, 'sales')?.figure;
+  const s = samePeriod(own, f) ? own : undefined;
+  // Money that came once says nothing about how well it sells, so the card is about the rest.
+  const gain = f.gain && raw > f.gain.value ? f.gain : null;
+  const value = gain ? raw - gain.value : raw;
+  const margins = f.kind === 'operating_profit' && s?.value && s.prior ? [(value / s.value) * 100, (prior / s.prior) * 100] as [number, number] : null;
+  const history = historyOf(r, 'operating_margin');
   // The comparison is with a year ago. Only the quarter in between says whether the company has just crossed zero or did so long since.
-  const previous = f.period === 'year' ? f.prior : f.kind === 'operating_profit' ? historyOf(r, 'operating_margin').find((p) => { const gap = (Date.parse(f.end!) - Date.parse(p.ts)) / DAY; return gap >= 70 && gap <= 110; })?.value ?? null : null;
+  const previous = f.period === 'year' ? prior : f.kind === 'operating_profit' ? quarterBack(history, Date.parse(f.end!), 1)?.value ?? null : null;
+  const justCrossed = value < 0 !== prior < 0 && previous !== null && previous < 0 !== value < 0;
+  const old = replaced(r, f.end!, f.period);
+  const span = spanOf(f.period, f.end!, now, old);
+  const { loss, wasLoss, down, moved, words } = profitWords(f, value, prior, name, span, justCrossed);
   const crossed = loss !== wasLoss;
-  const justCrossed = crossed && previous !== null && previous < 0 !== loss;
-  const moved = f.prior === 0 ? 100 : (Math.abs(f.value - f.prior) / Math.abs(f.prior)) * 100;
   const big = margins ? Math.abs(margins[0] - margins[1]) : 0;
+  const plain = !loss && !wasLoss;
   // Sales up and profit down, or the other way round, is worth a line even when both are small.
   const opposite = s?.change != null && Math.abs(s.change) >= 1 && moved >= 3 && (s.change > 0) === down;
-  const points = freshResults(r) ? 0 : opposite && big < 1 ? 4 : justCrossed ? 7 : crossed ? (loss ? 6 : 5) : big >= 1 && moved >= 3 ? 6 : big >= 1 || moved >= 10 ? 4 : moved >= 3 ? 2 : 0;
-  const noun = loss && wasLoss ? (f.kind === 'operating_profit' ? 'Operating loss' : 'Loss before tax') : label;
-  const verb = loss && wasLoss ? (down ? 'widened' : 'narrowed') : loss ? 'turned into a loss' : wasLoss ? 'returned after a loss' : down ? `fell ${pct(moved)}` : rise(moved);
+  // Sales grew and profit hardly did.
+  const lags = plain && s?.change != null && s.change >= 3 && (down ? -moved : moved) < s.change / 2;
+  const gone = collapsed(value, prior, s);
+  const points = freshResults(r) ? 0 : gone && (!margins || margins[1] >= 2) ? 7 : justCrossed ? 7 : crossed ? (loss ? 6 : 5) : !margins && moved >= 10 ? (moved >= 20 ? 6 : 5) : opposite && big < 1 ? 4 : big >= 1 && moved >= 3 ? 6 : big >= 1 || moved >= 10 || lags ? 4 : moved >= 3 ? 2 : 0;
   // A smaller loss, a first profit after one and a profit that grew less than revenue are not money to spend.
-  const thinner = margins !== null && Number((f.gain && f.value > f.gain.value && s?.value ? ((f.value - f.gain.value) / s.value) * 100 : margins[0]).toFixed(1)) < Number(margins[1].toFixed(1));
+  const thinner = margins ? Number(margins[0].toFixed(1)) < Number(margins[1].toFixed(1)) : lags;
   // A year ago was a low point, so "up 52%" describes the hole and not the climb.
-  const usual = s?.restated ? [] : historyOf(r, 'operating_margin').map((p) => p.value).slice(-8).sort((a, b) => a - b);
-  // Money that came once says nothing about how well it sells.
-  const gain = f.gain && f.value > f.gain.value ? f.gain : null;
-  const without = gain && margins && s?.value ? ((f.value - gain.value) / s.value) * 100 : null;
+  const usual = s?.restated ? [] : history.map((p) => p.value).slice(-8).sort((a, b) => a - b);
   const middle = usual[Math.floor(usual.length / 2)] ?? 0;
   const calm = s?.change == null || Math.abs(s.change) < 10;
   const strange = !gain && f.period === 'quarter' && margins !== null && usual.length >= 6 && calm && middle > 0
     && (down ? margins[0] < usual[0] - 5 : margins[0] > usual.at(-1)! + 5 || (margins[0] > 1.4 * middle && margins[0] > usual.at(-1)!));
-  const yearBeforeThat = historyOf(r, 'operating_margin').find((p) => { const gap = (Date.parse(f.end!) - Date.parse(p.ts)) / DAY; return gap >= 700 && gap <= 760; });
-  const lowBase = !down && !loss && !wasLoss && moved >= 25 && f.period === 'quarter' && margins !== null && usual.length >= 6 && margins[1] < 0.6 * usual[Math.floor(usual.length / 2)]
+  const yearBeforeThat = history.find((p) => { const gap = (Date.parse(f.end!) - Date.parse(p.ts)) / DAY; return gap >= 700 && gap <= 760; });
+  const lowBase = !down && plain && moved >= 25 && f.period === 'quarter' && margins !== null && usual.length >= 6 && margins[1] < 0.6 * middle
     // Some quarters are low every year.
     && yearBeforeThat !== undefined && margins[1] < 0.6 * yearBeforeThat.value;
-  const kind: FactKind = loss ? 'loss' : down ? 'profit_down' : justCrossed ? 'profit_back' : wasLoss ? 'profit_swing' : thinner ? 'profit_thin' : 'profit_up';
-  const span = spanOf(f.period, f.end!, now);
-  // "Operating profit returned after a loss last quarter" would say the loss was last quarter.
-  const when = span !== 'last quarter' || !wasLoss ? ` ${span}` : '';
-  const made = `made ${loss ? (f.kind === 'operating_profit' ? 'an operating loss' : 'a loss before tax') : f.kind === 'operating_profit' ? 'an operating profit' : 'a profit before tax'}`;
-  const against = `against a ${loss ? 'profit' : 'loss'} a year earlier`;
-  const words = crossed && !justCrossed
-    ? { title: `M${made.slice(1)}, ${against}`, lead: `${name} ${made} ${span}, ${against}`, follow: `it ${made}, ${against}` }
-    : { title: `${noun} ${verb}${span !== 'last quarter' ? when : ''}`, lead: `${possessive(name)} ${midSentence(noun)} ${verb}${when}`, follow: `${midSentence(noun)} ${verb}` };
-  return [{ id: 'profit', kind, points, tone: down ? 'hard' : loss || lowBase || strange || kind === 'profit_thin' ? 'ask' : 'good', ...words, period: f.period,
-    detail: `${loss ? 'A' : ''}${profitText(f.value, f.currency).slice(loss ? 1 : 0)} in the ${f.period} to ${day(f.end!)}, against ${profitText(f.prior, f.currency)} a year earlier.${margins && !loss ? ` That is ${margins[0].toFixed(1)}% of revenue${wasLoss ? '' : `, against ${margins[1].toFixed(1)}%`}.` : ''}${gain ? ` It includes a gain of ${money(gain.value, f.currency)}, listed as “${gain.label}”.` : ''}`,
-    quote: null, soWhat: without !== null ? `Without that gain it keeps ${without.toFixed(1)}% of revenue, against ${margins![1].toFixed(1)}% a year earlier.` : strange ? 'This is far from its usual level. Find out why before you quote it.' : lowBase ? 'The quarter a year ago was unusually weak, so the rise looks stronger than it is.' : kind === 'profit_swing' && usual.length < 4 ? 'A loss a year ago makes this comparison look strong.' : SO_WHAT[kind] ?? null, ...(margins && { margins: [without ?? margins[0], margins[1]] as [number, number] }), ...((strange || lowBase || (kind === 'profit_swing')) && { unusual: true }), source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url) }];
+  // More than doubled, with no history to say which of the two quarters is the odd one.
+  const leap = !margins && plain && !down && moved >= 100;
+  const kind: FactKind = net ? 'net_result' : loss ? 'loss' : down ? 'profit_down' : justCrossed ? 'profit_back' : wasLoss ? 'profit_swing' : thinner ? 'profit_thin' : 'profit_up';
+  const unusual = strange || lowBase || gone || leap || kind === 'profit_swing';
+  const soWhat = gain && margins ? `Without that gain it keeps ${margins[0].toFixed(1)}% of revenue, against ${margins[1].toFixed(1)}% a year earlier.`
+    : gone ? 'Sales held up, so a one-time charge may be behind it. We did not read which.'
+      : strange ? 'This is far from its usual level. Find out why before you quote it.' : leap ? `A rise this large can come from a weak ${f.period} a year ago.` : lowBase ? 'The quarter a year ago was unusually weak, so the rise looks stronger than it is.'
+        : kind === 'profit_swing' && usual.length < 4 ? 'A loss a year ago makes this comparison look strong.' : lags && !down ? `Sales grew ${share(s!.change!)}, so profit did not keep up.` : f.kind === 'pretax_profit' && moved >= 10 ? 'Profit before tax can include gains and losses on investments.' : SO_WHAT[kind] ?? null;
+  const once = gain ? { title: `Without a one-time gain, ${words.follow}`, lead: `Without a one-time gain, ${words.lead}`, follow: `without a one-time gain, ${words.follow}` } : null;
+  const shares = margins && raw >= 0 && s?.value ? ` That is ${((raw / s.value) * 100).toFixed(1)}% of revenue${wasLoss ? '' : `, against ${margins[1].toFixed(1)}%`}.` : '';
+  return [{ id: net ? 'net' : 'profit', kind, points, tone: down ? 'hard' : loss || unusual || thinner ? 'ask' : 'good', ...(once ?? words), period: f.period,
+    detail: [`${profitAmounts(f)}${shares}`, gain && `It includes a gain of ${money(gain.value, f.currency)}, listed as “${gain.label}”.`, daysNote(f, midSentence(PROFIT[f.kind]!.name))].filter(Boolean).join(' '),
+    quote: null, soWhat, ...(margins && { margins }), ...(unusual && { unusual: true }), source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];
+}
+
+/** The bottom line, when it tells another story than the profit above it. */
+function netFact(r: RunRecord, name: string, now: number): Fact[] {
+  const [above, item] = [aboveNet(r)?.figure, usable(figureOf(r, 'net_result'))];
+  const f = item?.figure;
+  if (!item || !f || !above || !samePeriod(above, f)) return [];
+  const { loss, wasLoss, down, moved, words } = profitWords(f, f.value!, f.prior!, name, spanOf(f.period, f.end!, now, replaced(r, f.end!, f.period)), false);
+  const aboveMoved = above.prior ? ((above.value! - above.prior) / Math.abs(above.prior)) * 100 : 0;
+  const other = PROFIT[above.kind]!.name;
+  const opposite = moved >= 10 && down === aboveMoved > 0 && aboveMoved !== 0;
+  // Both fell, but the bottom line by twice as much or more.
+  const further = down && !wasLoss && aboveMoved <= 0 && moved >= 20 && moved >= 2 * -aboveMoved && moved + aboveMoved >= 20;
+  if (!opposite && !further) return [];
+  const helped = above.gain && !(above.value! < 0) && down ? ' with a one-time gain' : '';
+  const beside = opposite ? `while ${midSentence(other)} ${above.value! < 0 ? `was ${down ? 'a smaller' : 'a'} loss` : `${down ? 'rose' : 'fell'}${helped}`}` : `far more than ${midSentence(other)}`;
+  return [{ id: 'net', kind: 'net_result', points: freshResults(r) ? 0 : (loss && !wasLoss) || (down && moved > 50) ? 6 : 5, tone: down ? 'hard' : 'ask', title: `${words.title}, ${beside}`, lead: `${words.lead}, ${beside}`, follow: `${words.follow}, ${beside}`, period: f.period,
+    detail: profitAmounts(f), quote: null, soWhat: above.kind === 'operating_profit' ? 'Something below operating profit moved it: interest, tax, investments or a business it left.' : 'Something below profit before tax moved it: tax, or a business it left.',
+    source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];
 }
 
 /** Whether contracts are a real part of the business: null when its revenue is unknown or in another currency. */
@@ -409,7 +551,7 @@ function contractFact(r: RunRecord, name: string): Fact[] {
   const cancelled = f.value <= 0;
   const up = f.change > 0;
   const kind: FactKind = up ? 'contracts_up' : 'contracts_down';
-  const words = cancelled ? 'No new US government contract money on balance' : `US government contracts ${up ? rise(f.change) : `fell ${pct(f.change)}`}`;
+  const words = cancelled ? 'No new US government contract money on balance' : `US government contracts ${up ? climbed(f.change) : `fell ${share(f.change)}`}`;
   return [{ id: 'contracts', kind, points: matters ? 5 : matters === null && !abroad ? 4 : 1, tone: up ? 'good' : 'hard', title: words,
     detail: cancelled ? `Cancellations and corrections outweighed new awards in the year to ${day(f.end!)}, against ${money(f.prior, 'USD')} the year before.` : `${money(f.value, 'USD')} in the year to ${day(f.end!)}, against ${money(f.prior, 'USD')} the year before.`, quote: null,
     soWhat: matters ? null : abroad ? 'Its revenue is in another currency, so we do not say how large a part this is.' : matters === null ? 'We have no figure for its total income, so we cannot say how much this matters.' : 'This is a small part of what it does.',
@@ -503,7 +645,8 @@ function tilesOf(r: RunRecord): Tile[] {
   const tone = (v: number): Tone => (Math.abs(v) < 1 ? 'ask' : v > 0 ? 'good' : 'hard');
   if (fresh?.figure?.change != null) {
     const v = fresh.figure.change;
-    out.push({ id: 'sales', label: 'Revenue on a year earlier', value: signed(v), before: past.length ? `${signed(past.at(-1)!.value)} the quarter before` : null, period: `Latest quarter, announced ${day(fresh.published_at!)}`, tone: tone(v),
+    const previous = quarterBack(past, endOf(fresh), 1);
+    out.push({ id: 'sales', label: 'Revenue on a year earlier', value: signed(v), before: previous ? `${signed(previous.value)} the quarter before` : null, period: `Latest quarter, announced ${day(fresh.published_at!)}`, tone: tone(v),
       url: fresh.url });
   } else if (sales?.figure && sales.figure.value !== null) {
     const f = sales.figure;
@@ -513,10 +656,10 @@ function tilesOf(r: RunRecord): Tile[] {
     out.push({ id: 'sales', label: 'Revenue on a year earlier', value: signed(growth.raw_value), before: past.length > 1 ? `${signed(past.at(-2)!.value)} the quarter before` : null, period: `Quarter to ${day(growth.timestamp)}`, tone: tone(growth.raw_value),
       url: growth.source_url ?? '' });
   }
-  const profit = figureOf(r, 'operating_profit') ?? figureOf(r, 'pretax_profit');
+  const profit = profitOf(r);
   if (profit?.figure?.value != null) {
     const f = profit.figure;
-    out.push({ id: 'profit', label: f.kind === 'operating_profit' ? 'Operating profit' : 'Profit before tax', value: money(f.value!, f.currency).replace('-', '−'), before: f.change === null || f.value! < 0 || f.prior! < 0 ? (f.prior === null ? null : `${profitText(f.prior, f.currency)} a year earlier`.replace(/^a /, 'A ')) : `${signed(f.change)} on a year earlier`,
+    out.push({ id: 'profit', label: PROFIT[f.kind]!.name, value: money(f.value!, f.currency).replace('-', '−'), before: f.change === null || f.value! < 0 || f.prior! < 0 ? (f.prior === null ? null : `${profitText(f.prior, f.currency)} a year earlier`.replace(/^a /, 'A ')) : `${signedShare(f.change)} on a year earlier`,
       period: `${f.period === 'quarter' ? 'Quarter' : 'Year'} to ${day(f.end!)}${fresh ? ', before the latest results' : ''}${f.gain ? '. Includes a one-time gain' : ''}`, tone: f.prior === null || (f.value! < 0 && f.value! >= f.prior) ? 'ask' : f.value! >= f.prior ? 'good' : 'hard',
       url: profit.url });
   }
@@ -524,7 +667,7 @@ function tilesOf(r: RunRecord): Tile[] {
   // A sliver of a large company's income is not one of its key numbers.
   if (contracts?.figure?.value != null && contracts.figure.value >= 1e6 && (sales ? contractsMatter(r) : true)) {
     const f = contracts.figure;
-    out.push({ id: 'contracts', label: 'US government contracts', value: money(f.value!, 'USD'), before: f.change === null ? null : `${signed(f.change)} on the year before`, period: `Year to ${day(f.end!)}`, tone: f.change === null ? 'ask' : tone(f.change),
+    out.push({ id: 'contracts', label: 'US government contracts', value: money(f.value!, 'USD'), before: f.change === null ? null : `${signedShare(f.change)} on the year before`, period: `Year to ${day(f.end!)}`, tone: f.change === null ? 'ask' : tone(f.change),
       url: contracts.url });
   }
   return out;
@@ -632,7 +775,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const topic = !isCompany(r.mission.target_type);
   const name = nameOf(r);
   const person = !!r.entity.is_person;
-  const facts = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...profitFact(r, name, now), ...eventFacts(r, name, now), ...leavingFact(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
+  const facts = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...profitFact(r, name, now), ...netFact(r, name, now), ...eventFacts(r, name, now), ...leavingFact(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
     .sort((a, b) => b.points - a.points || (b.date ?? '').localeCompare(a.date ?? ''));
 
   const status = (list: string[]) => r.sources.filter((s) => list.includes(s.status)).map((s) => s.source);
@@ -640,7 +783,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const answered = status(['success', 'partial']);
   const coverage = coverageOf(r, topic, answered, failed);
 
-  const figures = !!figureOf(r, 'sales') || !!figureOf(r, 'operating_profit') || !!figureOf(r, 'pretax_profit') || !!signalOf(r, 'revenue_growth');
+  const figures = !!figureOf(r, 'sales') || !!profitOf(r) || !!freshResults(r)?.figure || !!signalOf(r, 'revenue_growth');
   const reader = learn(r, name, facts, now);
   const point = topic ? null : pointOf(reader, facts, now);
   const subject = topic ? topicPoint(name, facts, now) : null;
@@ -649,18 +792,24 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const leads = !!study && (!point || !r.entity.cik);
   const web = study ? webFacts(study, topic) : [];
   const found = !leads && point ? point : (study ? { headline: study.headline, facts: web, sure: webSure(study), signs: webSigns(study) } : subject);
-  const changes = found?.facts ?? facts.filter((f) => f.points >= MIN_ROW).slice(0, MAX_ROWS);
-  const more = facts.filter((f) => !changes.some((c) => c.id === f.id)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  const picked = found?.facts ?? facts.filter((f) => f.points >= MIN_ROW).slice(0, MAX_ROWS);
   const [quietHeadline, quietSummary] = person ? [`${name} is a person`, 'We report on companies, industries and topics, not on people. Try the company they work for.'] : openingOf(r, name, topic, coverage, failed, figures, facts);
   const headline = found?.headline ?? quietHeadline;
   // A company that reports once a year, or late, can have had a different year since.
-  const old = changes.find((f) => f.period && f.date && isOld(f.date, now));
-  const warning = old && `${old.period === 'year' ? 'These are yearly figures.' : `These figures are from the quarter to ${day(old.date!)}, the newest we could read.`} Check recent news for what has happened since.`;
+  const old = picked.find((f) => f.period && f.date && (isOld(f.date, now) || replaced(r, f.date, f.period)));
+  const warning = old && `${old.period === 'year' ? 'These are yearly figures.' : `These figures are from the quarter to ${day(old.date!)}, the newest we could read.${replaced(r, old.date!, old.period!) ? ' A newer report is out.' : ''}`} Check recent news for what has happened since.`;
   const summary = !found ? quietSummary : leads ? study!.why : [`${found.sure.reading[0].toUpperCase()}${found.sure.reading.slice(1)}`, ...(warning ? [warning] : [])].join(' ');
-  const exhibit = person || topic ? null : exhibitOf(r, leads ? null : point?.id ?? null, reader, leads ? facts : changes.some((c) => c.id === 'sales') ? [...changes, ...facts] : [], summary, !leads && changes.length < 2);
+  const exhibit = person || topic ? null : exhibitOf(r, leads ? null : point?.id ?? null, reader, leads ? facts : picked.some((c) => c.id === 'sales') ? [...picked, ...facts] : [], summary, !leads && picked.length < 2);
+  // The chart stands for one of the cards. The next important fact takes its place.
+  const room = point && !leads ? MAX_ROWS - shownFacts({ changes: picked, exhibit }).length : 0;
+  const people = (f: Fact) => ['ceo', 'cfo', 'executive'].includes(f.kind);
+  const changes = room > 0 ? [...picked, ...facts.filter((f) => f.by === 'EDGAR' && f.points >= IMPORTANT && !picked.some((c) => c.id === f.id || (people(c) && people(f)))).slice(0, room)] : picked;
+  const more = facts.filter((f) => !changes.some((c) => c.id === f.id)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   const steps = point && !leads ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
-  const results = r.evidence.find((e) => e.event === '2.02');
-  const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook').map((x) => x.text).slice(0, 3);
+  const results = newestResults(r);
+  // "Revenues increased, to cover expected increases in cost" looks back.
+  const looksBack = (t: string) => /\b(?:increased|decreased|grew|declined|rose|fell)\b/i.test(t) && !/\b(?:expects?|anticipates?|will|forecasts?|guidance|outlook|projects?|raises?|raising|reaffirm\w*|estimates?|targets?|(?:is|are|be|now) expect\w+)\b/i.test(t);
+  const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook' && !looksBack(x.text)).map((x) => x.text).slice(0, 3);
 
   const page = r.entity.wikipedia_title ?? /^Wikipedia article: (.+)$/.exec(r.evidence.find((e) => e.source === 'WIKIMEDIA')?.title ?? '')?.[1];
   const about = page ? { text: r.entity.description ?? null, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(page.replaceAll(' ', '_'))}` } : null;
@@ -682,10 +831,14 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const noFigures = !topic && answered.includes('EDGAR') && !figures;
   const latin = /\p{Script=Latin}/u.test(name);
   const unlisted = !topic && edgarStatus(r) === 'no_data' && !isRegistered(r);
+  const closed = facts.find((f) => f.kind === 'unread' && !f.quote && f.date && (now - Date.parse(f.date)) / DAY <= 90);
+  const missing = !point || leads || !answered.includes('EDGAR') ? null
+    : closed ? `It filed something on leadership or pay on ${day(closed.date!)} that we could not read. It is under “Also on record”.`
+      : figures && !profitOf(r) && !r.entity.parent ? 'We could not read its profit from its filings.' : null;
   const gap = leads ? (unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.` : null) : noFigures ? (coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
     : unlisted && !latin ? 'Try its name in English letters, or its ticker, like $NKE.'
       : unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.`
-        : unlisted && coverage !== 'not_found' && !about?.text && !isPublicBody(r) && !/renamed or no longer listed/.test(summary) ? 'It may be private, foreign, renamed or no longer listed. If its shares trade in the US, try the ticker, like $NKE.' : null;
+        : unlisted && coverage !== 'not_found' && !about?.text && !isPublicBody(r) && !/renamed or no longer listed/.test(summary) ? 'It may be private, foreign, renamed or no longer listed. If its shares trade in the US, try the ticker, like $NKE.' : missing;
 
   // What the page shows, not what a source sent: a figure on the whole economy is not something about this name.
   const shown = new Set<Fact['by']>([...changes, ...more.filter((f) => f.points > 0)].map((x) => x.by));
