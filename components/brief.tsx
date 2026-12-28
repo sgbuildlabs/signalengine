@@ -5,6 +5,7 @@ import { buildBrief, type Fact } from '@/lib/readout/brief';
 import { type Goal, GOALS } from '@/lib/readout/brief-copy';
 import { briefToMarkdown } from '@/lib/readout/markdown';
 import type { RunRecord } from '@/lib/types/contracts';
+import type { StudyState } from './cockpit';
 import { EXAMPLE } from './home';
 import { News, useNews } from './news';
 import { shortDate, Source, Tag, Trend } from './parts';
@@ -12,13 +13,14 @@ import { shortDate, Source, Tag, Trend } from './parts';
 function Change({ fact, topic, fresh }: { fact: Fact; topic: boolean; fresh: boolean }) {
   return (
     <li>
-      <p className="tags"><Tag tone={fact.tone} topic={topic} />{fresh && <span className="new">New since last time</span>}</p>
+      <p className="tags"><Tag tone={fact.tone} topic={topic} label={fact.tag} />{fresh && <span className="new">New since last time</span>}</p>
       <h3>{fact.title}</h3>
       {fact.detail && <p>{fact.detail}</p>}
       {fact.names && fact.kind !== 'peers' && <Names fact={fact} />}
       {fact.quote && !fact.title.includes(fact.quote) && <Quote text={fact.quote} />}
       {fact.soWhat && <p className="so">{fact.soWhat}</p>}
       <Source label={fact.source} url={fact.url} date={fact.published} />
+      {fact.also?.map((s) => <Source key={s.url} label={s.label} url={s.url} />)}
     </li>
   );
 }
@@ -37,9 +39,10 @@ const sameFact = (f: Fact) => `${f.kind}|${/:/.test(f.id) && !f.change ? '' : f.
 
 const CONTACT = 'dxlinnovationlab@gmail.com';
 
-export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, onRetype, onCompare, comparable, unsaved, busy, compareProblem }: {
+export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, onRetype, onCompare, onSearch, comparable, unsaved, busy, compareProblem, study, onStudy }: {
   record: RunRecord; /** Older briefs on the same name, newest first. */ earlier: RunRecord[]; goal: Goal; onGoal(g: Goal): void;
-  onOpen(r: RunRecord): void; onRefresh(): void; onRetype(): void; onCompare(name: string): void;
+  onOpen(r: RunRecord): void; onRefresh(): void; onRetype(): void; onCompare(name: string): void; onSearch(name: string): void;
+  /** Where the web study is when it is not on the page. null: nobody asked for one in this visit. */ study: StudyState | null; onStudy(): void;
   /** False for the made-up example: a real name next to it would get made-up figures. */ comparable: boolean; unsaved: boolean; busy: boolean; compareProblem: string | null;
 }) {
   const brief = useMemo(() => buildBrief(record, goal), [record, goal]);
@@ -56,7 +59,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
     if (!last) return null;
     const b = buildBrief(last);
     // What an older brief never asked for is new to the page, not to the world.
-    return { seen: new Set([...b.changes, ...b.more].map(sameFact)), asked: new Set(last.sources.filter((x) => ['success', 'no_data'].includes(x.status)).map((x) => x.source)) };
+    return { seen: new Set([...b.changes, ...b.more].map(sameFact)), asked: new Set<Fact['by']>(last.sources.filter((x) => ['success', 'no_data'].includes(x.status)).map((x) => x.source)) };
   }, [earlier, record]);
   /** Nothing from the records to lead with, so the news does. */
   const newsLeads = brief.changes.length === 0;
@@ -86,7 +89,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   const showsGdelt = reached && !news.ours && news.lines.some((l) => l.source !== 'Hacker News');
   // Its discussions only stand in until headlines come.
   const talks = news.lines.some((l) => l.source === 'Hacker News') || [...brief.changes, ...brief.more].some((f) => f.source === 'Hacker News');
-  const used = [names(brief.sources.used.filter((id) => id !== 'HACKERNEWS' || talks)), news.ours && 'Parallel web search', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
+  const used = [names(brief.sources.used.filter((id) => id !== 'HACKERNEWS' || talks)), news.ours && 'Parallel web search', brief.study && 'Web pages, read by Parallel', showsGdelt && SOURCES.GDELT.provider].filter(Boolean).join(', ');
   const checked = names([...brief.sources.other, ...(talks || !brief.sources.used.includes('HACKERNEWS') ? [] : ['HACKERNEWS' as const]), ...(reached && !showsGdelt ? ['GDELT' as const] : [])]);
   const failed = names(brief.sources.failed.filter((id) => id !== 'GDELT' || !reached));
   return (
@@ -98,6 +101,8 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
           {(age >= 1 || brief.recheck) && <button type="button" className="lnk no-print" onClick={onRefresh}>Check again</button>}</p>
         {brief.typed && <p className="note">Showing {name} for “{brief.typed}”. {live && <button type="button" className="lnk no-print" onClick={onRetype}>Look up “{brief.typed}” as {topic ? 'a company' : 'a topic'} instead</button>}</p>}
         {brief.shared && <p className="warn">Several companies are called {name}. Check that this is the one you mean.</p>}
+        {brief.asked && <p className="note">You asked: “{brief.asked}”</p>}
+        {brief.parent && <p className="note">Part of {brief.parent}. {live && <button type="button" className="lnk no-print" onClick={() => onSearch(brief.parent!)}>Look up {brief.parent}</button>}</p>}
         <h1>{brief.headline}</h1>
         <p className="lede">{brief.summary}</p>
       </header>
@@ -121,6 +126,11 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         {copied === 'failed' && <p className="problem" role="alert">Your browser did not allow copying.</p>}
       </div>
 
+      {!brief.study && live && !brief.person && study !== 'off' && <section className="study no-print" aria-label="Web research">
+        {study === 'waiting' ? <p role="status">Reading the web for the last 12 months. It appears here in about a minute.</p>
+          : <p role="status">{study === 'failed' ? 'The web research did not come through.' : 'This brief has no web research.'} <button type="button" className="lnk" onClick={onStudy}>{study === 'failed' ? 'Try again' : 'Research it now'}</button></p>}
+      </section>}
+
       {newsLeads ? !brief.person && <News news={news} brief={brief} link={live} lead /> : (
         <section className="changes" aria-labelledby="changed">
           <h2 id="changed">Why we say this</h2>
@@ -128,15 +138,21 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         </section>
       )}
 
+      {brief.web.length > 0 && <section className="changes web" aria-labelledby="web">
+        <h2 id="web">What else is going on</h2>
+        <p className="note">Found on the web and written by an AI. Open the source before you rely on it.</p>
+        <ol data-n={brief.web.length}>{brief.web.map((f) => <Change key={f.id} fact={f} topic={topic} fresh={false} />)}</ol>
+      </section>}
+
       {(brief.sure || brief.signs.length > 0) && <section className="trust" aria-label="How far to trust this">
         {brief.sure && <div><h2>How sure we are</h2>
           <p><strong className="strength">{brief.sure.word}</strong> {brief.sure.why[0].toUpperCase() + brief.sure.why.slice(1)}.</p>
-          <p>We do not know {brief.sure.unknown}</p></div>}
-        {brief.signs.length > 0 && <div><h2>Look again when</h2><ul className="lines">{brief.signs.map((x) => <li key={x.text}>{x.text}</li>)}</ul></div>}
+          {brief.sure.unknown && <p>{brief.study === 'leads' ? `Still open: ${brief.sure.unknown}` : `We do not know ${brief.sure.unknown}`}</p>}</div>}
+        {brief.signs.length > 0 && <div><h2>Look again when</h2><ul className="lines">{brief.signs.map((x) => <li key={x.text}>{x.text}{x.url && <> <Source label="Source" url={x.url} /></>}</li>)}</ul></div>}
       </section>}
 
       <div className="cols">
-        {!newsLeads && !brief.person && <News news={news} brief={brief} link={live} />}
+        {!newsLeads && !brief.person && (!brief.study || (news.lines.length > 0 && !news.waiting)) && <News news={news} brief={brief} link={live} />}
         <div className="stack">
         {brief.outlook && <section aria-labelledby="outlook">
           <h2 id="outlook">What {name} says comes next</h2>
@@ -183,7 +199,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
             {brief.sources.tooShort.length > 0 && <div><dt>Not checked, because the name is too short to search</dt><dd>{names(brief.sources.tooShort)}</dd></div>}
             {brief.sources.noIndustry && <div><dt>Not checked</dt><dd>Industry figures, because we could not tell which industry this is</dd></div>}
           </dl>
-          <p className="note">Facts and figures are taken from these records and linked. The headline, “Do this” and the lines under each fact are our reading, made by fixed rules. They are not advice. The records were read on {shortDate(record.created_at)}.</p>
+          <p className="note">Facts and figures are taken from these records and linked. The headline, “Do this” and the lines under each fact are our reading, made by fixed rules.{brief.study === 'leads' ? ' Here an AI wrote the headline, the steps and the findings, from the web pages linked.' : brief.study === 'adds' ? ' An AI wrote “What else is going on”, from the web pages linked.' : ''} They are not advice. The records were read on {shortDate(record.created_at)}.</p>
         </details>
         {earlier.length > 0 && <details className="no-print"><summary>Earlier briefs on {name} <span>{earlier.length}</span></summary><ul className="lines">{earlier.map((r) => <li key={r.run_id}><button type="button" className="lnk" onClick={() => onOpen(r)}>{shortDate(r.created_at)}: {buildBrief(r).headline}</button></li>)}</ul></details>}
       </section>

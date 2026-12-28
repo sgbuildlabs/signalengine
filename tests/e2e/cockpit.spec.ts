@@ -239,3 +239,60 @@ test('printing opens what is folded, and closes it again', async ({ page }) => {
   await page.evaluate(() => dispatchEvent(new Event('afterprint')));
   expect(await open()).toBe(before);
 });
+
+const finding = (n: number, tone: string) => ({ title: `Finding ${n} with a figure of ${n}0%`, detail: 'One sentence that says what the page reported and when.', date: '2026-12-01', tone, sources: [{ url: `https://www.paper${n}.example/story`, title: 'Story' }] });
+const STUDY = {
+  headline: 'Keep the final purchase approval yourself', why: 'Agents can be steered into wrong purchases.', unknown: 'Real losses are not known.', made_at: '2026-12-28T00:00:00Z',
+  findings: [1, 2, 3, 4, 5, 6].map((n) => finding(n, ['hard', 'ask', 'good'][n % 3])), watch: [],
+  actions: [{ reader: 'anyone', label: 'Set a limit', text: 'Set a low cap before first use.' }],
+};
+/** A finished run as the live site would send it, for a subject the records know nothing about. */
+async function liveRuns(page: Page, target: string, topic: boolean) {
+  await openExample(page);
+  const record = await page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([, v]) => v.includes('"evidence_mode":"demo"'))![1])[0]);
+  const entity = { key: 'x', name: target, wikipedia_title: null, cik: null };
+  Object.assign(record, { run_id: '11111111-1111-4111-8111-111111111111', evidence_mode: 'live', evidence: [], raw_signals: [], series: [], entity, mission: { ...record.mission, target, target_type: topic ? 'offering' : 'client' } });
+  for (const s of record.sources) s.status = 'no_data';
+  const at = { run_id: record.run_id, agent: null, progress: 0.1, ts: record.created_at };
+  const lines = [
+    { type: 'event', event: { ...at, seq: 0, kind: 'milestone', phase: 'resolved', detail: 'x', partial_result: { entity, topic } } },
+    { type: 'event', event: { ...at, seq: 1, kind: 'agent_update', agent: 'SECTOR', phase: 'fetching', detail: 'x', partial_result: { state: 'finished', status: 'success', found: ['2,370 thousand people work in US IT services'] } } },
+    { type: 'record', record },
+  ];
+  await page.route('**/api/health', (r) => r.continue());
+  await page.route('**/api/runs/stream', (r) => r.fulfill({ contentType: 'application/x-ndjson', body: `${lines.map((l) => JSON.stringify(l)).join('\n')}\n` }));
+  await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, answered: true, headlines: [] } }));
+}
+
+test('a question gets one web study of the whole question, kept with the brief', async ({ page }) => {
+  const question = 'Safety and risk of personal AI agents for shopping';
+  await liveRuns(page, question, true);
+  let asked = 0;
+  let go: () => void = () => undefined;
+  await page.route('**/api/research', async (r) => { asked++; expect(r.request().postDataJSON()).toMatchObject({ name: question, topic: true }); await new Promise<void>((x) => { go = x; }); await r.fulfill({ json: { ok: true, available: true, research: STUDY } }); });
+  await box(page).fill(question);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Now reading the web')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('IT services');
+  go();
+  await expect(h1(page)).toHaveText(STUDY.headline);
+  await expect(page.locator('.changes ol > li')).toHaveCount(6);
+  await expect(page.locator('.questions')).toContainText('Set a low cap');
+  await expect(page.getByText('An AI read the pages')).toBeVisible();
+  await expect(page.locator('.news')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.reload();
+  await expect(h1(page)).toHaveText(STUDY.headline);
+  expect(asked).toBe(1);
+});
+
+test('without the web study the records are shown, and it can be asked for again', async ({ page }) => {
+  await liveRuns(page, 'Example Division', false);
+  let asked = 0;
+  await page.route('**/api/research', (r) => r.fulfill(asked++ === 0 ? { status: 500, json: { ok: false, error: 'x' } } : { json: { ok: true, available: true, research: STUDY } }));
+  await box(page).fill('Example Division');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('The web research did not come through.')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(h1(page)).toHaveText(STUDY.headline);
+});

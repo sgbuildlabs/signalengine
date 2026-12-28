@@ -24,7 +24,7 @@ export default function TermsPage() {
         <p>These are the terms between you and Signal Engine (“we”). By looking up a name here you agree to these terms. If you do not agree, please do not use it.</p>
 
         <h2>What you get</h2>
-        <p>You type a name and get one page built from public records and news headlines, with links to the sources. Fixed rules choose the facts, write the headline and suggest what to do. The suggestions are our reading of the facts, and they can be wrong. Nothing here is financial, legal, employment or other professional advice.</p>
+        <p>You type a name or a question and get one page built from public records, web research and news headlines, with links to the sources. Fixed rules read the records. The web research is written by an AI. Where the records make no point of their own, the AI also writes the headline and suggests what to do. All of it can be wrong. Nothing here is financial, legal, employment or other professional advice.</p>
 
         <h2>Using it fairly</h2>
         <p>Use it for your own work or interest, and within the law. You may copy, save and share a brief for that purpose, with its source links. Do not:</p>
@@ -39,9 +39,9 @@ export default function TermsPage() {
           <li>use results to make automatic decisions, without a person checking, that seriously affect other people, such as on hiring, credit, housing, insurance, health care, legal matters or benefits.</li>
         </ul>
 
-        <h2>News headlines</h2>
-        <p>Most headlines are found by <Out href="https://parallel.ai">Parallel</Out>, a web search service. The headlines found for your search are primarily for your own use. Do not sell them, collect them for a data service or use them to develop AI models. Parallel keeps all rights in its service. The articles belong to their publishers.</p>
-        <p>Parallel finds results with artificial intelligence and does not check or guarantee them. They can be wrong, incomplete or out of date, and others may see similar ones. Open the article before you rely on a headline.</p>
+        <h2>Web research and news headlines</h2>
+        <p>The web research and most headlines come from <Out href="https://parallel.ai">Parallel</Out>, a web search and research service. What it finds for your search is primarily for your own use. Do not sell it, collect it for a data service or use it to develop AI models. Parallel keeps all rights in its service. The articles belong to their publishers.</p>
+        <p>Parallel finds and writes results with artificial intelligence and does not check or guarantee them. They can be wrong, incomplete or out of date, and others may see similar ones. We keep only findings that link to a page. We do not check that the page says the same. Open it before you rely on a finding or a headline.</p>
 
         <h2>Public data</h2>
         <p>By using Signal Engine you also agree to be bound by the <Out href="https://fred.stlouisfed.org/docs/api/terms_of_use.html">FRED® API Terms of Use</Out>. Some FRED® series belong to others and need their permission for anything beyond personal use.</p>
@@ -57,7 +57,7 @@ export default function TermsPage() {
 
         <h2>Your privacy</h2>
         <ul>
-          <li><strong>What you type.</strong> Our server uses it to work out which name or topic you mean. {model && 'An AI model provider may read it for that purpose. '}It then sends the name or topic it picked out to Parallel and, depending on what you look up, to Wikipedia, GitHub and these US public records: SEC company filings, USAspending, the Federal Register, LDA.gov, ClinicalTrials.gov, openFDA, the Consumer Product Safety Commission, the National Highway Traffic Safety Administration and Grants.gov. Short text may be sent exactly as you typed it, so leave out anything private. Opening a saved brief can send its name again, to look for fresh headlines. For listed companies we ask the SEC by company number. The list of software flaws under attack is downloaded whole, so nobody is told what you looked for in it.</li>
+          <li><strong>What you type.</strong> Our server uses it to work out which name or topic you mean. {model && 'An AI model provider may read it for that purpose. '}It then sends the name or topic, and your question if you typed one, to Parallel. The name or topic also goes, depending on what you look up, to Wikipedia, GitHub and these US public records: SEC company filings, USAspending, the Federal Register, LDA.gov, ClinicalTrials.gov, openFDA, the Consumer Product Safety Commission, the National Highway Traffic Safety Administration and Grants.gov. Short text may be sent exactly as you typed it, so leave out anything private. Opening a saved brief can send its name again, to look for fresh headlines. For listed companies we ask the SEC by company number. The list of software flaws under attack is downloaded whole, so nobody is told what you looked for in it.</li>
           <li><strong>Your internet address.</strong> Our server does not pass it on to these services. The one exception is GDELT, explained below.</li>
           <li><strong>What Parallel may do with it.</strong> Parallel may keep the search and its results and use them to run and improve its services, including training its AI models. See its <Out href="https://parallel.ai/privacy-policy">privacy policy</Out>.</li>
           <li><strong>GDELT.</strong> When no headlines were found, your browser may ask <Out href="https://www.gdeltproject.org">GDELT</Out>, a news index, directly. GDELT then sees your internet address and the name you looked up.</li>

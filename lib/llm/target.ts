@@ -513,3 +513,23 @@ function scoreRun(full: Token[], before: Token[], next: Token | undefined, text:
   const competitorHint = appositive && /^(?:competitor|rival|incumbent)$/.test(cue ?? '');
   return { text: name, score, type: competitorHint ? 'competitor' : type, index: first.index, cued, theme: isTheme, caps };
 }
+
+/** Words that make a line a sentence or a request. A phrase without them names a subject. */
+const ASKING = /(?<!\p{L})(?:i|i'm|we|you|me|my|our|is|are|was|were|do|does|did|should|shall|can|could|will|would|may|might|how|what|what's|whats|why|when|where|who|which|need|want|help|tell|show|give|find|check|look|looking|track|brief|prep|prepare|preparing|meet|meeting|please|hello|hi|hey|thanks|compare|versus|vs|let|let's)(?!\p{L})/iu;
+/** What a general word adds is only an angle: "cloud demand" is still about cloud. */
+const ANGLE = /^(?:news|outlook|overview|industry|sector|market|markets|trends?|growth|demand|risks?|20\d\d)$/i;
+const contentWords = (text: string) => tokenize(text).filter((t) => !t.stop && !ANGLE.test(t.lower) && /\p{L}{2,}/u.test(t.text));
+
+/**
+ * The whole subject of a line about a topic. "Safety and risk of personal AI agents for shopping" is not about AI agents in general,
+ * and a page on those would answer a question nobody asked. A sentence keeps the short target: its question goes along separately.
+ */
+export function wholeTopic(raw: string, target: string): string {
+  const text = raw.normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/[\s?.!,;:]+$/, '');
+  const said = contentWords(text);
+  if (!/\p{L}/u.test(text) || text.length > 120) return target;
+  if (!target) return said.length >= 2 && said.length + 1 >= text.split(' ').length / 4 ? text : '';
+  if (ASKING.test(text.replace(/(?<!\p{L})(?:US|IT|AM|WHO)(?!\p{L})/gu, '')) || /[;?!"\n]/.test(text)) return target;
+  const rest = target ? text.replace(new RegExp(escape(target), 'i'), ' , ') : text;
+  return contentWords(rest).length > 0 ? text : target;
+}

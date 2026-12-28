@@ -5,7 +5,7 @@ import { midSentence } from '../lib/readout/words';
 import { type Goal, GOALS } from '../lib/readout/brief-copy';
 import { amountIn, changeIn, firstCause, handover, placesOf } from '../lib/readout/point';
 import { briefToMarkdown } from '../lib/readout/markdown';
-import type { EvidenceItem, PublicRecord, RunRecord, Said } from '../lib/types/contracts';
+import type { EvidenceItem, PublicRecord, Research, RunRecord, Said } from '../lib/types/contracts';
 import saved from './fixtures/briefs.json';
 
 /** Real runs of 26 December 2026, cut down to what a brief reads. */
@@ -535,4 +535,32 @@ test('praise is not a reason for growth', () => {
   const b = (why: string) => company([release(20, [['sales_reason', `Revenue increased 20%, driven by ${why}.`]])]);
   assert.doesNotMatch(text(b('continued strong execution in infrastructure')), /you credit/);
   assert.match(text(b('higher membership fees')), /you credit higher membership fees/);
+});
+
+const STUDY: Research = {
+  headline: 'Revenue grew while a shutdown waits', why: 'Sales rose 2.6%. A regulator wants more time.', unknown: 'Full-year results are not out.', made_at: '2026-12-28T00:00:00Z',
+  findings: ['a', 'b', 'c', 'd'].map((x, i) => ({ title: `Finding ${x}`, detail: `Detail ${x}.`, date: `2026-1${i % 3}-05`, tone: (['good', 'hard', 'ask'] as const)[i % 3], sources: [{ url: `https://www.${x}.example/page`, title: x }, { url: `https://${x}2.example/`, title: x }] })),
+  actions: [{ reader: 'anyone', label: 'Ask', text: 'Ask about it.' }, { reader: 'anyone', label: 'Check', text: 'Check it.' }, { reader: 'sell', label: 'Offer', text: 'Offer it.' }, { reader: 'buy', label: 'Hold', text: 'Hold off.' }],
+  watch: [{ text: 'Results come out', date: '2027-01-29', url: 'https://ir.example/' }],
+};
+test('the web study leads where records make no point, and only adds where they do', () => {
+  for (const r of all) {
+    const plain = buildBrief(r);
+    const b = buildBrief({ ...r, research: STUDY });
+    if (b.person) { assert.equal(b.study, null); continue; }
+    if (!b.topic && plain.sure) {
+      assert.deepEqual([b.study, b.headline, b.steps.length, b.web.length], ['adds', plain.headline, plain.steps.length, 4]);
+    } else {
+      assert.deepEqual([b.study, b.headline, b.changes.length, b.web.length, b.sure?.word], ['leads', STUDY.headline, 4, 0, 'Fair']);
+      assert.deepEqual(buildBrief({ ...r, research: STUDY }, 'sell').steps.map((s) => s.label), b.topic ? ['Ask', 'Check'] : ['Offer', 'Ask', 'Check']);
+      assert.ok(plain.changes.every((f) => b.more.some((m) => m.id === f.id)), 'what the records said is still on the page');
+    }
+    const text = briefToMarkdown(b, { ...r, research: STUDY });
+    for (const f of STUDY.findings) assert.ok(text.includes(f.title) && text.includes(f.sources[0].url));
+    assert.match(text, /AI/);
+  }
+});
+test('a damaged web study is left out and does not break the brief', () => {
+  const r = all[0];
+  for (const bad of [{}, { ...STUDY, findings: [{}] }, { ...STUDY, watch: null }]) assert.deepEqual(buildBrief({ ...r, research: bad as unknown as Research }), buildBrief(r));
 });

@@ -163,6 +163,8 @@ export interface ResolvedEntity {
   is_topic?: boolean;
   /** Several organisations go by this name, and nothing says which one was meant. */
   is_shared?: boolean;
+  /** The company this is a division or a brand of. */
+  parent?: string;
   /** Its page is about somebody, and people are not looked up here. */
   is_person?: boolean;
 }
@@ -193,6 +195,8 @@ export interface Mission {
   business_question: BusinessQuestion;
   horizon_days: HorizonDays;
   selected_dimensions: DimensionId[];
+  /** What the reader typed, when it says more than the target does. */
+  question?: string;
 }
 /** Internal mission_type == business_question. Never shown to users. */
 
@@ -395,6 +399,20 @@ export interface RunRecord {
   memory_before: EntityMemory;
   model: ModelRunResult;
   readout: Readout;
+  /** A cited web study, written by an AI. Added by the reader's browser once it arrives. */
+  research?: Research;
+}
+export interface ResearchSource { url: string; title: string }
+export interface ResearchFinding { title: string; detail: string; date: string | null; tone: 'good' | 'hard' | 'ask'; /** Never empty. The page that supports most of it comes first. */ sources: ResearchSource[] }
+export interface Research {
+  headline: string;
+  why: string;
+  findings: ResearchFinding[];
+  actions: Array<{ reader: 'anyone' | 'sell' | 'buy' | 'compete' | 'join'; label: string; text: string }>;
+  /** Only days ahead that a page states. */
+  watch: Array<{ text: string; date: string; url: string }>;
+  unknown: string;
+  made_at: string;
 }
 
 // ---------- Readout (plain language) ----------

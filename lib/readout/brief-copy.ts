@@ -13,7 +13,7 @@ export type FactKind =
   | 'sales_down' | 'sales_up' | 'sales_flat' | 'results' | 'profit_down' | 'profit_up' | 'profit_thin' | 'profit_back' | 'profit_swing' | 'loss' | 'restructuring' | 'writedown' | 'deal' | 'asset_deal' | 'cyber' | 'bankruptcy'
   | 'accounts' | 'control' | 'auditor' | 'ceo' | 'cfo' | 'board' | 'executive' | 'finance_role' | 'pay' | 'unread' | 'contracts_up' | 'contracts_down'
   | 'peers' | 'grants' | 'agencies' | 'winners' | 'ending' | 'trials' | 'recalls' | 'lobbying' | 'flaws' | 'mentions' | 'staffing'
-  | 'industry' | 'rule' | 'proposal' | 'notice' | 'interest' | 'interest_down';
+  | 'web' | 'industry' | 'rule' | 'proposal' | 'notice' | 'interest' | 'interest_down';
 
 /** Cautions that belong to a kind of fact. What a fact means for one company is worked out in point.ts. */
 export const SO_WHAT: Partial<Record<FactKind, string>> = {

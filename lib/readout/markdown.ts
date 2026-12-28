@@ -9,20 +9,22 @@ export function briefToMarkdown(b: Brief, r: RunRecord, reader?: string): string
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
   const day = (iso: string | null) => (iso ? `, ${iso.slice(0, 10)}` : '');
   const line = (l: Line) => `${link(l.text, l.url)} (${l.source}${day(l.date)})`;
-  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.names?.length && f.kind !== 'peers' && `${f.names.slice(0, 4).map((n) => `${n.url ? link(n.name, n.url) : n.name}${n.note ? ` (${n.note})` : ''}`).join('; ')}.`, f.quote && !f.title.includes(f.quote) && `“${f.quote}”`, f.soWhat && `So: ${f.soWhat}`, `(${link(f.source, f.url)}${day(f.published)})`].filter(Boolean).join(' ');
+  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.names?.length && f.kind !== 'peers' && `${f.names.slice(0, 4).map((n) => `${n.url ? link(n.name, n.url) : n.name}${n.note ? ` (${n.note})` : ''}`).join('; ')}.`, f.quote && !f.title.includes(f.quote) && `“${f.quote}”`, f.soWhat && `So: ${f.soWhat}`, `(${[`${link(f.source, f.url)}${day(f.published)}`, ...(f.also ?? []).map((s) => link(s.label, s.url))].join('; ')})`].filter(Boolean).join(' ');
   const news = section('Recent news', b.news.map(line));
   return [
     `# ${b.headline}`,
     b.shared && `Several companies are called ${b.name}. Check that this is the one you mean.\n`,
     b.typed && `Showing ${b.name} for “${b.typed}”.\n`,
-    `${b.name}, ${r.created_at.slice(0, 10)}\n`,
+    `${b.name}${b.parent ? `, part of ${b.parent}` : ''}, ${r.created_at.slice(0, 10)}\n`,
+    b.asked && `Asked: “${b.asked}”\n`,
     r.evidence_mode === 'demo' ? '> Example with a made-up company. Not real evidence.\n' : '',
     `${b.summary}\n`,
     // The same order as the page: without facts from records, the news comes first.
     section(reader && !b.topic ? `Do this (${reader.toLowerCase()})` : 'Do this', b.steps.map((x) => `**${x.label}:** ${x.text}`)),
     b.changes.length > 0 ? section('Why we say this', b.changes.map(fact)) : news,
-    b.sure && section('How sure we are', [`**${b.sure.word}:** ${b.sure.why}.`, `**We do not know** ${b.sure.unknown}`]),
-    section('Look again when', b.signs.map((x) => x.text)),
+    section('What else is going on (found on the web and written by an AI)', b.web.map(fact)),
+    b.sure && section('How sure we are', [`**${b.sure.word}:** ${b.sure.why}.`, ...(b.sure.unknown ? [b.study === 'leads' ? `**Still open:** ${b.sure.unknown}` : `**We do not know** ${b.sure.unknown}`] : [])]),
+    section('Look again when', b.signs.map((x) => `${x.text}${x.url ? ` (${link('source', x.url)})` : ''}`)),
     b.outlook && section(`What ${b.name} says comes next`, b.outlook.lines.map((x) => `“${x}” (${link('Results release', b.outlook!.url)}${day(b.outlook!.date)})`)),
     section('Key numbers', b.tiles.map((t) => `${t.label}: **${t.value}**${t.before ? `, ${t.before}` : ''}. ${t.period}.`)),
     b.changes.length > 0 && news,

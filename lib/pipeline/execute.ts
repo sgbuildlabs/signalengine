@@ -1,7 +1,7 @@
 import { defaultHttp, outcomeOf, resolveEntity, runAgents } from '@/lib/agents';
 import { pageFor } from '@/lib/agents/entity';
 import type { HttpClient } from '@/lib/agents/http';
-import { SOURCES } from '@/lib/catalog/sources';
+import { isCompany, SOURCES } from '@/lib/catalog/sources';
 import { runModelStack } from '@/lib/model-stack';
 import { buildReadout } from '@/lib/readout/build';
 import type {
@@ -46,6 +46,8 @@ export async function executeRun(input: {
   await emit('milestone', 'planning', `Working out where to look for ${mission.target}`, 0.03);
   const entity = await resolveEntity({ target: mission.target, targetType: mission.target_type, mode: input.evidenceMode, http: input.http && signal ? stoppable(input.http, signal) : input.http });
   if (entity.is_topic) mission = { ...mission, target_type: 'offering' };
+  // The page can start its web study now, next to the records and not after them.
+  await emit('milestone', 'resolved', `Found ${entity.name}`, 0.05, null, { entity, topic: !isCompany(mission.target_type) });
   checkpoint();
 
   let finished = input.done?.length ?? 0;

@@ -208,6 +208,9 @@ function isAbout(p: Page, legalName: string): boolean {
   return legal.length > 1 || /[,;:]$/.test(first) || !/^\p{Lu}/u.test(next) || nameTokens(`x ${next}`).length === 1 || /^(?:ASA|AB|S\.p\.A|Oyj|KGaA|A\/S)\b/.test(next);
 }
 /** "General Electric was a conglomerate": not a description of a company that files accounts today. */
+const PART_OF = /\b(?:is|are) (?:[^.]{0,80}?\b)?(?:division|subsidiary|business unit|unit|arm|segment|brand) of (?:the )?((?:\p{Lu}[\p{L}\p{N}&'’-]*(?:\.com)?)(?: (?:(?:of|and|&) )?\p{Lu}[\p{L}\p{N}&'’-]*)*)/u;
+/** The company a page says its subject belongs to today. */
+const parentOf = (p: Page): string | null => PART_OF.exec(summaryOf(p) ?? '')?.[1] ?? null;
 const isPast = (p: Page) => /\b(?:is|are|was|were)\b/.exec(summaryOf(p) ?? '')?.[0].startsWith('w') ?? false;
 
 /** | separates titles and #<>[]{} are illegal in them; / and : would reach other namespaces or subpages. */
@@ -300,6 +303,8 @@ export async function findWikipediaPage(target: string, targetType: TargetType, 
     const subject = pickTitle(typed, (await askWikipedia({ generator: 'search', gsrsearch: `"${typed}"`, gsrlimit: '8', gsrnamespace: '0' }, http, signal)).pages ?? [], false);
     if (subject && nameTokens(typed).length > 1) return { title: null, description: null, topic: subject, exists: true, direct: false };
   }
+  // "Verizon Business is a division of Verizon Communications" is about an organization, whatever else its page looks like.
+  if (company && own && plausible(own, false) && parentOf(own)) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true };
   return company && own && plausible(own, false) && own.pageprops?.['wikibase-shortdesc'] ? { title: null, description: summaryOf(own), topic: own.title, exists, direct: false } : { ...NO_PAGE, exists };
 }
 export const findWikipediaTitle = async (...args: Parameters<typeof findWikipediaPage>) => (await findWikipediaPage(...args)).title;
@@ -465,6 +470,8 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
     // Not when the list of companies could not be read: "Target" would become a goal.
     if (page.topic && !company && !/^(?:city|county|town|state|village|borough|commonwealth|department|ministry|port|university) of\b/i.test(typed) && targetType === 'client' && (rows.length > 0 || !headers)) { entity.is_topic = true; entity.wikipedia_title = page.topic; }
     if (entity.wikipedia_title) entity.description = page.description;
+    const parent = !company && !entity.is_topic && isCompany(targetType) ? PART_OF.exec(page.description ?? '')?.[1] : null;
+    if (parent && !sameWords(parent, entity.name)) entity.parent = parent;
   }
   // "Meta Platforms" shown as "Meta" needs no explanation; "microsft" shown as "Microsoft" does.
   if (!startsWithTokens(nameTokens(typed), nameTokens(entity.name)) && !sameWords(typed, entity.name)) entity.typed = typed;

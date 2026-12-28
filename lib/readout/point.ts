@@ -25,7 +25,7 @@ export type Diagnosis =
   /** No figures of its own to read, but public records about it. */
   | 'public_money' | 'record';
 
-export interface Sign { text: string; date: string | null }
+export interface Sign { text: string; date: string | null; /** The page that states the day. */ url?: string }
 export interface Sure { word: 'Solid' | 'Fair' | 'Thin'; why: string; reading: string; unknown: string }
 export interface Point { id: Diagnosis; headline: string; facts: Fact[]; sure: Sure; signs: Sign[] }
 

@@ -4,11 +4,11 @@ import type { Tile } from '@/lib/readout/brief';
 export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** Always a sign, a word and a colour, so none of them has to carry the meaning alone. */
-export function Tag({ tone, topic = false }: { tone: Tone; topic?: boolean }) {
+export function Tag({ tone, topic = false, label }: { tone: Tone; topic?: boolean; label?: string }) {
   return (
     <span className={`tag ${tone}`}>
       <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r={tone === 'ask' ? 5.5 : 7} />{tone !== 'ask' && <path d={tone === 'good' ? 'M7 3.800v6.400M3.800 7h6.400' : 'M3.800 7h6.400'} />}</svg>
-      {(topic ? TOPIC_TONE_LABEL : TONE_LABEL)[tone]}
+      {label ?? (topic ? TOPIC_TONE_LABEL : TONE_LABEL)[tone]}
     </span>
   );
 }

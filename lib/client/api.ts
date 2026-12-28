@@ -1,9 +1,9 @@
 import type { AppConfig } from '@/lib/client/config';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
-import type { EvidenceMode, Mission, Role, RunEvent, RunRecord, RunStatus } from '@/lib/types/contracts';
+import type { EvidenceMode, Mission, Research, ResolvedEntity, Role, RunEvent, RunRecord, RunStatus } from '@/lib/types/contracts';
 import type { IntentResult } from '@/lib/llm/intent-rules';
 import type { Headline } from '@/lib/agents/headlines';
-import { deleteLocalSubject, localMemory, localRuns, saveLocalRun } from './history';
+import { attachResearch, deleteLocalSubject, localMemory, localRuns, saveLocalRun } from './history';
 
 export class ApiError extends Error {
   constructor(message: string, public status = 0) { super(message); }
@@ -32,6 +32,15 @@ export const parseIntentRemote = async (text: string, role: Role, signal?: Abort
 
 /** Headlines from our server's news service. answered is false when it is not set up or did not reply. */
 export const getHeadlines = async (name: string, topic: boolean, signal: AbortSignal, ticker?: string | null): Promise<{ headlines: Headline[]; answered: boolean }> => (await post('/api/news', { name, topic, ticker }, signal)).json();
+
+/** `available` is false when the site has no key for it or has used up its day. */
+export interface Study { research: Research | null; available: boolean }
+/** A cited web study of what the records resolved. Costs money on every call, so it is asked for once per brief. */
+export const getResearch = async (entity: ResolvedEntity, topic: boolean, question: string | undefined, signal?: AbortSignal): Promise<Study> => (await post('/api/research', {
+  name: entity.name.slice(0, 200), topic, legal_name: entity.legal_name?.slice(0, 200), description: entity.description?.slice(0, 1_500), question,
+}, signal)).json();
+/** Keeps it with the brief in this browser. With accounts, it lasts as long as the page is open: nothing found on the web is stored on our side. */
+export const keepResearch = (config: AppConfig, runId: string, research: Research) => { if (config.storage === 'browser') attachResearch(runId, research); };
 
 export interface RunInput { mission: Mission; evidenceMode: EvidenceMode; onEvent(e: RunEvent): void; signal: AbortSignal }
 

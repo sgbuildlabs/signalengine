@@ -341,3 +341,12 @@ test('initials, inverted names and brand names lead to the registered company', 
     .map(([ticker, cik_str, title]) => ({ ticker, cik_str, title }) as { ticker: string; cik_str: number; title: string });
   for (const [typed, ticker] of [['Honeywell', 'HON'], ["O'Reilly Automotive", 'ORLY'], ['D.R. Horton', 'DHI'], ['J.B. Hunt', 'JBHT'], ['VF Corp', 'VFC'], ['Gaming and Leisure Properties', 'GLPI'], ['Lululemon', 'LULU']] as const) assert.equal(matchCompany(typed, rows)?.ticker, ticker, typed);
 });
+
+test('a division of a company is an organization, and its page names the parent', async () => {
+  const pages = (title: string, extract: string, desc: string) => (u: URL): unknown => (u.hostname === 'www.sec.gov' ? { ...rows }
+    : u.hostname === 'en.wikipedia.org' ? { query: { pages: [{ ns: 0, title, extract, pageprops: { 'wikibase-shortdesc': desc } }] } } : new Response('', { status: 404 }));
+  const verizon = await resolved('Verizon Business', 'client', pages('Verizon Business', 'Verizon Business is a division of Verizon Communications based in Basking Ridge, New Jersey, that provides services and products.', 'Division of Verizon'));
+  assert.deepEqual([verizon.is_topic, verizon.parent, verizon.cik], [undefined, 'Verizon Communications', null]);
+  const unit = await resolved('Kilogram Test', 'client', pages('Kilogram Test', 'The kilogram test is a unit of mass in the metric system.', 'Unit of mass'));
+  assert.equal(unit.parent, undefined);
+});

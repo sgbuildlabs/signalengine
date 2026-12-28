@@ -2,6 +2,7 @@ import { isCompany, SOURCES, TOO_SHORT } from '@/lib/catalog/sources';
 import type { EvidenceItem, HistoryPoint, RunRecord, SourceId } from '@/lib/types/contracts';
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
+import { readable, webFacts, webSigns, webSteps, webSure } from './web';
 import { DAY, day, midSentence, money, pct, possessive, rise, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
 import { amountIn, lastYear, stillAhead, learn, pointOf, said, type Sign, type Sure } from './point';
@@ -28,8 +29,12 @@ export interface Fact {
   /** What it means for this name in particular, or a caution. Never a line that would fit any other. */
   soWhat: string | null;
   source: string;
-  /** The record it was read from, whatever its label says. */
-  by: SourceId;
+  /** The record it was read from, whatever its label says. WEB: a page the web study cites. */
+  by: SourceId | 'WEB';
+  /** Other pages that say the same. */
+  also?: Array<{ label: string; url: string }>;
+  /** Replaces the usual word next to the sign. */
+  tag?: string;
   url: string;
   date: string | null;
   /** What stretch of time a figure covers. Missing for announcements. */
@@ -88,6 +93,13 @@ export interface Brief {
   /** What to do with it. The only part that depends on why the reader is looking. */
   steps: Step[];
   sure: Sure | null;
+  /** `leads`: the headline, the steps and the facts come from the web study. `adds`: they come from records and `web` stands next to them. */
+  study: 'leads' | 'adds' | null;
+  web: Fact[];
+  /** What the reader asked, when it is more than the name. */
+  asked: string | null;
+  /** The company this belongs to. */
+  parent: string | null;
   signs: Sign[];
   /** What the company says will come next, word for word. */
   outlook: { lines: string[]; url: string; date: string | null } | null;
@@ -628,7 +640,11 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const reader = learn(r, name, facts, now);
   const point = topic ? null : pointOf(reader, facts, now);
   const subject = topic ? topicPoint(name, facts, now) : null;
-  const found = point ?? subject;
+  // Figures a company has filed come before anything an AI read. Where they lead to no point, the web study makes it.
+  const study = person ? null : readable(r.research);
+  const leads = !!study && !point;
+  const web = study ? webFacts(study, topic) : [];
+  const found = point ?? (study ? { headline: study.headline, facts: web, sure: webSure(study), signs: webSigns(study) } : subject);
   const changes = found?.facts ?? facts.filter((f) => f.points >= MIN_ROW).slice(0, MAX_ROWS);
   const more = facts.filter((f) => !changes.some((c) => c.id === f.id)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   const [quietHeadline, quietSummary] = person ? [`${name} is a person`, 'We report on companies, industries and topics, not on people. Try the company they work for.'] : openingOf(r, name, topic, coverage, failed, figures, facts);
@@ -636,8 +652,8 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   // A company that reports once a year, or late, can have had a different year since.
   const old = changes.find((f) => f.period && f.date && isOld(f.date, now));
   const warning = old && `${old.period === 'year' ? 'These are yearly figures.' : `These figures are from the quarter to ${day(old.date!)}, the newest we could read.`} Check recent news for what has happened since.`;
-  const summary = !found ? quietSummary : [`${found.sure.reading[0].toUpperCase()}${found.sure.reading.slice(1)}`, ...(warning ? [warning] : [])].join(' ');
-  const steps = point ? stepsFor(point, reader, goal, now) : subject?.steps ?? [];
+  const summary = !found ? quietSummary : leads ? study!.why : [`${found.sure.reading[0].toUpperCase()}${found.sure.reading.slice(1)}`, ...(warning ? [warning] : [])].join(' ');
+  const steps = point ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
   const results = r.evidence.find((e) => e.event === '2.02');
   const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook').map((x) => x.text).slice(0, 3);
 
@@ -661,13 +677,13 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const noFigures = !topic && answered.includes('EDGAR') && !figures;
   const latin = /\p{Script=Latin}/u.test(name);
   const unlisted = !topic && edgarStatus(r) === 'no_data' && !isRegistered(r);
-  const gap = noFigures ? (coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
+  const gap = leads ? (unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.` : null) : noFigures ? (coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
     : unlisted && !latin ? 'Try its name in English letters, or its ticker, like $NKE.'
       : unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.`
         : unlisted && coverage !== 'not_found' && !about?.text && !isPublicBody(r) && !/renamed or no longer listed/.test(summary) ? 'It may be private, foreign, renamed or no longer listed. If its shares trade in the US, try the ticker, like $NKE.' : null;
 
   // What the page shows, not what a source sent: a figure on the whole economy is not something about this name.
-  const shown = new Set<SourceId>([...changes, ...more.filter((f) => f.points > 0)].map((x) => x.by));
+  const shown = new Set<Fact['by']>([...changes, ...more.filter((f) => f.points > 0)].map((x) => x.by));
   if (around.length > 0) shown.add('SECTOR');
   if (news.some((l) => l.source === provider('HACKERNEWS'))) shown.add('HACKERNEWS');
   const uses = (id: SourceId) => id === 'EDGAR' || (id === 'WIKIMEDIA' && about !== null) || (id === 'GDELT' && news.some((l) => l.source !== provider('HACKERNEWS')))
@@ -677,9 +693,9 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   /** The SEC knows a registered company, even when it holds nothing we can use. */
   const knownThere = (id: SourceId) => id === 'EDGAR' && isRegistered(r);
   return {
-    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, steps, sure: found?.sure ?? null, signs: found?.signs ?? [], outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
+    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, steps, sure: found?.sure ?? null, signs: found?.signs ?? [], study: study ? (leads ? 'leads' : 'adds') : null, web: leads ? [] : web, asked: r.mission.question && r.mission.question.toLowerCase() !== name.toLowerCase() ? r.mission.question : null, parent: r.entity.parent ?? null, outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
     filing: noFigures && newest ? { ...line(newest), text: newest.title.replace(/^.*?: /, '') } : null,
-    recheck: !notConnected(r) && (coverage === 'unanswered' || failed.some((id) => id === 'EDGAR' || (id === 'WIKIMEDIA' && !about?.text) || (id === 'USASPENDING' && !topic) || (topic && TOPIC_SOURCES.includes(id)))),
+    recheck: !notConnected(r) && ((coverage === 'unanswered' && !leads) || failed.some((id) => id === 'EDGAR' || (id === 'WIKIMEDIA' && !about?.text) || (id === 'USASPENDING' && !topic) || (topic && !leads && TOPIC_SOURCES.includes(id)))),
     sources: { tooShort, used: answered.filter(uses), other: [...answered.filter((id) => !uses(id)), ...nothing.filter(knownThere)], empty: nothing.filter((id) => !knownThere(id) && id !== 'SECTOR'), failed, noIndustry: nothing.includes('SECTOR') },
     newsUrl: `https://news.google.com/search?${new URLSearchParams({ q: `"${name}" when:30d` })}`,
   };

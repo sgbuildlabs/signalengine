@@ -5,7 +5,7 @@ import { shortDate } from './parts';
 import { SearchBox } from './search-box';
 
 export const EXAMPLE = 'Northwind Retail';
-const TRY = ['Nike', 'Mayo Clinic', 'JPMorgan', 'Cybersecurity', 'Quantum computing'];
+const TRY = ['Nike', 'Verizon Business', 'Mayo Clinic', 'Cybersecurity', 'Safety of AI shopping agents'];
 
 export const sameSubject = (a: RunRecord, b: RunRecord) => a.mission.target.toLowerCase() === b.mission.target.toLowerCase() && a.evidence_mode === b.evidence_mode;
 
@@ -20,7 +20,7 @@ export function Home({ recent, busy, problem, savedOn, onSearch, onExample, onOp
       <h1>What are you looking into?</h1>
       <SearchBox large value="" busy={busy} problem={problem} onSubmit={onSearch} />
       <p className="agree">By looking up a name you agree to the <Link href="/terms">terms and privacy page</Link>. Not for looking up private people.</p>
-      <p className="sub">A name is enough. You get one page: the point, what to do about it, and the facts behind it, with a link to every source.</p>
+      <p className="sub">A name or a question. You get one page: the point, what to do about it, and the facts behind it, with a link to every source. It takes about a minute.</p>
       <ul className="try" aria-label="Names to try">
         {TRY.map((t) => <li key={t}><button type="button" onClick={() => onSearch(t)} disabled={busy}>{t}</button></li>)}
         <li><button type="button" className="muted" onClick={onExample} disabled={busy}>See an example brief</button></li>
