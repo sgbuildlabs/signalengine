@@ -50,6 +50,10 @@ export interface Fact {
   /** "Nike’s sales fell 11%" to start a headline, "its sales fell 11%" to continue one. */
   lead: string | null;
   follow: string | null;
+  /** For a change at the top, from the filing's own words: made to go, gone at once, or arranged ahead. null: it does not say. */
+  how?: 'forced' | 'sudden' | 'planned' | null;
+  /** Who takes over, when the filing names one. `interim`: only for now. */
+  successor?: { name: string; interim: boolean } | null;
   /** Growth on a year earlier, in percent, and when: "last quarter". */
   change?: number;
   when?: string;

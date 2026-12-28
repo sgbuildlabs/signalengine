@@ -421,7 +421,7 @@ export function factsInReport(xml: string, filed: string): (tag: string) => Reco
   };
 }
 
-const FIGURE_LABEL: Record<Figure['kind'], string> = { sales: 'Sales', operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', contracts: 'US government contracts', backlog: 'Signed work still to be delivered', gross_profit: 'Gross profit', net_result: 'Net result' };
+const FIGURE_LABEL: Record<Figure['kind'], string> = { sales: 'Sales', operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', contracts: 'US government contracts', backlog: 'Signed work still to be delivered', gross_profit: 'Gross profit', net_result: 'Net result', research_cost: 'Research cost', overhead_cost: 'Overhead cost' };
 const monthYear = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export const amount = (n: number, currency: string) => new Intl.NumberFormat('en-US', { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(n);
 function figureEvidence(kind: Figure['kind'], pair: ReturnType<typeof yearPair>, period: Figure['period'], currency: string, name: string, url: string): EvidenceItem[] {
