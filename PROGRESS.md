@@ -119,7 +119,7 @@ Two searches by the owner came back empty: "Verizon Business" and "Safety and ri
 - One study per brief from Parallel's Responses API, "medium" effort, $0.05 a request, 35 to 45 seconds (`lib/agents/research.ts`). A second request is made only when the first fails within 30 seconds, never a third. A brief costs $0.05 as a rule and $0.102 at most, news included. `RESEARCH_PER_DAY` (200) limits each running copy of the server.
 - The study leads for topics, questions, divisions and unlisted names. For a listed company with a point from its filings, the filings lead and the study stands below.
 - A finding without a cited page is dropped. So are past, missing and weekend "results" dates, and anything on a private person. It is never called Solid, and the page says an AI wrote it.
-- We check that a page was cited, not that it says the same. By hand, 8 findings were compared with five of their pages. All figures matched.
+- We check that a page was cited, not that it says the same. By hand, 8 findings were compared with their six pages. The figures matched; one supporting sentence (ACCC on scam products) was not in the text we could fetch.
 - Kept only in the reader's browser, because Parallel's terms do not allow one person's results to be stored and shown to another. With accounts on, a study lasts as long as the page is open.
 - This replaces the M19 decision that all wording comes from fixed rules.
 
