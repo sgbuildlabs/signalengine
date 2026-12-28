@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 
@@ -20,6 +21,7 @@ export function SignIn() {
         <label htmlFor="email">Work email</label>
         <input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <button className="pri" disabled={state === 'sending'}>{state === 'sending' ? 'Sending…' : 'Email me a link'}</button>
+        <p>By signing in you agree to the <Link href="/terms">terms and privacy page</Link>.</p>
         {state === 'failed' && <p role="alert">We could not send that link. Check the address and try again.</p>}
       </>}
     </form></main>

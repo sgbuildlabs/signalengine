@@ -214,3 +214,17 @@ test('without facts from records the news leads, and nothing is called quiet', a
   await expect(page.locator('.questions')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Look up “northwnd” as a topic instead' })).toBeVisible();
 });
+
+test('the terms are one step from the search, and every page carries the notices the data services require', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.legal')).toContainText('This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.');
+  await expect(page.locator('.legal')).toContainText('This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.');
+  await expect(page.locator('.legal')).toContainText('BLS.gov cannot vouch for the data');
+  await page.getByText('By looking up a name you agree to the terms and privacy page.').getByRole('link').click();
+  await expect(h1(page)).toHaveText('Terms and privacy');
+  await expect(page.getByText('you also agree to be bound by the FRED® API Terms of Use')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your privacy' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('link', { name: 'Signal Engine' }).click();
+  await expect(box(page)).toBeVisible();
+});

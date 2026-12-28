@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { RunRecord } from '@/lib/types/contracts';
 import { buildBrief } from '@/lib/readout/brief';
 import { shortDate } from './parts';
@@ -18,6 +19,7 @@ export function Home({ recent, busy, problem, savedOn, onSearch, onExample, onOp
     <div className="home">
       <h1>Who or what are you looking into?</h1>
       <SearchBox large value="" busy={busy} problem={problem} onSubmit={onSearch} />
+      <p className="agree">By looking up a name you agree to the <Link href="/terms">terms and privacy page</Link>.</p>
       <p className="sub">A name is enough. You get one page: what changed, what it usually means and what to ask, with a link to every source.</p>
       <ul className="try" aria-label="Names to try">
         {TRY.map((t) => <li key={t}><button type="button" onClick={() => onSearch(t)} disabled={busy}>{t}</button></li>)}
