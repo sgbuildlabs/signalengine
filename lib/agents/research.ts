@@ -58,6 +58,7 @@ export function researchRequest(s: ResearchSubject, now: Date) {
         : 'Report on this organization itself: results, large contracts, leadership, restructuring, products, prices, incidents, legal cases, competitors.',
     s.topic ? '' : 'If it is a division or a brand, report on it and not on its parent. Where only a figure for the parent exists, say that it is the parent’s.',
     'Use what is new in the last 12 months, newest and weightiest first. Prefer company releases, filings, regulators, courts, standards and research papers, then major news. Avoid aggregators, share tips and marketing pages.',
+    'Rank a finding by how far its source can be trusted. The headline must rest on the strongest sources. Where a study is small, a preprint or not reviewed, say so and give its size. Leave out self-published experiments.',
     'State only what a source says. Cite a source for every finding. Never invent or estimate a figure, a date or a name.',
     s.topic ? '' : 'Every action is for a person outside the organization. Never tell them to do its own work or to question its internal staff.',
     'Write in plain US English, without jargon, filler, praise or advice on investing.',

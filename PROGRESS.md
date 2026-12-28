@@ -113,6 +113,16 @@ Review of the output (28 Dec 2026): four readers gave 60 comments on 40 live bri
 - Contracts are looked up in the register, under the legal name. SpaceX went from nothing to $3.9B. Parent registrations are never used: they change, and count companies twice. A total far from the register is left out.
 - Left as they are: Netflix's one-off expense a year ago is not taken out, and some fact cards have no date.
 
+## M20 - Cited web research on every brief (28 Dec 2026)
+Two searches by the owner came back empty: "Verizon Business" and "Safety and risk of personal AI agents for shopping". A line about US IT services showed while loading. Budget set by the owner: about $0.10 a run.
+- Causes. The division was read as a topic, so no company source was asked. The question was cut to "AI agents". Records alone say little about divisions, private firms and questions. The loading page showed figures on the economy as if they were findings.
+- One study per brief from Parallel's Responses API, "medium" effort, $0.05 a request, 35 to 45 seconds (`lib/agents/research.ts`). A second request is made only when the first fails within 30 seconds, never a third. A brief costs $0.05 as a rule and $0.102 at most, news included. `RESEARCH_PER_DAY` (200) limits each running copy of the server.
+- The study leads for topics, questions, divisions and unlisted names. For a listed company with a point from its filings, the filings lead and the study stands below.
+- A finding without a cited page is dropped. So are past, missing and weekend "results" dates, and anything on a private person. It is never called Solid, and the page says an AI wrote it.
+- We check that a page was cited, not that it says the same. By hand, 8 findings were compared with five of their pages. All figures matched.
+- Kept only in the reader's browser, because Parallel's terms do not allow one person's results to be stored and shown to another. With accounts on, a study lasts as long as the page is open.
+- This replaces the M19 decision that all wording comes from fixed rules.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.
