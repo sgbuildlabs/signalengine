@@ -61,3 +61,35 @@ test('sentences broken over lines are put back together', () => {
   assert.equal(resultQuote('Net revenues were $18.68 billion for the third quarter of 2026, 23% higher than'), null);
   assert.match(itemQuote('Item 5.02\nOn May 1, 2026, Jane Doe told the\nGovernance Committee of the Board that she would retire from the Board and will not be nominated.', '5.02')!, /^On May 1/);
 });
+
+const item = (code: string, ...lines: string[]) => itemQuote(`Item ${code} Heading\n${lines.join('\n')}\nItem 9.01 Exhibits`, code);
+test('who comes or goes is quoted before pay, terms and riders', () => {
+  const news = 'On May 1, 2026, John Roe, Chief Financial Officer of Example Holdings, Inc., notified the Company of his decision to resign, effective June 30, 2026.';
+  for (const other of [
+    'Mr. Roe’s separation will be treated as a “Qualifying Termination” under the Severance Plan.',
+    'Subject to the terms and conditions of the Retirement Agreement, Mr. Roe will continue employment through the Retirement Date.',
+    'As of the date of this Current Report, the Compensation Committee has not determined any changes to Ms. Poe’s compensation in connection with her appointment as Chief Financial Officer.',
+    'Under the Separation Agreement, Mr. Roe will continue to receive his current base salary until he leaves.',
+    'In connection with Ms. Poe’s appointment as Interim Chief Financial Officer her base salary was increased to $700,000.',
+    'Mr. Roe’s resignation from the Company is not due to any disagreement with the Company or the Board.',
+  ]) {
+    assert.ok(item('5.02', other, news)?.startsWith(news), other);
+    assert.ok(item('5.02', news, other)?.startsWith(news), other);
+  }
+  // With no move in it, pay is the news.
+  assert.match(item('5.02', 'On May 1, 2026, the Compensation Committee approved a retention award of $5 million for Jane Doe, Chief Executive Officer.')!, /retention award/);
+  // An initial at the end of a line does not end the sentence.
+  assert.match(item('5.02', 'On May 1, 2026, the Board of Directors appointed Dr. John M.', 'Roe as a director of the Company.')!, /John M\. Roe as a director/);
+});
+test('a date the filing defines goes with the quote that uses its name', () => {
+  const q = item('5.02', 'On May 1, 2026, Example Corp announced a change that takes place on July 1, 2026 (the “Transition Date”).', 'Jane Doe was appointed Chief Executive Officer, effective as of the Transition Date.');
+  assert.match(q!, /as of the Transition Date \[July 1, 2026\]/);
+  assert.match(item('5.02', 'Jane Doe was appointed Chief Executive Officer, effective as of the Transition Date.')!, /as of the Transition Date\.$/);
+});
+test('a finished sale or split is quoted before what the business once was', () => {
+  const news = 'On June 1, 2026, Example Corp completed the spin-off of Sample Freight, Inc. into an independent company.';
+  assert.ok(item('2.01', 'Immediately prior to the consummation of the Spin-Off, Sample Freight was a wholly owned subsidiary of the Company.', news)?.startsWith(news));
+});
+test('a plan is quoted by its size, not by savings told before', () => {
+  assert.match(item('2.05', 'The Company has previously communicated that it is pursuing $2 billion in cost savings.', 'The Company will close 40 stores and expects charges of $90 million.')!, /^The Company will close 40 stores/);
+});
