@@ -117,7 +117,8 @@ export const CLAIMS: Claim[] = [
 export const CONDUCT = /violat\w+ of [^.;]{0,60}(?:code|polic)|misconduct|code of (?:business )?conduct/i;
 
 export interface Violation { rule: string; at: string; text: string }
-export const sentencesOf = (text: string) => text.split(/(?<=[.?!][”"]?)\s+(?=[\p{Lu}“])/u);
+/** The stop in "U.S.", "John J." and "Bros." ends no sentence. */
+export const sentencesOf = (text: string) => text.split(/(?<=[.?!][”"]?)(?<!(?<![\p{L}\d])(?:(?:\p{Lu}\.)*\p{Lu}|Bros|St|Dr|Mr|Ms|Mrs|Jr|Sr|vs|No)\.)\s+(?=[\p{Lu}“])/u);
 /** What the company said is its own, except in the steps, where the quotation is what we tell the reader to say. */
 const ours = (text: string, at: string) => (at.startsWith('step') ? text : text.replace(/“[^”]*”/g, '“…”'));
 const QUOTES = new Set(['it says why', 'where, not why']);
@@ -141,6 +142,7 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
     ...page.steps.map((s): [string, string] => [`step ${s.label}`, s.text]), ...page.signs.map((s): [string, string] => ['sign', s.text]), ['sure', page.sure?.ours.why], ['unknown', page.sure?.unknown]];
   for (const [at, text] of texts) if (text) for (const s of sentencesOf(text)) {
     for (const rule of broken(s, k, { id, facts: page.changes, at, day })) add(rule, at, s);
+    if (!['card', 'unknown'].includes(at) && wordCount(s) < 3) add('a piece of a sentence', at, s);
     if (at !== 'card' && wordCount(s.replace(/“[^”]*”/g, '')) > 20) add('at most 20 words', at, s);
   }
   // Pairs that cannot both be true, and things that must not be missing.

@@ -25,7 +25,7 @@ const NEARLY_ALL = 0.95;
 const HEAD_OFFICE = 'Head office and other';
 const ELSE = 'Everything else';
 /** Kinds of accounting and words for "most of it". They name no business. */
-const GENERIC = /^(?:(?:net )?(?:sales|revenues?) (?:of|from) )?(?:products?|services?|products? and services?(?: other)?|(?:products?|services?|sales)(?: revenues?)? and other(?: operating)?(?: revenues?)?|equipment|goods|sales|sales and services|operating|primary|core|(?:all )?other(?: income)?|(?:equity |net )?(?:income|earnings) (?:from|of|in) (?:equity )?affiliates|(?:net )?interest(?: income)?|(?:grants?|collaborations?|contracts?)(?: revenue)?|contracts? with customers)$/i;
+const GENERIC = /^(?:(?:net )?(?:sales|revenues?) (?:of|from) )?(?:products?|services?|products? and services?(?: other)?|(?:products?|services?|sales)(?: revenues?)? and other(?: operating)?(?: revenues?)?|equipment|goods|sales|sales and services|operating|primary|core|(?:all )?other(?: income)?|(?:equity |net )?(?:income|earnings) (?:from|of|in) (?:equity )?affiliates|(?:net )?interest(?: income)?|(?:grants?|collaborations?|contracts?)(?: revenue)?|contracts? with customers|.* by .*(?:type|category|class|source))$/i;
 /** What a company itself calls the remainder. */
 const CORPORATE = /^(?:unallocated |general )?corporate(?:[ ,&]+(?:and|all|others?|unallocated|items?|eliminations?|reconciling))*$/i;
 const LEFTOVER = /^(?:all )?others?(?: (?:operating|segments?|businesses|activities|products?|services?|and eliminations))*$/i;

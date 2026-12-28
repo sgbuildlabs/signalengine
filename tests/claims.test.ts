@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildBrief, type Fact, shownFacts } from '@/lib/readout/brief';
 import type { Goal } from '@/lib/readout/brief-copy';
-import { broken, checkClaims, CLAIMS, type Ctx, keep, topJob, type Violation } from '@/lib/readout/claims';
+import { broken, checkClaims, CLAIMS, type Ctx, keep, sentencesOf, topJob, type Violation } from '@/lib/readout/claims';
 import { diagnose, type Known, learn } from '@/lib/readout/point';
 import { contact } from '@/lib/readout/steps';
 import { wordCount } from '@/lib/readout/words';
@@ -195,4 +195,8 @@ test('an adviser to the chief executive is not the chief executive, and neither 
   assert.equal(job('ceo', 'Acme terminated John Doe from his role as Chief Executive Officer—Americas.'), false);
   assert.equal(job('ceo', 'Jane Roe, Chief Executive Officer of the Company, will retire.'), true);
   assert.equal(job('cfo', 'The Board appointed Jane Roe, Assistant to the Chief Executive Officer, as Chief Financial Officer.'), true);
+});
+
+test('the stop of an abbreviation ends no sentence', () => {
+  assert.deepEqual(sentencesOf('Net profit fell 68%. Express U.S. Domestic brought in $1.32B. John J. Morris takes over from St. Clair.'), ['Net profit fell 68%.', 'Express U.S. Domestic brought in $1.32B.', 'John J. Morris takes over from St. Clair.']);
 });

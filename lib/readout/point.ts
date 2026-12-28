@@ -687,7 +687,7 @@ const UNKNOWN: Record<Diagnosis, (k: Known) => string> = {
 
 /** One thing that would back the reading and one that would turn it, each with a date when there is one. */
 function signsOf(id: Diagnosis, k: Known): Sign[] {
-  const results = `Next results${k.nextAbout ? ` around ${k.nextAbout}` : ''}`;
+  const results = k.nextAbout ? `Next results around ${k.nextAbout}` : 'When the next results come out';
   const two = (yes: string, no: string): Sign[] => [{ text: `${results}. ${yes}`, date: k.next }, { text: no, date: null }];
   /** What the company itself expects is a better yardstick than what happened last time. */
   const forecast = k.forecast ? 'Compare them with its own forecast, quoted on this page.' : null;
