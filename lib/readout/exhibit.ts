@@ -3,7 +3,7 @@ import type { Fact } from './brief';
 import type { Tone } from './brief-copy';
 import { ahead, behind, keep, splitFits } from './claims';
 import { allParts, onceLine, partsLine, restName, restOf } from './explain';
-import { cutLine, dealLine, type Diagnosis, elsewhere, even, type Known, mover, oddLine, slowLine } from './point';
+import { cutLine, dealLine, type Diagnosis, elsewhere, even, type Known, mover, oddLine, paceLine, slowLine } from './point';
 import { DAY, grew, midSentence, money, moneyPair, monthYear, pct, signed } from './words';
 
 /** The one chart of a page: the numbers behind the headline, picked by what explains most. */
@@ -76,11 +76,10 @@ export function exhibitOf(_r: RunRecord, id: Diagnosis | null, k: Known, facts: 
   const hidden = x && facts.find((f) => f.id === x.stands);
   if (!x) return null;
   // The card it replaces may hold a warning. It moves under the title.
-  const middle = hidden?.kind === 'peers' && k.peers ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
-  const twice = hidden?.kind === 'peers' && /market does not explain|is the market/.test(summary);
+  const middle = hidden?.kind === 'peers' && k.peers && !summary.includes('The middle company in its field') ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
   // The card on net profit already names what left.
   const named = facts.some((f) => f.id === 'net' && f.soWhat?.includes(dealLine(k) ?? '–'));
-  const extra = hidden && !alone ? [middle, !named && k.deal?.what === 'left' && dealLine(k), x.form === 'rows' && id !== 'slow' && slowLine(k), oddLine(k), !twice && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t)) : [];
+  const extra = hidden && !alone ? [middle, !named && k.deal?.what === 'left' && dealLine(k), x.form === 'rows' && id !== 'slow' && (slowLine(k) ?? paceLine(k)), oddLine(k), hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t)) : [];
   // The steps speak of these cuts, so they stand somewhere on the page.
   const cuts = cutLine(k);
   if (cuts && !summary.includes(cuts)) extra.push(cuts);
@@ -92,9 +91,8 @@ function growthTitle(k: Known, now: number, yearAgo: number, before: number): st
   const level = (v: number) => `${v < 0 ? '−' : ''}${pct(v)}`;
   if (k.slowing) return `Growth slowed to ${level(now)}, from ${level(k.slowing.from)} ${k.slowing.when}`;
   if (Math.abs(now - yearAgo) < 1 && Math.abs(now - before) < 3) return `Growth is about where it was a year ago, at ${level(now)}`;
-  if (now > yearAgo && now >= before - 0.5) return `Growth picked up from ${level(yearAgo)} a year ago to ${level(now)}`;
   // Up on a year ago and down on last time, or the other way round: both are said, and no direction.
-  return now > before === now > yearAgo ? `Growth went from ${level(yearAgo)} a year ago to ${level(now)}` : `Growth was ${level(now)}, against ${level(yearAgo)} a year ago and ${level(before)} the quarter before`;
+  return now >= before - 0.5 === now > yearAgo ? `Growth went from ${level(yearAgo)} a year ago to ${level(now)}` : `Growth was ${level(now)}, against ${level(yearAgo)} a year ago and ${level(before)} the quarter before`;
 }
 export function chartOf(id: Diagnosis | null, k: Known, facts: Fact[], summary: string): Exhibit | null {
   const sales = facts.find((f) => f.id === 'sales');

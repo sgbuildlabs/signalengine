@@ -4,11 +4,11 @@ import type { EvidenceItem, Figure, HistoryPoint, RunRecord, SourceId } from '@/
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { NO_PART } from '@/lib/agents/report-facts';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
-import { beside } from './claims';
+import { beside, heldUp } from './claims';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
 import { DAY, day, grew, midSentence, money, moneyPair, monthYear, pct, possessive, rise, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
-import { even, fiscalIn, learn, planOf, pointOf, said, type Sign, type Sure } from './point';
+import { even, fiscalIn, learn, likesOf, planOf, pointOf, said, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
 import { dealOf, mergerWith, partsLine } from './explain';
 import { leadershipKind, type Leadership, readLeadership, surname } from './leadership';
@@ -450,7 +450,7 @@ function salesFact(r: RunRecord, name: string, now: number): Fact[] {
   const weight = flat ? 4 : turned ? 8 : change <= -3 || change >= 10 ? 7 : 5;
   const days = figure ? daysNote(figure, 'revenue') : null;
   // Growth rates of a company put together differently, of a longer quarter or of an old one say nothing about its pace.
-  const slowing = turned || stale || days || period === 'year' || reported?.figure?.restated ? null : slowdown(points, end, change);
+  const slowing = turned || stale || days || period === 'year' || reported?.figure?.restated || heldUp(likesOf(r)) ? null : slowdown(points, end, change);
   const pace = fresh && change <= -1 && before !== null && before <= -1 ? `The quarter before, it fell ${share(before)}.` : turned ? `The quarter before, it grew ${share(before!)}.` : slowing && (slowing.when === 'a year ago' ? `A year ago it was growing ${share(slowing.from)}, so growth is slowing.` : slowing.when === 'two quarters before' ? `Two quarters before, it grew ${share(slowing.from)}, so growth is slowing.` : `The quarter before, it grew ${share(slowing.from)}, so growth slowed sharply.`);
   const odd = !fresh && period === 'quarter' && oddYearAgo(r, at.date);
   const words = flat ? 'revenue was flat' : `revenue ${change < 0 ? 'fell' : 'grew'} ${share(change)}`;

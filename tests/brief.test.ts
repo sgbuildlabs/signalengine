@@ -388,11 +388,10 @@ test('its field is only blamed or credited when the figures say so', () => {
   const peers = (own: number, median: number) => record('PEERS', `Acme's sales fell 8% in the quarter around September 2026, while the middle company of 31 other clothing brands grew ${median}%`, { kind: 'peers', value: own, prior: median, weighted: median, unit: 'percent', of: 31, until: '2026-09-30', names: [-1, 0, 0.5, 1, 20].map((v, i) => ({ name: `Rival ${i}`, value: median + v })) });
   const own = company([release(-8, []), peers(-8, 3)]);
   assert.equal(own.headline, 'Acme’s sales fell 8% while its field grew 3%');
-  assert.match(own.summary, /field grew 3%, so the market does not explain the fall/);
   assert.equal(company([release(-8, []), record('PEERS', 'Sales fell 8%, while the middle company of 9 other clothing brands grew 3%', { kind: 'peers', value: -8, prior: 3, unit: 'percent', of: 9, until: '2026-09-30' })]).headline, 'Acme’s revenue fell 8% last quarter', 'without knowing where most of the money went, its field is not blamed');
   const field = company([release(-8, []), peers(-8, -7)]);
   assert.match(field.headline, /and so did most of its field/);
-  assert.match(field.changes.find((f) => f.kind === 'peers')!.soWhat!, /much of this is the market/);
+  assert.doesNotMatch(JSON.stringify([own, field]), /is the market|market does not explain/, 'how others did proves no cause');
   assert.equal(company([release(-8, []), peers(-8, -4)]).changes.find((f) => f.kind === 'peers')!.soWhat, null);
 });
 

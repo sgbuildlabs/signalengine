@@ -74,7 +74,7 @@ test('chart: the split comes first, and only when it adds up to the sales on the
 
 test('chart: growth by quarter labels the newest, the year before and the extreme', () => {
   const b = page([figure('sales', 110, 100)], growth([30, 4, 7, 6, 5, 10]));
-  assert.equal(b.exhibit!.title, 'Growth picked up from 4% a year ago to 10%');
+  assert.equal(b.exhibit!.title, 'Growth went from 4% a year ago to 10%');
   assert.deepEqual(b.exhibit!.bars.map((x) => x.text), ['+30%', '+4%', null, null, null, '+10%']);
   assert.deepEqual(b.exhibit!.bars.map((x) => x.tone), ['past', 'past', 'past', 'past', 'past', 'good']);
   const once: OneOff[] = [{ what: 'bought', on: 'sales', amount: 5e6, name: 'Brightline', text: '' }];
@@ -83,7 +83,7 @@ test('chart: growth by quarter labels the newest, the year before and the extrem
 
 test('reading: orders explain growth, and the numbers and our reading are judged apart', () => {
   const b = page([figure('sales', 110, 100), figure('backlog', 163, 100)]);
-  assert.match(b.summary, /Signed work still to be delivered is \$163M, up 63% in a year/);
+  assert.match(b.summary, /Revenue under contract but not yet earned is \$163M, up 63% in a year/);
   assert.equal(b.sure!.numbers.word, 'Solid');
   assert.notEqual(b.sure!.ours.word, 'Solid', 'nobody but us says it');
   assert.equal(b.stepsTitle, 'Our read');
@@ -125,7 +125,7 @@ test('refunds in profit are taken out, on the same footing a year ago', () => {
 test('our reading is solid only when the page quotes the company, on fresh figures', () => {
   const list = 'driven by continued growth in our munitions programs at Missiles and Fire Control, higher volume on classified contracts at our Aeronautics segment, additional deliveries of training systems to several customers, and more work for the fleet in our Rotary segment';
   const long = page([figure('sales', 110, 100), release({ said: [says('sales_reason', `Sales increased 10%, ${list}.`)] })]);
-  assert.match(long.summary, /It says where it changed, among other things: “continued growth in our munitions programs/);
+  assert.match(long.summary, /It says the growth came, among other things, from “continued growth in our munitions programs/);
   assert.doesNotMatch(long.summary, /no reason/);
   assert.notEqual(long.sure!.ours.word, 'Solid', 'where sales grew is not why');
   assert.equal(page([figure('sales', 110, 100), release({ said: [says('sales_reason', 'Sales increased 10%, driven by higher volume.')] })]).sure!.ours.word, 'Solid');
@@ -227,7 +227,7 @@ test('parts: what is left over is drawn, and a name that says nothing explains n
 test('reasons: a place, a sum, praise or another quarter is no reason, and one of several is not the only one', () => {
   const says_ = (text: string) => page([figure('sales', 110, 100), release({ opened: true, said: [says('sales_reason', text)] })]);
   assert.match(says_('Sales increased 10%, driven by higher sales volume of $20 million and favorable prices.').summary, /It puts the growth down to “higher sales volume of \$20 million and favorable prices”/);
-  assert.match(says_('Sales increased 10%, driven by growth in our Air division.').summary, /says where/);
+  assert.match(says_('Sales increased 10%, driven by growth in our Air division.').summary, /says the growth came from/);
   for (const none of ['Sales increased 10%, driven by strong execution.', 'Sales increased 10%, driven by 3% organic growth and a 7-percentage-point benefit from acquisitions.', 'Sales increased 4% from the prior quarter, driven by higher prices.']) assert.doesNotMatch(says_(none).summary, /It puts|says why/, none);
   assert.doesNotMatch(says_('Sales increased 10%, driven by higher prices.').sure!.unknown, /higher prices/, 'what was just quoted is not unknown');
 });

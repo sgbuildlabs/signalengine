@@ -1,7 +1,7 @@
 import type { EvidenceItem, Figure, HistoryPoint, OneOff, Parts, PublicRecord, RecordKind, RunRecord, Said } from '@/lib/types/contracts';
 import type { Fact } from './brief';
 import type { FactKind } from './brief-copy';
-import { behind, ahead, broken, CONDUCT, type Ctx, farBehind, heavyLoss, keep, lags, leapt, market, mostlyBought, moreVisits, mustShow, netApart, ordersMatter, otherQuarter, priceOrVolumeKnown, quiet, slower, splitFits, toldWhy, topJob } from './claims';
+import { behind, ahead, broken, CONDUCT, type Ctx, falling, farBehind, fasterBefore, heavyLoss, keep, lags, leapt, market, mostlyBought, moreVisits, mustShow, netApart, ordersMatter, otherQuarter, priceOrVolumeKnown, quiet, splitFits, toldWhy, topJob } from './claims';
 import { allCauses, beforeCause, brief, type Cost, type Deal, dealOf, firstCause, leadPart, mergerWith, movedCost, onceLine, partsLine, partsSaid, plus, PRICE, type Reason, reasonIn, VOLUME, weakestPart } from './explain';
 import { chartOf } from './exhibit';
 import { NO_PART } from '@/lib/agents/report-facts';
@@ -136,6 +136,8 @@ export interface Known {
   rivals: { own: number; list: Array<{ name: string; value: number }> } | null;
   /** The same change without deals and currency, per week, or at locations open a year or more. */
   like: { change: number; how: 'underlying' | 'existing' | 'without' | 'week'; /** "at existing locations" */ words: string } | null;
+  /** What it calls its own growth in the newest results and in those of the quarter before. */
+  likes: [now: number, before: number] | null;
   /** Its release names new locations as a source of the growth, and nothing it bought. */
   opened: boolean;
   /** What it says about two halves of its sales: "product revenue grew 32% and services revenue grew 1%". */
@@ -192,6 +194,12 @@ export interface Known {
 /** Sentences may only come from the newest results or plan, never from an older one. */
 const newestOf = (r: RunRecord, event: string) => r.evidence.filter((e) => e.event === event).sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))[0] as EvidenceItem | undefined;
 export const said = (r: RunRecord, about: Said['about']): string | null => newestOf(r, about.startsWith('plan_') ? '2.05' : '2.02')?.said?.find((s) => s.about === about)?.text ?? null;
+/** The same measure in both, or nothing. */
+export function likesOf(r: RunRecord): Known['likes'] {
+  const [now, before] = r.evidence.filter((e) => e.event === '2.02').sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''));
+  const [a, b] = [now, before].map((e) => likeOf(e?.said?.find((s) => s.about === 'comparable')?.text ?? null));
+  return a && b && a.words === b.words && daysBetween(now.published_at!, before.published_at!) <= 130 ? [a.change, b.change] : null;
+}
 export const recordsOf = (r: RunRecord, kind: RecordKind): Array<EvidenceItem & { record: PublicRecord }> => r.evidence.filter((e): e is EvidenceItem & { record: PublicRecord } => e.record?.kind === kind);
 
 const UP = 'increas\\w*|up|grew|grow\\w*|rose|ris\\w*|higher|gain\\w*|improv\\w*|expand\\w*';
@@ -314,7 +322,13 @@ export function countedOf(text: string | null, value: number, change: number): K
 /** The company's forecast for its own sales: sales first, then the figure, and no cost or profit between them. */
 const FORECAST = /(?<!(?:cost|costs|percentage|percent|%) of (?:\w+ )?|(?:less|&|and) (?:\w+ )?(?:lease )?)\b(?:revenues?|sales)\b(?! (?:&|and) (?:marketing|cost)| related)(?:(?!margin|income|expense|cost|EBITDA|earnings|\bEPS\b|cash flow|compared (?:to|with))[^;]){0,90}?(?:\$\s?\d|\d\s?(?:%|percent)|\b(?:high|mid|low)-(?:single|double)[- ]digit|\bflat\b)|\d\s?(?:%|percent) (?:(?:organic|total|net|comparable|consolidated) )+(?:revenues?|sales) growth/i;
 export const salesForecast = (text: string) => FORECAST.test(text);
-const forecastMove = (text: string): Known['forecastMoved'] => (!salesForecast(text) ? null : /\b(?:raise[sd]?|raising)\b[^.;]{0,60}\b(?:outlook|guidance|forecast)\b|\b(?:outlook|guidance|forecast) (?:was |is )?raised\b/i.test(text) ? 'raised' : /\b(?:lower(?:s|ed|ing)|cuts?|reduce[sd])\b[^.;]{0,60}\b(?:outlook|guidance|forecast)\b/i.test(text) ? 'lowered' : null);
+/** "$43.0 billion to $43.3 billion, compared to prior guidance of $42.3 billion to $42.8 billion", or "(previously $92.0 billion)". Both ends have to go the same way. */
+const against = (text: string): Known['forecastMoved'] => {
+  const [now, before] = text.split(/,? (?:compared to|from) (?:our |its )?(?:prior|previous) (?:guidance|outlook|forecast) of |\(previously /).map((t) => [...t.matchAll(/\$([\d.]+) (?=billion)/g)].map((m) => Number(m[1])));
+  const by = before?.length && now.length === before.length ? now.map((v, i) => v - before[i]) : [];
+  return !by.some((v) => v !== 0) ? null : by.every((v) => v >= 0) ? 'raised' : by.every((v) => v <= 0) ? 'lowered' : null;
+};
+const forecastMove = (text: string): Known['forecastMoved'] => (!salesForecast(text) ? null : against(text) ?? (/\b(?:raise[sd]?|raising)\b[^.;]{0,60}\b(?:outlook|guidance|forecast)\b|\b(?:outlook|guidance|forecast) (?:was |is )?raised\b/i.test(text) ? 'raised' : /\b(?:lower(?:s|ed|ing)|cuts?|reduce[sd])\b[^.;]{0,60}\b(?:outlook|guidance|forecast)\b/i.test(text) ? 'lowered' : null));
 /** New places among what it says sales grew by, and no purchase next to them. */
 const OPENED = /\bnew (?:[\w-]+ ){0,2}(?:stores?|restaurants?|coffeehouses?|locations?|clubs?|shops?|branches|openings?)\b|\b(?:store|restaurant|location) openings?\b/i;
 const ONE_OFF = /impairment|FAS\/CAS|pension|goodwill|restructuring|mark-to-market|litigation|settlement|divest|gain (?:on|from)|loss on|(?:prior|last|previous)[- ]year[^.]{0,60}includ[^.]{0,80}(?:expense|charge)|charge|write-?down/i;
@@ -585,7 +599,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     // The newest that took part of the company away says most about its totals. Of the bought ones, the amount names the one that counts.
     deal: deals.find((d) => d.what === 'left') ?? (sold ? { what: 'left', name: sold[1] ?? sold[2], date: null, url: '' } : joined ? { what: 'bought', name: joined.name!, date: null, url: '', ...closedFor(joined.name!) } : deals[0] ?? finished.map((e): Deal => ({ what: 'closed', name: null, date: e.published_at!, url: e.url }))[0] ?? null),
     rivals: peers?.value != null && change !== null && !like?.words.startsWith('counting') && Math.abs(peers.value - change) < 1.5 ? { own: Math.abs(peers.value - change) <= 0.1 ? change : peers.value, list: (peers.names ?? []).flatMap((n) => (typeof n.value === 'number' ? [{ name: n.name, value: n.value }] : [])) } : null,
-    like, opened: covered && (change ?? 0) > 0 && OPENED.test(allCauses(salesWords)) && !JOINED.test(allCauses(salesWords)), halves: covered ? partsSaid(release?.quote ?? null) ?? partsSaid(where_) ?? partsSaid(salesWords) : null,
+    like, likes: likesOf(r), opened: covered && (change ?? 0) > 0 && OPENED.test(allCauses(salesWords)) && !JOINED.test(allCauses(salesWords)), halves: covered ? partsSaid(release?.quote ?? null) ?? partsSaid(where_) ?? partsSaid(salesWords) : null,
     basis: basis && release ? { quote: basis, url: release.url, date: release.published_at } : null, counted, days,
     smaller: covered && (LEFT.test(allCauses(salesWords)) || /\bclosures?\b/i.test(allCauses(salesWords))),
     where: change !== null && change < 0 ? named ?? weakestPart(parts) : null, whereSaid: named !== null,
@@ -698,6 +712,9 @@ const lossLine = (k: Known) => (netApart(k) === 'loss' ? netLine(k) : null);
 export const slowLine = (k: Known): string | null => (k.slowing ? `Growth slowed to ${pct(k.sales!.change)}, from ${pct(k.slowing.from)} ${k.slowing.when}.` : null);
 /** The newest growth is below every quarter on record, two years of them or more. */
 const lowLine = (k: Known): string | null => { const all = k.history.growth.map((p) => p.value); const now = all.at(-1); return k.sales && k.sales.yearAgo !== null && !k.slowing && now !== undefined && all.length >= 9 && Math.abs(now - k.sales.change) < 0.1 && now > 0 && now < Math.min(...all.slice(0, -1)) - 0.5 ? `Growth of ${pct(now)} is the lowest of the last ${all.length} quarters.` : null; };
+/** Growth that was much faster a quarter ago, where nothing says that the business lost pace. */
+export const paceLine = (k: Known): string | null => { const v = k.slowing ? null : fasterBefore(k); return v === null ? null : `The quarter before, its sales grew ${pct(v)}.`; };
+const fallsLine = (k: Known): string | null => { const f = falling(k); return !f ? null : `Sales ${f.row >= 3 ? 'have been' : 'were'} below a year earlier ${f.row >= 3 ? `for ${f.row === f.of ? 'at least ' : ''}${f.row} quarters in a row` : `in ${f.times} of the last ${f.of} quarters`}.`; };
 export const oddLine = (k: Known): string | null => (k.oddYearAgo ? 'A year ago it made an unusual loss, so take this comparison with care.' : null);
 
 /** One sentence that joins two facts. Null when the page has nothing to join, and the strongest fact speaks for itself. */
@@ -760,16 +777,15 @@ function headline(id: Diagnosis, k: Known): string | null {
 const boughtLine = (k: Known): string | null => (mostlyBought(k) ? onceLine(k.once, k.sales!.value!, k.sales!.prior!, k.sales!.currency, !!k.parts?.own)
   : k.joined ? `It bought ${k.joined}, and that is part of these figures.${(k.sales?.change ?? 0) >= 1 ? ' We do not know how much of the growth it brought.' : ''}` : null);
 export const cutLine = (k: Known) => (k.cutting ? `Its results speak of “${k.cutting}”.` : null);
-const reasonLine = (k: Known) => (!k.reason ? null : k.reason.where ? `It says where it changed${k.reason.whole ? '' : ', among other things'}: “${k.reason.text}”.`
-  // Nothing fell or grew, so it holds a flat figure up or down.
-  : k.sales && Math.abs(k.sales.change) < 0.5 ? `It says what held sales ${k.sales.change < 0 ? 'down' : 'up'}: “${k.reason.text}”.` : `It puts the ${k.sales && k.sales.change < 0 ? 'fall' : 'growth'} down${k.reason.whole ? '' : ', among other things,'} to “${k.reason.text}”.`);
+/** Nothing fell or grew when sales stood still, so a reason for one side would hide the other. */
+const reasonLine = (k: Known) => { const move = k.sales && k.sales.change < 0 ? 'fall' : 'growth'; return !k.reason || (k.sales && Math.abs(k.sales.change) < 0.5) ? null : k.reason.where ? `It says the ${move} came${k.reason.whole ? '' : ', among other things,'} from “${k.reason.text}”.` : `It puts the ${move} down${k.reason.whole ? '' : ', among other things,'} to “${k.reason.text}”.`; };
 const profitReason = (k: Known) => { const w = k.profitWhy; return w ? `It puts the ${w.down ? 'lower' : 'higher'} ${w.what} down${w.whole ? '' : ', among other things,'} to “${w.text}”.` : null; };
 /** What the company calls its own growth, when it is not the reported one. */
 const likeLine = (k: Known) => { const gap = k.like && k.sales ? Math.abs(k.like.change - k.sales.change) : 0; return gap >= 1 || (gap >= 0.5 && Math.abs(k.like!.change) < Math.abs(k.sales!.change) / 2) ? `${cap(k.like!.words)} it ${grew(k.like!.change)}.` : null; };
 /** Total growth that the locations it already had do not explain, and no word on where the rest came from. */
 export const elsewhere = (k: Known) => k.like?.how === 'existing' && !!k.sales && !k.counted && !k.opened && k.sales.change > k.like.change;
-/** Its field moved the same way by about as much. The words are about sales, because we know nothing of its field's profits. */
-const marketLine = (k: Known) => (!market(k) ? null : k.sales!.change < 0 ? 'Most of its field fell too, so much of this is the market.' : `${k.commodity ? 'Prices or demand moved for its whole trade' : 'Most of its field grew about as fast'}, so much of the sales growth is the market.`);
+/** Its field moved the same way by about as much. How far that explains its own sales is not on record. */
+const fieldLine = (k: Known) => (market(k) && k.peers ? `The middle company in its field ${grew(k.peers.median)}.` : null);
 const movedLine = (k: Known) => (k.forecastMoved ? `It has ${k.forecastMoved} its own sales forecast.` : null);
 
 /** What a fact means for this company in particular. Nothing is said when the same line would fit any other. */
@@ -801,10 +817,8 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
     if (k.refund) return f.tone === 'hard' ? 'Without refunds of import duties the fall would be larger.' : 'Part of this comes from refunds of import duties, by its own account.';
     return (k.profit?.clean || k.profit?.over ? f.soWhat : null) ?? profitReason(k) ?? costWhyLine(k) ?? clearedLine(k) ?? netLine(k) ?? f.soWhat;
   }
-  if (f.kind === 'peers') {
-    if (otherQuarter(k)) return 'This compares a different quarter, the last one we can compare it in.';
-    return lags(k) ? 'Most of its field grew faster, so the market does not explain the gap.' : behind(k) ? 'Sales in this trade also move with market prices, so the gap alone says little.' : marketLine(k) ?? (slower(k) ? 'It grew more slowly than its field.' : null);
-  }
+  // The title has both figures.
+  if (f.kind === 'peers') return otherQuarter(k) ? 'This compares a different quarter, the last one we can compare it in.' : null;
   if ((f.kind === 'ceo' || f.kind === 'cfo') && k.boss && (f.kind === 'ceo') === (k.boss.role === 'chief executive')) {
     const b = k.boss;
     if (f.post?.away) return null;
@@ -813,7 +827,7 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
   return f.soWhat;
 }
 
-const ordersLine = (k: Known) => (ordersMatter(k) ? `Signed work still to be delivered is ${money(k.backlog!.value, k.sales!.currency)}, ${k.backlog!.change > 0 ? 'up' : 'down'} ${pct(k.backlog!.change)} in a year.` : null);
+const ordersLine = (k: Known) => (ordersMatter(k) ? `Revenue under contract but not yet earned is ${money(k.backlog!.value, k.sales!.currency)}, ${k.backlog!.change > 0 ? 'up' : 'down'} ${pct(k.backlog!.change)} in a year.` : null);
 const splitLine = (k: Known) => (k.parts && splitFits(k) ? partsLine(k.parts) : null);
 /** The cause it gives, not the place. It comes before a deal, which only stands next to the figures. */
 const ownReason = (k: Known) => (k.reason?.where ? null : reasonLine(k));
@@ -827,7 +841,7 @@ export function reasonsFor(k: Known): Array<string | null | false> {
   return [visits, ...ownWords(k), ordersLine(k), !visits && !reasonLine(k) && split ? `${split}.` : null];
 }
 /** Three different things: read without a reason, listed but not read, and not known which. */
-const noReason = (k: Known, /** A page about profit, where the reason it gives for its sales stands next to this. */ profit = false) => profitReason(k) ?? (k.release.state === 'read' ? `Its results release gives no reason ${profit && k.reason ? 'for its profit ' : ''}that we could read.` : k.release.state === 'unread' && k.release.date ? `Its results came out on ${shortDay(k.release.date)}, but we could not read them.` : `We could not read a reason for ${profit && k.reason ? 'its profit' : 'this'} from its filings.`);
+const noReason = (k: Known, /** A page about profit. It can give a reason for its sales. */ profit = false) => profitReason(k) ?? (k.release.state === 'read' ? `Its results release gives no reason ${profit ? 'for its profit ' : ''}that we could read.` : k.release.state === 'unread' && k.release.date ? `Its results came out on ${shortDay(k.release.date)}, but we could not read them.` : `We could not read a reason for ${profit ? 'its profit' : 'this'} from its filings.`);
 export const dealLine = (k: Known) => {
   const d = k.deal;
   // What came or went after the quarter does not explain it.
@@ -869,11 +883,11 @@ const READING: Record<Diagnosis, (k: Known, facts: Fact[]) => string> = {
     return brief([out, ownReason(k), dealLine(k), reasonLine(k), netLine(k), ...costLines(k), profitLine(k), !out && likeLine(k)]) || noReason(k);
   },
   new_sites: () => 'Most of the growth comes from openings. The locations it has grew far less.',
-  shrink_plan: (k) => (k.plan?.site ? brief([k.sales && k.profit ? `${k.plan.cost ? `The cost is ${k.plan.cost}. ` : ''}In the last ${k.sales.period}, ${resultWords(k.profit)}.` : null]) || 'This is about one site.' : brief([...reasonsFor(k), k.plan?.savings && `It expects to save ${k.plan.savings}.`]) || 'It announced a plan to restructure.'),
-  shrink: (k) => brief([ownReason(k), k.deal?.what === 'left' && dealLine(k), k.smaller && reasonLine(k), lags(k) && k.peers!.median > 0 ? `Its field grew ${pct(k.peers!.median)}, so the market does not explain the fall.` : market(k) && k.peers ? `The middle company in its field fell ${pct(k.peers.median)}, so much of this is the market.` : null, ...reasonsFor(k), k.profitWhy?.down && profitReason(k), profitLine(k), (k.profit?.change ?? 0) <= -3 && costLine(k)]) || noReason(k),
+  shrink_plan: (k) => (k.plan?.site ? brief([k.sales && k.profit ? `${k.plan.cost ? `The cost is ${k.plan.cost}. ` : ''}In the last ${k.sales.period}, ${resultWords(k.profit)}.` : null]) || 'This is about one site.' : brief([fallsLine(k), ...reasonsFor(k), k.plan?.savings && `It expects to save ${k.plan.savings}.`]) || 'It announced a plan to restructure.'),
+  shrink: (k) => brief([ownReason(k), fallsLine(k), k.deal?.what === 'left' && dealLine(k), k.smaller && reasonLine(k), ...reasonsFor(k), k.profitWhy?.down && profitReason(k), profitLine(k), (k.profit?.change ?? 0) <= -3 && costLine(k)]) || noReason(k),
   refocus: (k) => brief([lowLine(k), ...reasonsFor(k)]) || 'It cuts in some places while sales hold up or grow.',
   merger: (k) => brief([k.merger!.signed ? 'The agreement is signed. We found no filing that says the merger is done.' : 'The plan pays for joining the two companies, by its own words.', netLine(k, true), ...reasonsFor(k)]),
-  deal: (k) => brief([dealLine(k), k.slowing && leftLately(k) && 'Growth before and after that day does not compare.']) || 'The deal is closed. Joining or separating the businesses comes next.',
+  deal: (k) => brief([dealLine(k), k.slowing && leftLately(k) && 'Growth before and after that day cannot be compared.']) || 'The deal is closed. Joining or separating the businesses comes next.',
   thin: (k) => brief([collapse(k), ...costLines(k), netLine(k, true), dealTold(k), k.kept === 'less' && (k.profit?.change ?? -9) > -3 ? profitLine(k) : null, noReason(k, true)]),
   profit: (k) => brief([lossLine(k), profitReason(k), ...(below(k) ? [netLine(k, true), dealTold(k)] : [costLine(k), dealTold(k), cutLine(k), slowLine(k), netLine(k) ?? profitLine(k, k.kept ? k.profit : mover(k))]), ...reasonsFor(k)]) || noReason(k, true),
   slow: (k) => brief([ownReason(k), dealTold(k), cutLine(k), ...reasonsFor(k), profitLine(k)]) || noReason(k),
@@ -881,13 +895,13 @@ const READING: Record<Diagnosis, (k: Known, facts: Fact[]) => string> = {
   loss: (k) => { const p = k.profit; return p && p.value < 0 ? brief([heavyLoss(k) && p.prior < 0 ? `${cap(resultWords(p))}. It was ${money(-p.prior, p.currency)} a year earlier.` : `It lost ${money(-p.value, p.currency)}, ${p.prior < 0 ? `${p.value > p.prior ? 'less' : 'more'} than the ${money(-p.prior, p.currency)} of a year earlier` : `against a profit of ${money(p.prior, p.currency)} a year earlier`}.`, p.value < p.prior && costLine(k), clearedLine(k)]) : 'New spending has to wait for, or lead to, a profit.'; },
   lag: (k) => brief([ownReason(k), dealTold(k), slowLine(k), ...reasonsFor(k), cutLine(k), likeLine(k), netLine(k, true)]) || 'The figures show the gap, not the reason for it.',
   // What explains the headline comes first, then what no card shows, then the profit figure, which has a card.
-  grow: (k) => brief([slowLine(k), lossLine(k), visitsLine(k), ...ownWords(k), dealTold(k), cutLine(k), Math.abs(k.backlog?.change ?? 0) >= 20 && ordersLine(k), marketLine(k), k.kept === 'more' && !k.slowing && profitLine(k), netLine(k), ...reasonsFor(k), likeLine(k), profitLine(k) ?? netLine(k, true)]) || noReason(k),
-  steady: (k) => brief([ownReason(k), k.deal?.what === 'left' && dealLine(k), boughtLine(k), slowLine(k), ...reasonsFor(k), cutLine(k), likeLine(k)]) || (quiet(k) ? 'Sales and profit moved little on a year earlier.' : noReason(k)),
+  grow: (k) => brief([slowLine(k), paceLine(k), lossLine(k), visitsLine(k), ...ownWords(k), dealTold(k), cutLine(k), Math.abs(k.backlog?.change ?? 0) >= 20 && ordersLine(k), fieldLine(k), k.kept === 'more' && !k.slowing && profitLine(k), netLine(k), ...reasonsFor(k), likeLine(k), profitLine(k) ?? netLine(k, true)]) || noReason(k),
+  steady: (k) => brief([ownReason(k), paceLine(k), k.deal?.what === 'left' && dealLine(k), boughtLine(k), slowLine(k), ...reasonsFor(k), cutLine(k), likeLine(k)]) || (quiet(k) ? 'Sales and profit moved little on a year earlier.' : noReason(k)),
   public_money: (k) => ((k.publicMove ?? 0) < 0 ? 'It was awarded less government work than the year before.' : 'Public records show what it was awarded, not what else it earns.'),
   record: () => 'This shows what it is working on, not what it will spend.',
 };
 /** What each part did is only open when the page shows the parts. */
-const partsShown = (k: Known) => !!k.parts && splitFits(k) && (!!k.parts.own || partsLine(k.parts) !== null);
+export const partsShown = (k: Known) => !!k.parts && splitFits(k) && (!!k.parts.own || partsLine(k.parts) !== null);
 /** What is still open once the sentences above have been read. A reason that did not fit there is not mentioned. */
 function openCause(k: Known, reading: string): string {
   const told = toldWhy({ ...k, profitWhy: null }, reading);
@@ -944,10 +958,10 @@ function signsOf(id: Diagnosis, k: Known): Sign[] {
     case 'refocus': return k.plan?.moves ? two('Look for what the savings are being spent on.', 'Sales start to fall. Then this is saving money, not moving it.') : two('Look for the cost of the plan, and whether it has grown.', 'It names what gets the money. Then it is not only saving.');
     case 'merger': return k.merger!.signed ? [{ text: 'A filing that says the merger is done, or called off.', date: null }, { text: 'A date for the vote of its shareholders.', date: null }] : two('Look for the first part of the cost.', 'A filing that adds to the plan’s cost.');
     case 'thin': return two(lossNext ?? (k.collapsed ? 'See whether profit is back near its old level.' : (k.profit?.change ?? 0) < 0 ? 'See whether profit falls again.' : 'See whether profit still grows more slowly than sales.'), k.profitWhy?.once ? 'The same item comes again. Then it was no one-time matter.' : cost ? `Sales grow faster than ${cost}. Then the squeeze is easing.` : 'Profit grows faster than sales. Then the squeeze is over.');
-    case 'profit': return two(lossNext ?? ((k.profit ?? k.net)?.change != null && mover(k)?.change != null && mover(k)!.change! < 0 ? 'See whether profit falls again.' : 'See whether profit holds at this level.'), k.profitWhy?.once ? 'The same item comes again. Then it was no one-time matter.' : k.profitWhy ? (/,| and /.test(k.profitWhy.text) ? 'One of the reasons it gives falls away. Then part of the move goes with it.' : 'The reason it gives falls away. Then the move goes with it.') : below(k) ? `${cap(LABEL[k.profit!.kind])} moves as much as net profit. Then it is the business itself.` : cost && k.cost!.now < k.cost!.before ? `${k.cost!.name} takes a larger share of sales again. Then the gain is gone.` : 'Profit goes back to where it was a year ago. Then the move did not last.');
+    case 'profit': return two(forecast ?? lossNext ?? ((k.profit ?? k.net)?.change != null && mover(k)?.change != null && mover(k)!.change! < 0 ? 'See whether profit falls again.' : 'See whether profit holds at this level.'), k.profitWhy?.once ? 'The same item comes again. Then it was no one-time matter.' : k.profitWhy ? (/,| and /.test(k.profitWhy.text) ? 'One of the reasons it gives falls away. Then part of the move goes with it.' : 'The reason it gives falls away. Then the move goes with it.') : below(k) ? `${cap(LABEL[k.profit!.kind])} moves as much as net profit. Then it is the business itself.` : cost && k.cost!.now < k.cost!.before ? `${k.cost!.name} takes a larger share of sales again. Then the gain is gone.` : 'Profit goes back to where it was a year ago. Then the move did not last.');
     case 'slow': return two(forecast ?? `Growth below ${pct(k.sales!.change)} would mean it is still slowing.`, 'A new cut in spending. That would show it expects less growth.');
     case 'lag': return two('If it grows as fast as its field, the gap is closing.', 'Its field slows down too. Then the gap closes without a change on its side.');
-    case 'grow': return two(forecast ?? (k.slowing ? `Growth below ${pct(k.sales!.change)} would mean it is still slowing.` : `See whether growth holds near ${pct(k.sales!.change)}.${(k.sales!.before ?? 0) >= 1.5 * k.sales!.change ? ` The quarter before, it was ${pct(k.sales!.before!)}.` : ''}`),
+    case 'grow': return two(forecast ?? (k.slowing ? `Growth below ${pct(k.sales!.change)} would mean it is still slowing.` : `See whether growth is above or below ${pct(k.sales!.change)}.`),
       p && p.value < 0 ? 'A plan to cut costs in spite of growth. Then the money is going somewhere else.' : fell(p) ? `${cap(LABEL[p!.kind])} falls again${k.lastProfit ? `. In its last full report it fell ${pct(p!.change ?? 0)}` : ' while sales grow'}.` : fell(k.net) ? 'Net profit falls again. Then growth is not reaching the bottom line.' : `${p ? cap(LABEL[p.kind]) : 'Profit'} falls while sales grow. Then the growth costs more than it brings.`);
     case 'recount':
       // The next quarter has no extra week to take out, so its total is the figure to look at.
@@ -979,17 +993,19 @@ const ON_SALES = new Set<Diagnosis>(['grow', 'slow', 'shrink']);
 function sureOf(id: Diagnosis, k: Known, facts: Fact[], now: number, c: Ctx): Sure {
   const reading = keep(id === 'record' && facts[0]?.kind === 'staffing' ? 'Outside firms planned to put IT people there, so it may buy this kind of help.' : READING[id](k, facts), k, { ...c, at: 'summary' }) ?? noReason(k);
   const filed = (f: Fact) => /^(?:SEC filing|Results release)$/.test(f.source);
-  const sources = [...new Set(facts.map((f) => (filed(f) ? 'its own filings' : f.source)))];
-  const newest = Math.max(0, ...facts.map((f) => Date.parse(f.published ?? f.date ?? '')).filter(Number.isFinite));
+  // The figures are its own. A public record from today does not make them newer.
+  const [own, others] = [facts.filter(filed), [...new Set(facts.filter((f) => !filed(f)).map((f) => f.source))]];
+  const newest = Math.max(0, ...(own.length ? own : facts).map((f) => Date.parse(f.published ?? f.date ?? '')).filter(Number.isFinite));
+  const records = others.length > (own.length ? 1 : 2) ? `${others.length}${own.length ? ' other' : ''} public records` : others.join(' and ');
   const old = !newest || (now - newest) / DAY > 200 || facts.some((f) => f.id === 'sales' && f.date !== null && (now - Date.parse(f.date)) / DAY > 200);
-  const numbers: Grade = { word: old ? 'Fair' : 'Solid', why: `from ${sources.length > 2 ? `${facts.some(filed) ? 'its own filings and ' : ''}${facts.some(filed) ? sources.length - 1 : sources.length} other public records`.replace(/^(\d+) other/, '$1') : sources.join(' and ')}${newest ? `, the newest from ${monthYear(new Date(newest).toISOString())}` : ''}` };
+  const numbers: Grade = { word: old ? 'Fair' : 'Solid', why: `from ${own.length ? 'its own filings' : records}${newest ? `, the newest from ${monthYear(new Date(newest).toISOString())}` : ''}${own.length && others.length ? `${newest ? ', and from' : ' and'} ${records}` : ''}` };
   // Only a cause the reading above really quotes counts as told. Where it changed is no cause.
   const told = (id !== 'lag' && toldWhy(k, reading)) || (id === 'new_sites' && k.opened) || (id === 'thin' && (k.costs !== null || (!!k.costWhy && reading.includes(k.costWhy.text)))) || (id === 'recount' && !!k.like && k.like.how !== 'week') || (id === 'new_boss' && CONDUCT.test(facts.find((f) => f.kind === 'ceo' || f.kind === 'cfo')?.quote ?? ''));
   const thin = facts.length < 2 || id === 'record' || (['grow', 'shrink'].includes(id) && !told && k.kept === null && !ordersMatter(k) && !splitFits(k));
   // It explains its own sales. That others grew faster is our comparison.
   const gap = id === 'lag' && !!k.reason;
   const ours: Grade = told && !old ? { word: 'Solid', why: 'the company says so itself' }
-    : { word: thin ? 'Thin' : 'Fair', why: told ? 'the company says so, on older figures' : gap ? 'the gap to its field is our comparison. The company explains only its own sales' : `we worked it out from ${facts.length === 1 ? 'one fact' : `${facts.length} facts`}${k.reason && !k.reason.where && ON_SALES.has(id) ? '' : '. The company does not say it'}` };
+    : { word: thin ? 'Thin' : 'Fair', why: told ? 'the company says so, on older figures' : gap ? 'the gap to its field is our comparison. The company explains only its own sales' : `we worked it out from ${facts.length === 1 ? 'one fact' : `${facts.length} facts`}${k.reason && ON_SALES.has(id) ? '' : '. The company does not say it'}` };
   const unknown = `We do not know ${UNKNOWN[id](k, reading)}`;
   return { numbers, ours, reading, unknown: broken(unknown, k, { ...c, at: 'unknown' }).length ? 'We do not know what it plans next.' : unknown };
 }

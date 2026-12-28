@@ -1,9 +1,9 @@
 import type { Fact } from './brief';
 import type { Goal } from './brief-copy';
-import { ahead, behind, broken, type Ctx, leapt, market, mostlyBought, moreVisits, quiet, splitFits } from './claims';
+import { ahead, behind, broken, type Ctx, falling, leapt, market, mostlyBought, moreVisits, quiet, splitFits } from './claims';
 import { triggerOf } from './exhibit';
-import { leadPart } from './explain';
-import { below, type Boss, type Diagnosis, elsewhere, type Known, lastDay, mover, type Point, type Result, type Trade } from './point';
+import { leadPart, lowPart, topPart } from './explain';
+import { below, type Boss, type Diagnosis, elsewhere, type Known, lastDay, mover, partsShown, type Point, type Result, type Trade } from './point';
 import { DAY, grew, list, midSentence, money, pct, rise, shortDay } from './words';
 
 /** What to do with the page. The facts are the same for every reader; only this part changes with why they are looking. */
@@ -92,9 +92,9 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     say: `“Sales were down ${pct(k.sales!.change)} ${k.sales!.when}${behind(k) ? ', more than in the rest of your field' : ''}. Is money for ${AREA} protected this year, or under review?”`,
     stop: 'the answer is “under review” and nobody can give you a date.',
     buy: `Ask if ${termsOf(k).change} will change while sales are down.`, write: 'A fixed price and notice before anything you rely on is dropped.',
-    find: k.smaller ? 'How sales did without the closed or sold parts.' : k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from.', careful: market(k) ? 'Its field is down too, so this is not a sign of weakness against you.' : 'Do not assume you are the one who won those sales.',
+    find: k.smaller ? 'How sales did without the closed or sold parts.' : k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from.', careful: 'Do not assume you are the one who won those sales.',
     ask: '“What would have to happen this year for this team to call it a good one?”', avoid: 'Do not offer a diagnosis of the fall. Ask how the team sees it.',
-    wonder: k.smaller ? 'How much of the fall is left without the closures and sales of businesses?' : market(k) ? 'Will it recover with its field, or later?' : 'Is this a bad quarter, or a lasting change in what people buy?',
+    wonder: k.smaller ? 'How much of the fall is left without the closures and sales of businesses?' : market(k) ? 'Will it recover with its field, or later?' : falling(k) ? 'What would have to change for sales to grow again?' : 'Is this a bad quarter, or a lasting change in what people buy?',
   }),
   refocus: (k) => {
     const moves = !!k.plan?.moves;
@@ -214,32 +214,33 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       wonder: k.profitWhy?.once ? 'What does profit look like without the amounts that came once?' : k.profitWhy ? (/,| and /.test(k.profitWhy.text) ? 'Which of the reasons it gives will last?' : 'Will the reason it gives last?') : after ? `What lies between ${after} and net profit this time?` : cost ? `Will ${cost} stay at this share of sales?` : 'What made profit move so much more than sales?',
     };
   },
-  slow: (k) => ({
+  slow: (k) => { const low = splitFits(k) ? lowPart(k.parts) : null; return {
     who: 'The head of the team that has to bring in the growth.',
     say: `“Your growth went from ${pct(k.slowing!.from)} to ${pct(k.sales!.change)}. Is ${AREA} part of getting it back, or is it being cut?”`,
     stop: 'new spending is frozen and nobody can give you a date.',
     buy: 'Ask if it offers better terms now that growth has slowed.', write: 'Any offer it makes, with its end date.',
-    find: 'Where the growth went: the market, or a rival.', careful: 'Slower growth is still growth. Do not call it a decline.',
+    find: 'Which part of it slowed, and who grew there.', careful: 'Slower growth is still growth. Do not call it a decline.',
     ask: '“How have this team’s targets changed as growth slowed?”', avoid: 'Do not praise the growth. It is less than it was.',
-    wonder: 'Is it running out of room, or is its market slowing?',
-  }),
+    wonder: low && low.change < 0 ? `Why did ${low.name} ${grew(low.change).replace('fell', 'fall').replace('was flat', 'stand still')}?` : 'Is it running out of room, or is its market slowing?',
+  }; },
   grow: (k) => {
     const asks = { price: k.drivers.price && !k.drivers.volume && !moreVisits(k), volume: moreVisits(k) };
     const words = termsOf(k);
     const bought = mostlyBought(k) ? k.once.find((o) => o.what === 'bought' && o.name)?.name ?? 'the business it bought' : k.joined;
-    const part = splitFits(k) ? leadPart(k.parts) : null;
+    const [part, top, low] = splitFits(k) ? [leadPart(k.parts), topPart(k.parts), lowPart(k.parts)] : [null, null, null];
+    const behindIt = top && `What is behind the growth in ${top}, the part that added the most sales.`;
     // The page has the comparison already. What is open is where the difference comes from.
     const inField = market(k) && (k.peers ? k.peers.own > k.peers.median + 1 : k.rivals!.list.every((x) => x.value < k.rivals!.own))
-      ? 'Where the extra growth came from. It grew more than most of those it is compared with.' : 'Which of the others grew faster, and where.';
+      ? 'Where the extra growth came from. It grew more than most of those it is compared with.' : 'Where the faster ones in its field grew.';
     return {
       who: 'The head of the area you serve.',
       say: `“${salesAre(k)}${ahead(k) ? ', ahead of your field' : ''}${k.credit ? `, and you credit ${k.credit}` : ''}. What does that change for ${AREA}?”`,
       stop: 'the answer is “nothing”. There is no problem to solve yet.',
       buy: asks.price ? 'Ask what it plans to do with prices. It names them as a reason for its growth.' : k.traffic && !asks.volume ? 'Ask what it plans to do with prices. People come no more often than before.' : `Ask if ${words.change} will change while sales grow.`, write: words.write,
-      find: k.credit ? `Whether you see the same: it credits ${k.credit}.` : mostlyBought(k) ? `Where it grew without ${bought}.` : bought ? `How much ${bought} brought, and how much the rest grew.` : part ? `What is behind the growth in ${part}. Most of the total came from there.` : k.halves || k.reason?.where ? 'Why the parts it names grew, and whether you sell against them.' : k.reason ? 'Whether the reasons it gives hold for you too.' : market(k) ? inField : words.from,
-      careful: bought ? `Do not read all of the growth as customers won. ${bought.replace(/^t/, 'T')} is in these figures too.` : market(k) ? 'Its field is growing as well, so it may not be taking anyone’s customers.' : asks.volume ? 'Do not copy it before you know what brings people in.' : part ? `Do not read it as growth everywhere. It is mostly ${part}.` : k.reason ? 'Do not assume it will go on like this. One report is no trend.' : 'Do not copy it before you know what the growth comes from.',
+      find: k.credit ? `Whether you see the same: it credits ${k.credit}.` : mostlyBought(k) ? `Where it grew without ${bought}.` : bought ? `How much ${bought} brought, and how much the rest grew.` : part ? behindIt! : k.halves || k.reason?.where ? 'Why the parts it names grew, and whether you sell against them.' : k.reason ? 'Whether the reasons it gives hold for you too.' : market(k) ? inField : behindIt ?? words.from,
+      careful: bought ? `Do not read all of the growth as customers won. ${bought.replace(/^t/, 'T')} is in these figures too.` : market(k) ? 'Its field is growing as well, so it may not be taking anyone’s customers.' : asks.volume ? 'Do not copy it before you know what brings people in.' : low ? `Do not read it as growth everywhere: ${low.name} ${grew(low.change)}.` : top || k.reason ? undefined : 'Do not copy it before you know what the growth comes from.',
       ask: '“Which part of the growth does this team have to deliver?”', avoid: 'Do not just praise the numbers. Ask what they change for the team.',
-      wonder: mostlyBought(k) ? 'Can it keep growing like this without buying another business?' : bought ? 'How much of the growth was bought?' : k.commodity && market(k) ? 'What happens when the market price turns?' : asks.volume ? 'Will the higher number of visits last?' : k.traffic ? 'Do people buy more, or only pay more?' : k.reason ? `Will the ${k.reason.where ? 'growth it names' : 'reasons it gives'} last another year?` : part ? `Will the growth in ${part} last?` : market(k) ? 'How would it do if its field stopped growing?' : k.drivers.price || k.drivers.volume ? PLAIN.open : words.open,
+      wonder: mostlyBought(k) ? 'Can it keep growing like this without buying another business?' : bought ? 'How much of the growth was bought?' : asks.volume ? 'Will the higher number of visits last?' : k.traffic ? 'Do people buy more, or only pay more?' : k.reason ? `Will the ${k.reason.where ? 'growth it names' : 'reasons it gives'} last another year?` : part ? `Will the growth in ${part} last?` : market(k) ? 'How would it do if its field stopped growing?' : partsShown(k) ? 'Why did each part move the way it did?' : k.drivers.price || k.drivers.volume ? PLAIN.open : words.open,
     };
   },
   lag: (k) => ({

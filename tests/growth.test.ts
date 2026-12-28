@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readRelease } from '@/lib/agents/release-text';
 import { buildBrief, shownFacts } from '@/lib/readout/brief';
 import { market } from '@/lib/readout/claims';
-import { partsLine, partsSaid } from '@/lib/readout/explain';
+import { lowPart, partsLine, partsSaid, reasonIn, topPart } from '@/lib/readout/explain';
 import { besideOf, changeIn, countedOf, even, type Known, likeOf, salesForecast } from '@/lib/readout/point';
 import type { EvidenceItem, HistoryPoint, Parts, RunRecord, Said } from '@/lib/types/contracts';
 import saved from './fixtures/briefs.json';
@@ -75,8 +75,7 @@ test('the market is named only when most of the field stays together', () => {
 test('behind its field says little where sales follow a market price', () => {
   const b = (group: string) => acme(9, [], [field(9, 25, [25, 24, 27, 30], '2026-09-30', group)]);
   assert.match(b('software makers').headline, /while its field grew/);
-  assert.doesNotMatch(b('oil and gas producers').text, /closing that gap|market does not explain/);
-  assert.match(b('oil and gas producers').text, /move with market prices/);
+  assert.doesNotMatch(b('oil and gas producers').text, /closing that gap|market does not explain|whole trade/);
 });
 
 test('a comparison over another quarter does not say who is late, and growth is rounded once', () => {
@@ -123,5 +122,61 @@ test('the parts a release names are told, unless it names none', () => {
 test('what the divisions brought is told with what happened outside them', () => {
   const parts = (list: Array<[string, number, number]>, total: number, before: number): Parts => ({ by: 'segment', period: 'quarter', end: '2026-09-30', currency: 'USD', total, before, list: list.map(([name, value, prior]) => ({ name, value, prior })) });
   assert.match(partsLine(parts([['Industry', 3.0e9, 2.8e9], ['Transport', 2.0e9, 1.933e9], ['Head office and other', 0.1e9, 0.3e9]], 5.1e9, 5.033e9)) ?? '', /together added \$267M, but sales outside them fell \$200M/);
-  assert.match(partsLine(parts([['Refinery', 2.4e9, 1.23e9], ['Airline', 17e9, 14.66e9]], 19.4e9, 15.89e9)) ?? '', /^Refinery brought in \$1\.17B of the \$3\.51B growth, while Airline grew 16%/);
+  assert.match(partsLine(parts([['Refinery', 2.4e9, 1.23e9], ['Airline', 17e9, 14.66e9]], 19.4e9, 15.89e9)) ?? '', /^Airline brought in \$2\.34B of the \$3\.51B growth, and Refinery \$1\.17B/);
+});
+
+const divisions = (...list: Array<[string, number, number]>): Parts => ({ by: 'segment', period: 'quarter', end: '2026-09-30', currency: 'USD', total: list.reduce((n, x) => n + x[1], 0) * 1e6, before: list.reduce((n, x) => n + x[2], 0) * 1e6, list: list.map(([name, v, p]) => ({ name, value: v * 1e6, prior: p * 1e6 })) });
+const quarterBefore = (text: string) => doc({ id: 'release2', event: '2.02', url: 'https://www.sec.gov/r2', published_at: '2026-07-21', said: [{ about: 'comparable', text }] });
+
+test('growth was not everywhere only when a named part stood still or fell', () => {
+  assert.equal(lowPart(divisions(['Air', 70, 50], ['Land', 43, 40])), null, 'both grew');
+  assert.equal(lowPart(divisions(['Air', 70, 50], ['Land', 35, 40]))?.name, 'Land');
+  assert.equal(topPart(divisions(['Air', 55, 50], ['Land', 60, 40])), 'Land');
+});
+
+test('the largest part has the word: with its amount, or when it goes the other way', () => {
+  assert.equal(partsLine(divisions(['Air', 1160, 1000], ['Fuel', 180, 100])), 'Air brought in $160M of the $240M growth, and Fuel $80M');
+  assert.equal(partsLine(divisions(['US', 967, 1000], ['Africa', 200, 130], ['Services', 30, 60], ['Asia', 210, 150])), 'Africa grew 54% while US fell 3.3%');
+  assert.equal(partsLine(divisions(['Energy', 679, 262], ['Urban', 2330, 2340], ['Mission', 714, 761])), 'Only Energy grew, by $417M');
+});
+
+test('a reported slowdown is not told as one when the like-for-like figure held', () => {
+  const slow = (now: string, before: string) => acme(2.3, [['comparable', now]], [quarterBefore(before)], [8, 9, 9.5, 9, 7]).text;
+  assert.match(slow('Organic sales grew 2.1%.', 'Organic sales grew 6%.'), /slowed/);
+  assert.doesNotMatch(slow('Organic sales grew 2.1%.', 'Organic sales grew 2.2%.'), /slow/);
+});
+
+test('how long sales have been falling is a number, and then it is no bad quarter', () => {
+  assert.match(acme(-8, [], [], [5, 4, 3, -3, -4]).summary, /Sales have been below a year earlier for 3 quarters in a row/);
+  assert.doesNotMatch(acme(-8, [], [], [5, 4, 3, 2, -4]).summary, /below a year earlier/);
+});
+
+test('growth that was much faster a quarter ago is told next to the new figure', () => {
+  assert.match(acme(6.4, [], [], [6, 5, 5, 6, 27]).summary, /27%/);
+  assert.doesNotMatch(acme(6.4, [], [], [6, 5, 5, 6, 7]).summary, /quarter before/);
+  assert.doesNotMatch(acme(-35, [], [], [55, 40, -21, -30, -18]).text, /its sales grew/, 'a smaller fall is no growth');
+});
+
+test('a reason keeps its direction, and one that is not the first thing said is left out', () => {
+  assert.match(acme(39, [['sales_reason', 'Revenue increased 39%, driven primarily by Airol and Landol.']]).text, /It says the growth came from “Airol and Landol”/);
+  assert.doesNotMatch(acme(-0.2, [['sales_reason', 'Revenue was flat, reflecting lower sales of vaccines, largely offset by higher sales of tablets.']]).text, /vaccines/);
+  assert.equal(reasonIn('Sales grew, driven by strong execution in infrastructure, and double-digit growth in cloud applications.'), null);
+  assert.equal(reasonIn('Sales grew, driven by strong execution and higher prices.')?.text, 'higher prices');
+});
+
+test('service up and equipment down are both said', () => {
+  assert.equal(partsSaid('Mobility service revenue growth of 2.9 percent was offset by a 9.0 percent year-over-year decline in equipment revenue.'), 'Mobility service revenue grew 2.9% and equipment revenue fell 9%.');
+});
+
+test('a forecast that is given next to the one before it was raised or lowered', () => {
+  const moved = (text: string) => { const r = acme(10, [['outlook', text]]); return /it has (raised|lowered)/.exec(r.signs.map((s) => s.text).join(' '))?.[1] ?? null; };
+  assert.equal(moved('Revenue of $43.0 billion to $43.3 billion, compared to prior guidance of $42.3 billion to $42.8 billion'), 'raised');
+  assert.equal(moved('Total sales of approximately $91.5 billion (previously $92.0 billion)'), 'lowered');
+  assert.equal(moved('Revenue of $42.0 billion to $43.3 billion, compared to prior guidance of $42.3 billion to $42.8 billion'), null, 'a wider range went neither way');
+});
+
+test('a public record from today does not make the figures newer', () => {
+  const trials = doc({ id: 't', source: 'TRIALS', title: 'Acme leads 9 clinical trials recruiting now', url: 'https://clinicaltrials.gov/x', published_at: '2026-12-19', record: { kind: 'trials', unit: 'count', value: 9, prior: null } });
+  const why = acme(10, [], [trials]).sure!.numbers.why;
+  assert.match(why, /^from its own filings, the newest from September 2026, and from ClinicalTrials/);
 });

@@ -87,6 +87,8 @@ function made(seed: number): RunRecord {
   const [growth, margins] = [history(change * 100, d.pick([2, 20])), history((now / value) * 100, 6)];
   const signal = (signal_type: string, points: Array<{ ts: string; value: number }>) => ({ ...base.raw_signals[0], source: 'EDGAR', signal_type, raw_value: points[5].value, timestamp: points[5].ts });
   const full = d.chance(0.8);
+  // The results of the quarter before give their own like-for-like figure.
+  if (d.chance(0.6)) evidence.push(doc({ id: 'release2', event: '2.02', title: 'Acme: Quarterly results (8-K item 2.02)', url: 'https://www.sec.gov/r2', published_at: '2026-07-21', said: [{ about: 'comparable', text: said.find((s) => s.about === 'comparable' && d.chance(0.7))?.text ?? d.pick(COMPARABLE) }] }));
   return { ...base, created_at: new Date(NOW).toISOString(), rules: 2, entity: { ...base.entity, name: 'Acme', legal_name: undefined, cik: '0000000001' }, evidence, sources: base.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'success' } : s)),
     raw_signals: full ? [signal('revenue_growth', growth), signal('operating_margin', margins)] : [], series: full ? [{ signal_type: 'revenue_growth', points: growth.slice(0, 5) }, { signal_type: 'operating_margin', points: margins.slice(0, 5) }] : [] } as unknown as RunRecord;
 }
@@ -112,7 +114,7 @@ test('no sentence without its support, whatever the figures are', () => {
     const said = [b.headline, b.summary, b.exhibit?.title, b.exhibit?.note, ...b.steps.map((s) => s.text), ...b.signs.map((s) => s.text), b.sure?.unknown, ...shownFacts(b).map((f) => f.soWhat)].join('\n');
     const where = `seed ${seed}, ${goal}: ${said}`;
     assert.doesNotMatch(said, /undefined|NaN|\bnull\b|\[object|  |\. \./, where);
-    for (const m of said.matchAll(/(?:brought in|lost) \$([\d.]+)([MB])\S* of the \$([\d.]+)([MB])/g)) assert.ok(+m[1] * (m[2] === 'B' ? 1000 : 1) < +m[3] * (m[4] === 'B' ? 1000 : 1), `a part is smaller than its whole. ${where}`);
+    for (const m of said.matchAll(/(?:brought in|made up) \$([\d.]+)([MB])\S* of the \$([\d.]+)([MB])/g)) assert.ok(+m[1] * (m[2] === 'B' ? 1000 : 1) < +m[3] * (m[4] === 'B' ? 1000 : 1), `a part is smaller than its whole. ${where}`);
     assert.ok(wordCount(b.headline) <= 20, where);
     assert.equal(new Set(b.steps.map((s) => s.text)).size, b.steps.length, `nothing twice. ${where}`);
   }
@@ -122,11 +124,13 @@ test('no sentence without its support, whatever the figures are', () => {
 
 const nothing: Known = {
   name: 'Acme', parent: null, sales: { change: 10, when: 'last quarter', date: '2026-09-30', end: '2026-09-30', value: 110e6, prior: 100e6, currency: 'USD', yearAgo: null, before: null, period: 'quarter' }, history: { growth: [], margin: [] }, slowing: null, profit: null, net: null, lastProfit: null, fallingSince: null, collapsed: false, everProfit: false, oddYearAgo: false,
-  margins: null, parts: null, once: [], cleanProfit: null, backlog: null, cost: null, cleared: [], costs: null, costWhy: null, traffic: null, reason: null, profitWhy: null, credit: null, drivers: { price: false, volume: false }, release: { state: 'unknown', date: null }, deal: null, rivals: null, like: null, basis: null, opened: false, halves: null, forecastMoved: null, counted: null, days: null, smaller: false, where: null, whereSaid: false,
+  margins: null, parts: null, once: [], cleanProfit: null, backlog: null, cost: null, cleared: [], costs: null, costWhy: null, traffic: null, reason: null, profitWhy: null, credit: null, drivers: { price: false, volume: false }, release: { state: 'unknown', date: null }, deal: null, rivals: null, like: null, likes: null, basis: null, opened: false, halves: null, forecastMoved: null, counted: null, days: null, smaller: false, where: null, whereSaid: false,
   plan: null, earlierPlan: false, cutting: null, joined: null, trade: 'goods', kept: null, peers: null, compared: null, commodity: false, boss: null, next: null, nextAbout: null, refund: false, forecast: false, publicMove: null,
 };
 const PLAN = { cost: null, savings: null, until: null, site: null, act: 'closing' };
 const sales = (change: number, more: object = {}) => ({ sales: { ...nothing.sales!, change, ...more } });
+/** Growth now, then that of the quarters before it, the newest first. */
+const past = (now: number, ...before: number[]) => ({ ...sales(now), history: { growth: before.map((value, i) => ({ ts: new Date(Date.parse('2026-06-30') - i * 91 * 86_400_000).toISOString(), value })).reverse(), margin: [] } });
 const field = (own: number, median: number) => ({ ...sales(own), peers: { own, median, weighted: median, of: 24, group: 'mills', date: '2026-09-30' }, compared: { own, until: '2026-09-30' }, rivals: { own, list: [-0.5, 0, 0.2, 0.5, 30].map((v, i) => ({ name: `Rival ${i}`, value: median + v })) } });
 const profit = (value: number, prior: number, more: object = {}) => ({ kind: 'operating_profit' as const, value, prior, change: value > 0 && prior > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', ...more });
 const net = (value: number, prior: number) => ({ ...profit(value, prior), kind: 'net_result' as const });
@@ -155,8 +159,10 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'profit falls: still to come': ['Operating profit falls while sales grow.', { profit: profit(12, 10), net: net(8, 10) }, { profit: profit(12, 10), net: net(12, 10) }, { at: 'sign' }, { at: 'sign' }],
   'a mark that differs from today': ['Profit before tax for a quarter drops below $1.06B, the level of a year ago (now $1.06B).', {}, null],
   'less each year': ['Each year since 2023, it has kept less of each dollar in this quarter of the year.', {}, { fallingSince: 2023 }],
-  'growth is slowing': ['Growth slowed to 10%, from 20% a year ago.', sales(10, { yearAgo: 20 }), { slowing: { from: 20, when: 'a year ago' } }],
-  'growth picked up': ['Growth picked up from 8% a year ago to 10%', sales(10, { yearAgo: 8, before: 16 }), sales(10, { yearAgo: 8, before: 9 })],
+  'growth is slowing': ['Growth slowed to 10%, from 20% a year ago.', { slowing: { from: 20, when: 'a year ago' }, likes: [5.8, 3.8] }, { slowing: { from: 20, when: 'a year ago' }, likes: [3, 7] }],
+  'a run of falls': ['Sales have been below a year earlier for 3 quarters in a row.', past(-8, -2, 3, -4), past(-8, -2, -3, 4)],
+  'one bad quarter': ['Is this a bad quarter, or a lasting change in what people buy?', past(-8, -2, -3, 4), past(-8, 2, 3, 4)],
+  'the pace before': ['The quarter before, its sales grew 27%.', past(-35, -27), past(6, 27)],
   'it says why': ['It puts the growth down to “higher prices”.', {}, { reason: why }],
   'where, not why': ['It puts the growth down to “higher prices”.', { reason: { ...why, where: true } }, { reason: why }],
   'the company says so': ['the company says so itself', { reason: { ...why, where: true } }, { reason: why }],
@@ -165,11 +171,9 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'release gives no reason': ['Its results release gives no reason that we could read.', { release: { state: 'unread', date: null } }, { release: { state: 'read', date: null } }],
   'release not read': ['Its results came out on October 20, but we could not read them.', { release: { state: 'read', date: null } }, { release: { state: 'unread', date: null } }],
   'no reason read': ['We could not read a reason for this from its filings.', { reason: why }, {}],
-  'the market': ['Most of this is the market, not the company.', field(4.6, 2.2), field(10, 9)],
-  'the market, for its profit': ['Operating profit rose 47%, and much of this is the market.', field(10, 9), null],
+  'the market': ['Most of its field grew about as fast, so much of the sales growth is the market.', field(10, 9), null],
   'whose quarter is missing': ['This compares a different quarter, the last one most of them have reported.', {}, null],
-  'not the market': ['Its field grew 12%, so the market does not explain the fall.', field(2, 4), field(-3, 12)],
-  'slower than its field': ['It grew more slowly than its field.', field(10, 9), field(3.6, 6.2)],
+  'the gap to its field': ['If it grows as fast as its field, the gap is closing.', field(2, 4), field(-3, 12)],
   'faster than its field': ['Acme is growing faster than its field: 20% against 8%', field(10, 8), field(20, 8)],
   'most of its field': ['Acme’s sales fell 8%, and so did most of its field', field(-8, 3), field(-8, -7)],
   'whole field': ['Its whole field is down.', field(-8, -7), null],
@@ -177,7 +181,7 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'back to profit': ['It is back to profit.', {}, { everProfit: true }],
   'nothing here': ['Sales and profit moved little on a year earlier.', { ...sales(2), profit: profit(30, 20) }, { ...sales(2), profit: profit(21, 20) }],
   'more customers': ['Will the new visitors stay when offers end?', { traffic: { visits: -2, spend: 4 } }, { traffic: { visits: 3, spend: 1 } }],
-  'signed work': ['Signed work still to be delivered is $5M, up 60% in a year.', { backlog: { value: 5e6, change: 60 } }, { backlog: { value: 200e6, change: 60 } }],
+  'revenue under contract': ['Revenue under contract but not yet earned is $5M, up 60% in a year.', { backlog: { value: 5e6, change: 60 } }, { backlog: { value: 200e6, change: 60 } }],
   'a chief who leaves': ['Acme’s chief executive resigned', { boss }, { boss: { ...boss, left: 'resigned' } }],
   'the new chief': ['Someone who reports to the new chief executive.', { boss }, { boss: { ...boss, arrives: true } }],
   'somebody had to go': ['The chief executive was dismissed', {}, {}, { facts: [fact('ceo', { title: 'The chief executive was dismissed', quote: 'If Mr. Roe’s service as Chief Executive Officer is terminated, any PSUs will vest.' })] }, { facts: [fact('ceo', { title: 'The chief executive was dismissed', quote: 'The Board terminated Mr. Roe as Chief Executive Officer.' })] }],
@@ -211,12 +215,13 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'government work': ['It was awarded less government work than the year before.', {}, {}, {}, { facts: [fact('contracts_down')] }],
   'a sales level tests it': ['Sales for a quarter drop below $100M, the level of a year ago (now $110M).', sales(10), sales(2), { id: 'steady' }, { id: 'steady' }],
   'a whole phrase': ['It puts the growth down to “higher prices, which more than”.', { reason: why }, { reason: why }, { at: 'summary' }, { at: 'step' }],
-  'the company does not say it': ['The company does not say it', { reason: why }, {}],
+  'the company does not say it': ['The company does not say it', { reason: { ...why, where: true } }, {}],
   'higher volume': ['We do not know whether the higher volume will last.', {}, { drivers: { price: false, volume: true } }],
   'higher visits': ['Will the higher number of visits last?', { traffic: { visits: -2, spend: 4 } }, { traffic: { visits: 5, spend: 1 } }],
   'delivers something': ['Prices, delivery dates and a named contact.', { trade: 'money' }, {}],
   'reasons it gives': ['Will the reasons it gives last another year?', {}, { reason: why }],
-  'most of it from one part': ['Do not read it as growth everywhere. It is mostly Air.', split(['Air', 60, 50], ['Land', 60, 50]), split(['Air', 70, 50], ['Land', 45, 40])],
+  'growth everywhere': ['Do not read it as growth everywhere: Land fell 13%.', split(['Air', 70, 50], ['Land', 45, 40]), split(['Air', 70, 50], ['Land', 35, 40])],
+  'the part that grew': ['What is behind the growth in Air, the part that added the most sales.', split(['Air', 60, 50], ['Land', 70, 50]), split(['Air', 70, 50], ['Land', 45, 40])],
   'a business it bought': ['It bought Brightline, and that is part of these figures.', {}, { joined: 'Brightline' }],
   'a team being cut': ['Ask first if that team is being cut.', {}, { cutting: 'headcount reductions' }],
   'old figures as if new': ['Sales are up 10%.', { sales: { ...nothing.sales!, when: 'in 2025' } }, {}],

@@ -2,10 +2,10 @@ import { isHypothetical } from '@/lib/agents/text';
 import type { Fact } from './brief';
 import type { Step } from './steps';
 import type { Exhibit } from './exhibit';
-import { allParts, isAll, isShare, leadPart, OPEN_END, partWords } from './explain';
+import { allParts, isAll, isShare, lowPart, OPEN_END, partWords, topPart } from './explain';
 import { CONDUCT, surname } from './leadership';
 import type { Diagnosis, Known, Sign, Sure } from './point';
-import { DAY, money, wordCount } from './words';
+import { DAY, money, pct, wordCount } from './words';
 
 /**
  * No sentence without its support. Each rule names a kind of claim and what has to be on record before it may stand.
@@ -46,8 +46,30 @@ export const market = (k: Known): boolean => {
   return sorted.filter((v) => covers(v) && (k.commodity || Math.abs(v - middle) <= Math.max(3, Math.abs(middle) / 2))).length >= (k.commodity ? 0.6 : 0.75) * sorted.length;
 };
 /** It grew, but clearly less than the middle company did. */
-export const slower = (k: Known) => { const g = gap(k); return g !== null && k.peers!.median > 0 && k.peers!.own < 0.85 * k.peers!.median && -g >= 1; };
-/** Signed work explains sales only when it is worth a quarter of them and moved the same way. */
+const slower = (k: Known) => { const g = gap(k); return g !== null && k.peers!.median > 0 && k.peers!.own < 0.85 * k.peers!.median && -g >= 1; };
+/** What it calls its own growth did not slow between its last two results. A reported pace that did comes from currency or deals. */
+export const heldUp = (likes: Known['likes']) => !!likes && likes[0] >= likes[1] - 0.5;
+const lastAt = <T>(list: T[], hit: (x: T, i: number) => boolean) => list.reduce((at, x, i) => (hit(x, i) ? i : at), -1);
+/** Growth quarter after quarter with none missing, the newest last. */
+const pace = (k: Known): number[] => {
+  const s = k.sales;
+  if (!s || s.period === 'year' || k.counted) return [];
+  const at = Date.parse(s.end ?? '') || Date.parse(s.date ?? '') - 40 * DAY;
+  const points = k.history.growth.map((p) => ({ at: Date.parse(p.ts), value: p.value })).filter((p) => at - p.at > 45 * DAY);
+  const all = [...points, { at, value: s.change }];
+  return all.slice(Math.max(0, lastAt(all, (p, i) => i > 0 && p.at - all[i - 1].at > 130 * DAY))).map((p) => p.value);
+};
+const FELL = -0.5;
+/** Sales have fallen for three quarters in a row or more, or in three of four over two years. */
+export const falling = (k: Known): { row: number; times: number; of: number } | null => {
+  const all = pace(k);
+  const row = all.length - 1 - lastAt(all, (v) => v > FELL);
+  const times = all.filter((v) => v <= FELL).length;
+  return row >= 3 || (row > 0 && all.length >= 8 && times >= 0.75 * all.length) ? { row, times, of: all.length } : null;
+};
+/** Growth of the quarter before, when it was half as fast again. */
+export const fasterBefore = (k: Known): number | null => { const all = pace(k); const v = all.at(-2); return v !== undefined && v > 0 && v - all.at(-1)! >= 5 && v >= 1.5 * all.at(-1)! ? v : null; };
+/** Revenue under contract explains sales only when it is worth a quarter of them and moved the same way. */
 export const ordersMatter = (k: Known) => !!k.backlog && !!k.sales?.value && Math.abs(k.backlog.change) >= 5 && k.backlog.change * k.sales.change > 0 && k.backlog.value >= k.sales.value / (k.sales.period === 'year' ? 4 : 1);
 /** It lost at least a quarter of what it sold. */
 export const heavyLoss = (k: Known) => !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
@@ -104,7 +126,7 @@ const named = (k: Known, label: string) => { const kind = PROFITS[label.toLowerC
 const cents = (n: number, text: string) => Number(text) === Number(n.toFixed(1));
 
 export const CLAIMS: Claim[] = [
-  { id: 'part of the change', says: /^(.+?) (?:brought in|lost) (\S+) of the (\S+) (?:growth|that went missing)/i, holds: (k, c, m) => {
+  { id: 'part of the change', says: /^(.+?) (?:brought in|made up) (\S+) of the (\S+) (?:growth|fall)/i, holds: (k, c, m) => {
     // After newer results the split of the quarter before stands on its own dated card.
     const p = c.at === 'card' && k.partsBefore || k.parts;
     const part = p && (p === k.partsBefore || splitFits(k)) && allParts(p).find((x) => partWords(p, x.name).toLowerCase() === m[1].toLowerCase());
@@ -130,19 +152,22 @@ export const CLAIMS: Claim[] = [
   { id: 'profit falls: still to come', says: /(operating profit|profit before tax|net profit|\bprofit) falls while sales grow/i, holds: (k, c, m) => c.at !== 'sign' || ![named(k, m[1]) ?? k.profit, k.net, k.lastProfit].some((p) => p && p.value < p.prior) },
   { id: 'a mark that differs from today', says: /(?:than|below|above|passes)(?: the)? ([−$€\d][^\s,]*).*\((?:last quarter|now) \+?(?:a loss of )?([−$€\d][^\s),]*)/i, holds: (_k, _c, m) => m[1] !== m[2] },
   { id: 'less each year', says: /\beach year since \d{4}, it has kept less/i, holds: (k) => k.fallingSince !== null },
-  { id: 'growth is slowing', says: /\bgrowth (?:is slowing|(?:at .+? )?slowed)\b/i, holds: (k) => !!k.slowing },
-  { id: 'growth picked up', says: /\bgrowth picked up\b/i, holds: (k) => !!k.sales && k.sales.yearAgo !== null && k.sales.change > k.sales.yearAgo && (k.sales.before === null || k.sales.change >= k.sales.before - 0.5) },
-  { id: 'it says why', says: /\bIt (?:puts [^“]*down[^“]*|says (?:why|where|what)[^“]*|says costs [^“]*)“([^”]+)”/i, holds: (k, _c, m) => [k.reason?.text, k.profitWhy?.text, k.costWhy?.text].includes(m[1]) },
+  { id: 'growth is slowing', says: /\bgrowth (?:is slowing|has slowed|(?:at .+? )?slowed)\b|\bstill slowing\b|^“Your growth went from/i, holds: (k) => !!k.slowing && !heldUp(k.likes) },
+  { id: 'a run of falls', says: /below a year earlier (?:for (?:at least )?(\d+) quarters in a row|in (\d+) of the last (\d+) quarters)/i, holds: (k, _c, m) => { const all = pace(k).slice(-Number(m[1] ?? m[3])); return all.length === Number(m[1] ?? m[3]) && all.filter((v) => v <= FELL).length === Number(m[1] ?? m[2]); } },
+  { id: 'one bad quarter', says: /\ba bad quarter\b/i, holds: (k) => falling(k) === null },
+  { id: 'the pace before', says: /^The quarter before, its sales grew (\S+)[.]$/, holds: (k, _c, m) => { const [v, now] = pace(k).slice(-2); return now !== undefined && v > Math.max(0, now) && pct(v) === m[1]; } },
+  { id: 'it says why', says: /\bIt (?:puts [^“]*down[^“]*|says (?:why|where|what|the)[^“]*|says costs [^“]*)“([^”]+)”/i, holds: (k, _c, m) => [k.reason?.text, k.profitWhy?.text, k.costWhy?.text].includes(m[1]) },
   { id: 'where, not why', says: /\bIt puts [^“]*down[^“]*“([^”]+)”|you credit/i, holds: (k, _c, m) => !(m[1] ? [k.reason, k.profitWhy].some((x) => x?.where && x.text === m[1]) : k.credit === null) },
   { id: 'a whole phrase', says: /“([^”]+)”/, holds: (_k, c, m) => c.at.startsWith('step') || !OPEN_END.test(m[1]) || !/\s/.test(m[1]) },
   { id: 'the company says so', says: /\bcompany says so itself/i, holds: (k, c) => c.id !== 'lag' && (!!k.like || c.facts.some((f) => CONDUCT.test(f.quote ?? '')) || !!(k.reason && !k.reason.where) || !!(k.profitWhy && !k.profitWhy.where) || k.costs !== null || k.costWhy !== null) },
-  { id: 'the company does not say it', says: /\bcompany does not say it/i, holds: (k, c) => !(c.id === 'new_sites' && k.opened) && !(['grow', 'slow', 'shrink'].includes(c.id) && k.reason && !k.reason.where) },
+  { id: 'the company does not say it', says: /\bcompany does not say it/i, holds: (k, c) => !(c.id === 'new_sites' && k.opened) && !(['grow', 'slow', 'shrink'].includes(c.id) && k.reason) },
   { id: 'we do not know prices', says: /customers or higher prices|comes from higher prices|only pay more|More customers, or/i, holds: (k) => (k.trade === 'goods' || k.trade === 'other') && (!priceOrVolumeKnown(k) || (!!k.traffic && k.traffic.visits < 0.5 && !k.drivers.price)) },
   { id: 'higher volume', says: /\bhigher volume will\b|\bprice and volume will\b/i, holds: (k) => k.drivers.volume },
   { id: 'higher visits', says: /\bhigher number of visits\b/i, holds: moreVisits },
   { id: 'delivers something', says: /\bdelivery (?:times?|dates?)\b|^Price, delivery/i, holds: (k) => k.trade === 'goods' },
   { id: 'reasons it gives', says: /\breasons? it gives\b|\bgrowth it names\b/i, holds: (k) => !!(k.reason || k.profitWhy || k.costWhy) },
-  { id: 'most of it from one part', says: /\bMost of the total came from there\b|\bgrowth everywhere\b|\bIt is mostly (.+?)\.$/, holds: (k, _c, m) => { const p = splitFits(k) ? leadPart(k.parts) : null; return p !== null && (!m[1] || m[1] === p); } },
+  { id: 'growth everywhere', says: /\bgrowth everywhere(?:: (.+?) (?:fell|was flat))?/, holds: (k, _c, m) => splitFits(k) && !!m[1] && lowPart(k.parts)?.name === m[1] },
+  { id: 'the part that grew', says: /\bthe growth in (.+?)(?:, the part that added the most sales| last\?)/i, holds: (k, _c, m) => splitFits(k) && topPart(k.parts) === m[1] },
   { id: 'a business it bought', says: /^It bought (.+), and that is part of these figures/, holds: (k, _c, m) => k.joined === m[1] },
   { id: 'a team being cut', says: /\bteam is being cut\b|\blosing people\b|\bteams lose people\b/i, holds: (k) => !!k.cutting || !!k.plan },
   { id: 'old figures as if new', says: /\b[Ss]ales are (?:up|down|flat)\b/, holds: (k) => k.sales?.when === 'last quarter' },
@@ -150,11 +175,10 @@ export const CLAIMS: Claim[] = [
   { id: 'release gives no reason', says: /results release gives no reason/i, holds: (k, c) => k.release.state === 'read' && unexplained(k, c) },
   { id: 'release not read', says: /results came out on .* could not read/i, holds: (k) => k.release.state === 'unread' },
   { id: 'no reason read', says: /could not read a reason/i, holds: unexplained },
-  { id: 'the market', says: /(?<!how )\b(?:most|much) of (?:this|the (?:sales )?(?:growth|fall)) is the market|\bgrew (?:about )?as fast\b/i, holds: (k) => market(k) },
-  { id: 'the market, for its profit', says: /profit[^.]*\bis the market\b/i, holds: never },
-  { id: 'not the market', says: /market does not explain|closing that gap|the gap is closing/i, holds: (k) => lags(k) },
+  // How others did shows how they did. It proves no cause, and neither does a gap to them.
+  { id: 'the market', says: /(?<!how )\b(?:most|much) of (?:this|the (?:sales )?(?:growth|fall)) is the market|\bis the market\b(?! price)|market does not explain|\bwhole trade\b/i, holds: never },
+  { id: 'the gap to its field', says: /closing that gap|the gap is closing/i, holds: (k) => lags(k) },
   { id: 'whose quarter is missing', says: /most of them have (?:not )?reported/i, holds: never },
-  { id: 'slower than its field', says: /more slowly than (?:the middle|its field)|its field grew faster/i, holds: (k) => slower(k) || behind(k) },
   { id: 'faster than its field', says: /faster than its field|ahead of your field/i, holds: (k) => ahead(k) },
   { id: 'most of its field', says: /so did most of its field/i, holds: (k) => !!k.peers && k.peers.median < 0 },
   { id: 'whole field', says: /\bwhole field\b/i, holds: never },
@@ -162,7 +186,7 @@ export const CLAIMS: Claim[] = [
   { id: 'back to profit', says: /\b(?:back|return) to (?:a )?profit/i, holds: (k) => k.everProfit },
   { id: 'nothing here', says: /\bnothing (?:here|new)\b|no reason to change|\bcalm\b|\bmoved little\b/i, holds: (k, c) => c.id === 'steady' && quiet(k) && !c.facts.some((f) => f.tone === 'hard' || f.kind === 'flaws') },
   { id: 'more customers', says: /\b(?:takes on|won|wins?|gained) (?:more |new )?customers|\bnew visitors\b/i, holds: moreVisits },
-  { id: 'signed work', says: /signed work still to be delivered/i, holds: (k) => ordersMatter(k) },
+  { id: 'revenue under contract', says: /signed work|under contract/i, holds: (k) => ordersMatter(k) },
   { id: 'a chief who leaves', says: /(?:chief executive|finance chief) (?:resign|retire|is re|is stepping|stepped|was |has died)/i, holds: (k) => !!k.boss?.left },
   { id: 'the new chief', says: /\b(?:the|a) new (?:chief executive|finance chief|person)\b/i, holds: (k) => !!k.boss?.arrives && !k.boss.interim },
   { id: 'somebody had to go', says: /^(?:The|A) .+ (?:was dismissed|was removed|was made to leave|was asked to leave|left over questions about conduct)$/, holds: (_k, c, m) => says(c, m[0], /conduct$/.test(m[0]) ? CONDUCT : /\b(?:terminated|dismissed|removed|ousted)\b|\b(?:asked|required|request)\b/) },
