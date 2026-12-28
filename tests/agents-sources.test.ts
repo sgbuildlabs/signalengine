@@ -656,15 +656,17 @@ test('a hostile target changes neither host nor path of any request', async () =
   await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY, ...theme }), now: NOW, mode: 'live', snapshot: 0, http: net.http });
   const seen = new Set(net.calls.map((c) => c.url.hostname + c.url.pathname));
   assert.deepEqual([...seen].sort(), [
-    'api.gdeltproject.org/api/v2/doc/doc', 'api.github.com/search/repositories', 'en.wikipedia.org/w/api.php', 'fred.stlouisfed.org/graph/fredgraph.csv',
-    'hn.algolia.com/api/v1/search', 'www.federalregister.gov/api/v1/documents.json']);
+    'api.github.com/search/repositories', 'en.wikipedia.org/w/api.php', 'fred.stlouisfed.org/graph/fredgraph.csv',
+    'www.federalregister.gov/api/v1/documents.json']);
   const gh = net.calls.find((c) => c.url.hostname === 'api.github.com')!.url.searchParams;
   assert.equal((gh.get('q')!.match(/"/g) ?? []).length, 2);
   // As a company, the name also becomes a path: only letters, digits and hyphens may get there.
   const asCompany = fakeHttp(() => new Response('{}', { status: 404 }));
   await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY }), now: NOW, mode: 'live', snapshot: 0, http: asCompany.http });
   assert.ok(asCompany.calls.some((c) => c.url.hostname + c.url.pathname === 'www.sec.gov/files/company_tickers.json'));
-  const lookups = asCompany.calls.filter((c) => c.url.hostname === 'api.github.com');
+  const asked = fakeHttp(() => new Response('{}', { status: 404 }));
+  await github({ entity: entity(NASTY), mission: mission({ target: NASTY }), now: NOW, http: asked.http }).catch(() => undefined);
+  const lookups = asked.calls.filter((c) => c.url.hostname === 'api.github.com');
   assert.ok(lookups.length > 0 && lookups.every((c) => /^\/orgs\/[a-z0-9-]+$/.test(c.url.pathname) && !c.url.search));
 });
 
@@ -678,7 +680,7 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
   const reported: string[] = [];
   const done: AgentResult = { agent: 'FRED', status: 'success', signals: [], series: [], evidence: [], errors: [], records_examined: 1, records_returned: 0 };
   const rs = await runAgents({
-    entity: entity(), mission: mission(), now: NOW, mode: 'live', snapshot: 0, http: net.http, done: [done],
+    entity: entity(), mission: mission(theme), now: NOW, mode: 'live', snapshot: 0, http: net.http, done: [done],
     onStart: (s) => { started.push(s); }, onResult: async (r) => { reported.push(r.agent); },
   });
   assert.deepEqual(rs.map((r) => r.agent), SOURCE_IDS);
@@ -686,8 +688,11 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
   assert.ok(!started.includes('FRED') && !reported.includes('FRED') && reported.length === SOURCE_IDS.length - 1);
   const by = Object.fromEntries(rs.map((r) => [r.agent, r]));
   assert.deepEqual([by.EDGAR.status, by.GDELT.status, by.WIKIMEDIA.status, by.FEDREG.status, by.GITHUB.status, by.REDDIT.status],
-    ['failed', 'failed', 'failed', 'success', 'failed', 'skipped']);
-  assert.match(outcomeOf(by.EDGAR).message!, /^Not connected yet/);
+    ['skipped', 'skipped', 'failed', 'success', 'failed', 'skipped']);
+  // What never helps a company brief is not asked for one.
+  const forCompany = Object.fromEntries((await runAgents({ entity: entity(), mission: mission(), now: NOW, mode: 'live', snapshot: 0, http: net.http })).map((r) => [r.agent, r]));
+  assert.deepEqual(['EDGAR', 'GDELT', 'HACKERNEWS', 'FEDREG', 'GITHUB'].map((id) => forCompany[id].status), ['failed', 'skipped', 'skipped', 'skipped', 'skipped']);
+  assert.match(outcomeOf(forCompany.EDGAR).message!, /^Not connected yet/);
   assert.match(outcomeOf({ ...by.GITHUB, status: 'rate_limited', errors: ['rate_limited: x'] }).message!, /limited how often/);
   assert.equal(outcomeOf(by.FEDREG).message, null);
   for (const r of rs) assert.doesNotMatch(outcomeOf(r).message ?? '', /https?:|SEC_USER|REDDIT_|\bat \/|undefined/);

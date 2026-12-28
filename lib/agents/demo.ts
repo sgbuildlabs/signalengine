@@ -125,6 +125,7 @@ export function demoSeries(key: string, horizon: number, type: string, snapshot:
 }
 
 const COMPANIES_ONLY = new Set<SourceId>(['EDGAR', 'USASPENDING', 'LCA']);
+const NOT_IN_SAMPLES = new Set<SourceId>(['PEERS', 'SECSEARCH', 'LOBBYING', 'TRIALS', 'FDA', 'CPSC', 'NHTSA', 'GRANTS', 'CISA']);
 const COULD_FAIL: SourceId[] = ['GDELT', 'WIKIMEDIA', 'HACKERNEWS', 'FEDREG', 'GITHUB'];
 /** About a quarter of names lose one source, always the same one, so gaps in the evidence can be seen. */
 export function unavailableSource(key: string): SourceId | null {
@@ -203,6 +204,7 @@ export async function runDemoAgent(source: SourceId, ctx: DemoContext): Promise<
   const key = entityKey(ctx.entity.key);
   // Staggered so progress is visible; the wait carries no meaning.
   if (process.env.SIGNAL_DEMO_DELAY !== '0') await sleep(250 + Math.floor(hash01(key, source, 'delay') * 1350), ctx.signal);
+  if (NOT_IN_SAMPLES.has(source)) throw new AgentIssue('not_applicable', 'sample mode does not include this source');
   if (source === 'REDDIT') throw new AgentIssue('not_connected', 'sample mode does not include this source');
   // Same as with live evidence: a theme has no company filings.
   if (COMPANIES_ONLY.has(source) && !isCompany(ctx.mission.target_type)) throw new AgentIssue('not_applicable', 'these records exist for companies only');

@@ -4,7 +4,8 @@ export type CusumState = 'none' | 'early_change' | 'confirmed_shift';
 
 export type SourceId =
   | 'EDGAR' | 'GDELT' | 'FRED' | 'WIKIMEDIA' | 'HACKERNEWS' | 'FEDREG' | 'GITHUB' | 'REDDIT'
-  | 'USASPENDING' | 'SECTOR' | 'LCA';
+  | 'USASPENDING' | 'SECTOR' | 'LCA'
+  | 'PEERS' | 'SECSEARCH' | 'LOBBYING' | 'TRIALS' | 'FDA' | 'CPSC' | 'NHTSA' | 'GRANTS' | 'CISA';
 
 export type SourceGroup =
   | 'filings' | 'news' | 'macro' | 'demand' | 'community' | 'regulation' | 'innovation'
@@ -62,6 +63,37 @@ export interface EvidenceItem {
   quote?: string;
   /** An amount with the same period a year earlier. */
   figure?: Figure;
+  /** Sentences from the document, word for word, by what they tell the reader. */
+  said?: Said[];
+  /** What a public record counts, lists or puts a date on. */
+  record?: PublicRecord;
+}
+export interface Said {
+  /** `sales_reason` is about the whole company; the plan ones come from a restructuring filing. */
+  about: 'sales_reason' | 'regions' | 'margin_reason' | 'profit_reason' | 'overheads' | 'comparable' | 'outlook' | 'plan_what' | 'plan_cost' | 'plan_when' | 'plan_savings';
+  text: string;
+}
+export type RecordKind =
+  | 'peers' | 'mentions' | 'lobbying' | 'trials' | 'recalls' | 'flaws'
+  | 'grants_open' | 'grants_won' | 'contract_agencies' | 'contract_winners' | 'contract_ending' | 'rule_date';
+export interface PublicRecord {
+  kind: RecordKind;
+  /** The newest period. */
+  value: number | null;
+  /** The same measure for the period before it, or the same period a year earlier. */
+  prior: number | null;
+  unit: 'count' | 'usd' | 'percent';
+  /** How many the figure is based on, such as the companies in a peer group. */
+  of?: number;
+  /** What the figure covers, as days. */
+  since?: string;
+  until?: string;
+  /** Who is in it, most important first. */
+  names?: Array<{ name: string; value?: number | null; url?: string }>;
+  /** The record's own words. Always shown as a quotation. */
+  words?: string[];
+  /** A day ahead on which something closes, starts or ends. */
+  due?: { what: 'comments_close' | 'takes_effect' | 'applications_close' | 'contract_ends'; date: string };
 }
 export interface Figure {
   kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts';
