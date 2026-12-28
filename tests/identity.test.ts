@@ -411,3 +411,10 @@ test('a name registered in another order is shown the way people write it', asyn
     assert.deepEqual([e.ticker, e.name, e.wikipedia_title], ['ALDR', name, page.title]);
   }
 });
+
+test('a small listed company is found by its plain name once the name is known to be a company', () => {
+  const rows = [...Array.from({ length: 2000 }, (_, i) => ({ cik_str: i + 10, ticker: `T${i}`, title: `Filler${i} Corp` })), { cik_str: 5, ticker: 'JBLU', title: 'JETBLUE AIRWAYS CORP' }, { cik_str: 6, ticker: 'EQX', title: 'Equinox Gold Corp' }];
+  assert.equal(matchCompany('JetBlue', rows), null);
+  assert.equal(matchCompany('JetBlue', rows, true)?.ticker, 'JBLU');
+  assert.equal(matchCompany('Equinox', rows, true), null);
+});

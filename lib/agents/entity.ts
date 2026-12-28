@@ -92,10 +92,12 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
   }
   // "Toyota" also starts smaller names. One giant far ahead of the rest is the one meant, if the plain name is known to be a company,
   // or if nothing but words like "Platforms" is missing from it.
-  const plain = wellKnown || describes(partial[0].tokens.slice(wanted.length));
+  const plainly = describes(partial[0].tokens.slice(wanted.length));
+  const plain = wellKnown || plainly;
   if (partial.length > 1 && !(plain && partial[0].rank < GIANT_RANK && farAhead(partial[0].rank, partial[1].rank))) return null;
   const only = firstShareClass(rows, partial[0].row);
-  return wanted.length > 1 || rows.indexOf(only) < LARGE_COMPANY_RANK ? toCompany(only) : null;
+  // An airline can be small on the stock market and still be the only one of its name.
+  return wanted.length > 1 || (wellKnown && plainly) || rows.indexOf(only) < LARGE_COMPANY_RANK ? toCompany(only) : null;
 }
 /** The same words in any order, with initials joined. */
 function anyOrder(words: string[]): string {

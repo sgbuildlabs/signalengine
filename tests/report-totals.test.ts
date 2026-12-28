@@ -247,3 +247,10 @@ test('all figures come in one request, and tag by tag only when that fails', asy
   assert.equal(asked(one), 1);
   assert.ok(asked(many) > 10);
 });
+
+test('a bank without a total is counted as interest kept plus fees', async () => {
+  const service = { InterestIncomeExpenseNet: filed(steady(70)), NoninterestIncome: filed(steady(30)) };
+  const told = pair(await run({ service, sic: '6021' }).result, 'sales')!;
+  assert.deepEqual([Math.round(Number(told[0]) * 10), Math.round(Number(told[1]) * 10), told[2]], [1331, 1210, '2026-09-30']);
+  assert.equal(pair(await run({ service, sic: '3711' }).result, 'sales'), undefined);
+});

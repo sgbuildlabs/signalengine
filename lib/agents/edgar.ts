@@ -67,6 +67,9 @@ const REVENUE_TAGS = [
   'SalesRevenueNet', 'RevenuesNetOfInterestExpense',
 ];
 const UTILITY_TAGS = ['RegulatedAndUnregulatedOperatingRevenue', 'RegulatedOperatingRevenue', 'RegulatedOperatingRevenueWater'];
+/** A bank's revenue is these two together. Some banks tag no total. */
+const BANK_TAGS = ['InterestIncomeExpenseNet', 'NoninterestIncome'];
+const BANK = /^6(?:02|03|71)/;
 const SALES_TAGS = [...REVENUE_TAGS, ...UTILITY_TAGS];
 /** The others count sales to customers under contract, which can leave out interest, rent or regulated sales. */
 const TOTAL_TAGS = new Set(['Revenues', 'SalesRevenueNet', 'RevenuesNetOfInterestExpense', ...UTILITY_TAGS]);
@@ -719,7 +722,7 @@ export const edgar: Agent = async (ctx) => {
   });
   const [filings] = await Promise.allSettled([
     reading, ask([...REVENUE_TAGS, OPERATING]),
-    first.then((s) => (UTILITY.test(s.sic ?? '') ? ask(UTILITY_TAGS) : undefined)),
+    first.then((s) => (UTILITY.test(s.sic ?? '') ? ask(UTILITY_TAGS) : BANK.test(s.sic ?? '') ? ask(BANK_TAGS) : undefined)),
     underway.then(() => ask([...PRETAX_TAGS, ...FIGURES.flatMap((f) => f.tags), ...EXTRAS.map((x) => x.tag)].filter((tag, i, all) => all.indexOf(tag) === i))),
   ]);
   if (filings.status === 'rejected' && REVENUE_TAGS.every((tag) => failures.has(tag))) throw filings.reason;
@@ -756,7 +759,12 @@ export const edgar: Agent = async (ctx) => {
   /** Only the newest quarter on file is told. An older one is history, even when it is all the data service has. */
   const current = (pair: Pair | null) => { const p = recentEnough(pair, MAX_FACT_AGE_DAYS); return p && !(days(p.end, onFile) > MAX_LAG_DAYS) ? p : null; };
 
-  const revenue = totalSales(SALES_TAGS.map((tag) => [tag, toQuarters(factsOf(tag))]));
+  let revenue = totalSales(SALES_TAGS.map((tag) => [tag, toQuarters(factsOf(tag))]));
+  if (!current(pairOfQuarters(revenue)) && BANK.test(all?.sic ?? '')) {
+    const [interest, fees] = BANK_TAGS.map(factsOf);
+    const both = toQuarters(interest.flatMap((i) => { const f = fees.find((x) => x.start === i.start && x.end === i.end && x.accn === i.accn); return f ? [{ ...i, val: i.val + f.val }] : []; }));
+    if (current(pairOfQuarters(both))) revenue = both;
+  }
   const income = toQuarters(factsOf(OPERATING));
   let sales: Told | null = current(pairOfQuarters(revenue));
   let salesUrl = linkTo(sales?.accn);
