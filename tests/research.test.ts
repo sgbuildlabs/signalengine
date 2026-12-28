@@ -80,8 +80,8 @@ test('a topic keeps all of its words', () => {
   const all = 'Safety and risk of personal AI agents for shopping';
   assert.equal(whole(all), all);
   assert.equal(whole('cloud migration in banks'), 'cloud migration in banks');
-  // A sentence keeps the short name. Its question goes along separately.
-  for (const [text, target] of [['cybersecurity', 'cybersecurity'], ['Cybersecurity trends 2026', 'Cybersecurity'], ['What is happening with cybersecurity in hospitals?', 'cybersecurity in hospitals'], ['Is it safe to let AI agents shop for me?', 'AI agents']]) assert.equal(whole(text).toLowerCase(), target.toLowerCase());
+  assert.equal(whole('What should hospitals know before buying AI scribes?'), 'What should hospitals know before buying AI scribes');
+  for (const [text, target] of [['cybersecurity', 'cybersecurity'], ['Cybersecurity trends 2026', 'Cybersecurity'], ['What is happening with cybersecurity in hospitals?', 'cybersecurity in hospitals'], ['Is demand for cybersecurity growing?', 'cybersecurity']]) assert.equal(whole(text).toLowerCase(), target.toLowerCase());
   assert.equal(wholeTopic('hello, what changed?', ''), '');
   assert.equal(wholeTopic('right to repair laws for farm equipment', ''), 'right to repair laws for farm equipment');
 });

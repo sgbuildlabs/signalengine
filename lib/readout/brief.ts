@@ -640,11 +640,11 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const reader = learn(r, name, facts, now);
   const point = topic ? null : pointOf(reader, facts, now);
   const subject = topic ? topicPoint(name, facts, now) : null;
-  // Figures a company has filed come before anything an AI read. Where they lead to no point, the web study makes it.
+  // Figures a company has filed come before anything an AI read. Everywhere else the web study knows more than a contract or a staffing count.
   const study = person ? null : readable(r.research);
-  const leads = !!study && !point;
+  const leads = !!study && (!point || !r.entity.cik);
   const web = study ? webFacts(study, topic) : [];
-  const found = point ?? (study ? { headline: study.headline, facts: web, sure: webSure(study), signs: webSigns(study) } : subject);
+  const found = !leads && point ? point : (study ? { headline: study.headline, facts: web, sure: webSure(study), signs: webSigns(study) } : subject);
   const changes = found?.facts ?? facts.filter((f) => f.points >= MIN_ROW).slice(0, MAX_ROWS);
   const more = facts.filter((f) => !changes.some((c) => c.id === f.id)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   const [quietHeadline, quietSummary] = person ? [`${name} is a person`, 'We report on companies, industries and topics, not on people. Try the company they work for.'] : openingOf(r, name, topic, coverage, failed, figures, facts);
@@ -653,7 +653,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const old = changes.find((f) => f.period && f.date && isOld(f.date, now));
   const warning = old && `${old.period === 'year' ? 'These are yearly figures.' : `These figures are from the quarter to ${day(old.date!)}, the newest we could read.`} Check recent news for what has happened since.`;
   const summary = !found ? quietSummary : leads ? study!.why : [`${found.sure.reading[0].toUpperCase()}${found.sure.reading.slice(1)}`, ...(warning ? [warning] : [])].join(' ');
-  const steps = point ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
+  const steps = point && !leads ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
   const results = r.evidence.find((e) => e.event === '2.02');
   const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook').map((x) => x.text).slice(0, 3);
 

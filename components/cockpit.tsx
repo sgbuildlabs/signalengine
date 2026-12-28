@@ -44,7 +44,7 @@ const asName = (text: string, i: IntentResult) => (!i.goal && !i.understood.leng
 /** `waiting`: it will still come. `failed`: it can be asked for again. `off`: this site cannot make one now. */
 export type StudyState = 'waiting' | 'failed' | 'off';
 /** A page whose records make a point of their own is worth reading before the web study arrives. */
-const standsAlone = (r: RunRecord) => { const b = buildBrief(r); return b.person || (!b.topic && b.sure !== null); };
+const standsAlone = (r: RunRecord) => { const b = buildBrief(r); return b.person || (!b.topic && !!r.entity.cik && b.sure !== null); };
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
 export function Cockpit({ config }: { config: AppConfig }) {

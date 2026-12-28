@@ -35,7 +35,7 @@ const schemaFor = (topic: boolean) => {
       direction: { type: 'string', enum: ['good', 'hard', 'ask'], description: topic ? 'good: progress or growth. hard: a harm, risk or decline. ask: neither.' : 'good: good for the subject. hard: bad for the subject. ask: neither, but worth asking about.' },
     }),
     actions: list(topic ? 'Exactly 3 actions, all with reader "anyone".' : 'Exactly 11 actions: 3 for "anyone", then 2 each for "sell", "buy", "compete" and "join".', {
-      reader: { type: 'string', enum: topic ? ['anyone'] : [...FOR], description: 'Always somebody outside the subject. anyone: wants to understand it. sell: the subject is their customer. buy: they are or may become its customer. compete: a rival of it. join: may take a job there.' },
+      reader: { type: 'string', enum: topic ? ['anyone'] : [...FOR], description: 'Always somebody outside the subject. anyone: wants to understand it. sell: wants to win the subject itself as a customer, so the step prepares a talk with the subject. buy: they are or may become its customer. compete: a rival of it. join: may take a job there.' },
       label: text('2 to 4 words.'),
       text: text('One concrete step that uses a finding above: who to ask, what to check, or what to say. At most 30 words.'),
     }),

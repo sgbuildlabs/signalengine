@@ -548,7 +548,7 @@ test('the web study leads where records make no point, and only adds where they 
     const plain = buildBrief(r);
     const b = buildBrief({ ...r, research: STUDY });
     if (b.person) { assert.equal(b.study, null); continue; }
-    if (!b.topic && plain.sure) {
+    if (!b.topic && plain.sure && r.entity.cik) {
       assert.deepEqual([b.study, b.headline, b.steps.length, b.web.length], ['adds', plain.headline, plain.steps.length, 4]);
     } else {
       assert.deepEqual([b.study, b.headline, b.changes.length, b.web.length, b.sure?.word], ['leads', STUDY.headline, 4, 0, 'Fair']);
