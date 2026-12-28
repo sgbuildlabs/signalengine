@@ -77,15 +77,32 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     ask: '“What would have to happen this year for this team to call it a good one?”', avoid: 'Do not offer a diagnosis of the fall. Ask how the team sees it.',
     wonder: k.smaller ? 'How much of the fall is left without the closures and sales of businesses?' : market(k) ? 'Will it recover with its field, or later?' : 'Is this a bad quarter, or a lasting change in what people buy?',
   }),
-  refocus: (k) => ({
-    who: 'The head of the area you serve. Ask first which side of the cuts it is on.',
-    say: `“You are cutting in some places while sales are ${upOrDown(k)}. Is ${AREA} getting more of the money this year, or less?”`,
-    stop: 'your area is on the side that gets less.',
-    buy: 'Ask if the product you use is one it is moving money into or out of.', write: 'How long the product you rely on will be supported.',
-    find: 'What it is moving money into.', careful: 'Do not read the cuts as weakness. Sales are not falling.',
-    ask: '“Is this team one the company is adding to?”', avoid: 'Do not treat the cuts as bad news before you know which side this team is on.',
-    wonder: 'What is worth more to it now than a year ago?',
-  }),
+  refocus: (k) => {
+    const moves = !!k.plan?.moves;
+    return {
+      who: `The head of the area you serve. Ask first ${moves ? 'which side of the cuts it is on' : 'if the cuts touch it'}.`,
+      say: `“You are cutting in some places while sales are ${upOrDown(k)}. ${moves ? `Is ${AREA} getting more of the money this year, or less?` : `Do the cuts touch ${AREA}?`}”`,
+      stop: moves ? 'your area is on the side that gets less.' : 'your area is one of those being cut.',
+      buy: 'Ask if the cuts touch the product you use, or the people who support it.', write: 'How long the product you rely on will be supported.',
+      find: moves ? 'What it is moving money into.' : 'Whether it saves this money or spends it somewhere else.',
+      careful: k.sales!.change >= 1 && (k.like?.change ?? 1) > 0 ? `Do not assume that sales are falling. They are ${upOrDown(k)}.` : 'Do not guess at the reason for the cuts. Read what the filing says.',
+      ask: moves ? '“Is this team one the company is adding to?”' : '“Do the cuts change anything for this team?”', avoid: 'Do not treat the cuts as bad news before you know if they touch this team.',
+      wonder: moves ? 'What is worth more to it now than a year ago?' : 'Is it saving this money, or moving it to something else?',
+    };
+  },
+  merger: (k) => {
+    const { name, signed } = k.merger!;
+    const other = name ?? 'another company';
+    return {
+      who: signed ? 'Your usual contact. Ask who may decide until the merger is done.' : 'Whoever is responsible for joining the two companies.',
+      say: signed ? `“You signed a merger agreement${name ? ` with ${other}` : ''}. Can ${AREA} still be decided before it is done?”` : `“You have a plan for combining with ${other}. Is ${AREA} part of that work?”`,
+      stop: signed ? 'new contracts have to wait for the merger.' : 'the choice between the two companies’ suppliers is already made.',
+      buy: 'Ask who your contract and your contact will be with after the merger.', write: 'That price and service carry over.',
+      find: 'Which products, sites and suppliers the two companies would both have.', careful: signed ? 'Do not treat the merger as done. The filing says it is agreed.' : 'Do not read this as cuts for lack of sales. The filing ties it to a merger.',
+      ask: '“What does the merger change for this team, and when?”', avoid: 'Do not assume the job looks the same in a year.',
+      wonder: 'What will the two companies do together that they could not do apart?',
+    };
+  },
   recount: (k) => {
     const say = `“${k.like ? `${k.like.how === 'existing' ? 'At locations open a year or more' : k.like.words.replace(/^w/, 'W')}, your sales ${did(k.like.change)}` : 'Your reported sales changed because the business did'}. What does that ${k.like && k.like.change < 1 ? 'mean for' : 'make possible in'} ${AREA} this year?”`;
     const reported = Math.abs(k.sales!.change) < 1 ? 'flat total' : k.sales!.change < 0 ? 'fall' : 'rise';
@@ -222,13 +239,21 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       wonder: 'What will the new person stop?',
     };
   },
-  deal: () => ({
+  deal: (k) => (k.deal?.what === 'left' ? {
+    who: 'Whoever is responsible for what stays after the change.',
+    say: `“${k.deal.name ? (k.deal.sold ? `You sold ${k.deal.name}` : `${k.deal.name} has left the company`) : 'Part of your business has left'}. Does ${AREA} have to be separated from it, and who is doing it?”`,
+    stop: 'your contact’s part of the business is the one that left.',
+    buy: 'Ask who your contract is with after the deal.', write: 'That price and service carry over.',
+    find: 'How it does without the part that left.', careful: 'Do not compare its growth before and after the deal one to one.',
+    ask: '“What did the deal change for this team?”', avoid: 'Do not assume the job looks the same in a year.',
+    wonder: 'What will it do with the parts it kept?',
+  } : {
     who: 'Whoever is responsible for joining or separating the two businesses.',
     say: `“You have just closed a deal. Does ${AREA} have to be joined up or separated this year, and who is doing it?”`,
     stop: 'the choice between the two companies’ suppliers is already made.',
     buy: 'Ask who your contract is with after the deal.', write: 'That price and service carry over.',
     find: 'What it can offer now that it could not before.', careful: 'Do not expect a joint offer soon.',
-    ask: '“How will this team be put together after the deal?”', avoid: 'Do not assume the job looks the same in a year. Ask.',
+    ask: '“How will this team be put together after the deal?”', avoid: 'Do not assume the job looks the same in a year.',
     wonder: 'What can it do now that it could not do before?',
   }),
   loss: (k) => {

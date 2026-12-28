@@ -10,7 +10,7 @@ export const TONE_LABEL: Record<Tone, string> = { good: 'Good for them', hard: '
 export const TOPIC_TONE_LABEL: Record<Tone, string> = { good: 'Rising', hard: 'Falling', ask: 'Worth knowing' };
 
 export type FactKind =
-  | 'sales_down' | 'sales_up' | 'sales_flat' | 'results' | 'profit_down' | 'profit_up' | 'profit_thin' | 'profit_back' | 'profit_swing' | 'loss' | 'restructuring' | 'writedown' | 'deal' | 'asset_deal' | 'cyber' | 'bankruptcy'
+  | 'sales_down' | 'sales_up' | 'sales_flat' | 'results' | 'profit_down' | 'profit_up' | 'profit_thin' | 'profit_back' | 'profit_swing' | 'loss' | 'restructuring' | 'writedown' | 'deal' | 'asset_deal' | 'signed' | 'cyber' | 'bankruptcy'
   | 'accounts' | 'control' | 'auditor' | 'ceo' | 'cfo' | 'board' | 'executive' | 'finance_role' | 'pay' | 'unread' | 'contracts_up' | 'contracts_down'
   | 'peers' | 'grants' | 'agencies' | 'winners' | 'ending' | 'trials' | 'recalls' | 'lobbying' | 'flaws' | 'mentions' | 'staffing'
   | 'web' | 'industry' | 'rule' | 'proposal' | 'notice' | 'interest' | 'interest_down'

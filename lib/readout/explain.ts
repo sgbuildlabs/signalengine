@@ -44,7 +44,7 @@ export function partsLine(parts: Parts): string | null {
   const rest = allParts(parts).find((p) => !named.includes(p));
   const share = (p: Part) => start(isAll(parts, p) ? `${by(p) / change >= 1 ? 'all' : 'nearly all'} of the ${change > 0 ? 'growth' : 'fall'} came from ${word(p)}` : `${word(p)} ${change > 0 ? 'brought in' : 'lost'} ${cash(by(p))} of the ${cash(change)} ${change > 0 ? 'growth' : 'that went missing'}`);
   // Food brings in the growth of a restaurant. A part that is nearly the whole company explains nothing.
-  const whole = (p: Part) => p.prior >= 0.9 * parts.before || /^(?:products?|services?|sales\b.*|(?:net )?revenues?)$/i.test(p.name);
+  const whole = (p: Part) => p.prior >= 0.9 * parts.before || /^(?:products?|services?|sales\b.*|(?:net )?revenues?)$|\breimburse/i.test(p.name);
   const counts = (p: Part) => isAll(parts, p) || (isShare(parts, p) && Math.abs(by(p)) >= 0.4 * Math.abs(change));
   // A part with no sales a year earlier has no percentage, but it can be most of the story.
   const added = named.filter((p) => p.prior <= 0 && p.value >= 0.1 * Math.abs(change)).sort((a, b) => b.value - a.value)[0];
@@ -138,24 +138,36 @@ export function onceLine(once: OneOff[], value: number, prior: number, currency:
   return `${lines.join(' ')} Without ${once.length > 1 || others.length ? 'them' : bought[0].mainly ? 'that amount' : 'it'}, ${clean} (our arithmetic).`;
 }
 
-export interface Deal { what: 'bought' | 'left'; name: string | null; /** The day it closed, as the filing gives it. */ date: string | null; url: string }
+export interface Deal { /** `closed`: a purchase or a sale was completed, and the filing we read does not say which. */ what: 'bought' | 'left' | 'closed'; /** It left by a sale, not by a split-off. */ sold?: boolean; name: string | null; /** The day it closed, as the filing gives it. */ date: string | null; url: string }
 const PROPER = String.raw`[A-Z][\w&’'-]*(?:\.(?=[A-Z]))?(?:,? (?:(?:and|&|of) )?[A-Z][\w&’'-]*){0,4}`;
 const NO_NAME = /^(?:The |Company|Merger|Separation|Spin-?Off|Distribution|Transaction|Agreement|Registrant|Closing|Parent|Business|Purchase|Securities|Common|Shares?)\b/i;
 /** Which business came or went, from the sentence that says the deal closed. */
 export function dealOf(quote: string, published: string, url: string): Deal | null {
   // '(the “Spin-Off”)' stands between a word and what it belongs to.
   const text = quote.replace(/\s*\([^()]*\)/g, '');
-  if (/\bmerger sub\b|surviving corporation|(?:acquisition|purchase) of (?:the Company|the Registrant)/i.test(text)) return null;
+  if (/\bParent\b|\bmerger sub\b|surviving corporation|(?:acquisition|purchase) of (?:the Company|the Registrant)/i.test(text)) return null;
   // The sentence that names it can be the one about who owned it until then.
   const owned = new RegExp(`(${PROPER}) (?:was|had been) a wholly[- ]owned subsidiary`).exec(text)?.[1].split(', ').at(-1);
   if (owned && /spin-?off|separation/i.test(text) && !NO_NAME.test(owned)) return { what: 'left', name: owned, date: published, url };
-  const of = (nouns: string) => new RegExp(`\\b(?:${nouns}) (?:of|from the Company of) (?:(?:all|100%|substantially all) of )?(?:the (?:outstanding|issued)[^.;]{0,60}? of )?(?:(?:its|the|our|the Company[’']s)(?: \\w+ing)? )?(${PROPER}| ?[a-z]+ (?=business))?`).exec(text);
-  const left = of('[Ss]pin-?[Oo]ff|[Ss]eparation|[Dd]ivestiture|[Dd]isposition|[Ss]ale');
+  const of = (nouns: string) => new RegExp(`\\b(?:${nouns})(?: to ${PROPER}(?:,? Inc\\.?)?,?)? (?:of|from the Company of) (?:(?:all|100%|substantially all) of )?(?:the (?:outstanding|issued)[^.;]{0,60}? of )?(?:(?:its|the|our|the Company[’']s)(?: \\w+ing)? )?(rights to (?:the |its )?${PROPER}(?: (?:business|brand))?(?: in (?:the )?${PROPER})?|${PROPER}| ?[a-z]+ (?=business))?`).exec(text);
+  const sold = of('[Dd]ivestiture|[Dd]isposition|[Ss]ale') ?? new RegExp(`\\bsold (?:all of )?(?:(?:its|the|our) )?(${PROPER})(?: \\w+){0,2} to\\b`).exec(text);
+  const left = sold ?? of('[Ss]pin-?[Oo]ff|[Ss]eparation')
+    ?? (/spin-?off|separation/i.test(text) ? new RegExp(`\\b[Dd]istribution (?:by [\\w ]{1,40}? )?of (?:\\d[\\d.]*% of |all of )?(?:the )?(?:issued and )?outstanding (?:shares|common stock) of (${PROPER})`).exec(text) : null);
   const bought = of('[Aa]cquisition|[Pp]urchase') ?? new RegExp(`\\bacquired (?:all of )?(?:the (?:outstanding|issued)[^.;]{0,60}? of )?(${PROPER})`).exec(text);
   if (!/complet|closed|consummat|effective|acquired/i.test(text) || !!left === !!bought) return null;
-  const name = (left ?? bought)![1]?.trim().replace(/,? (?:Inc|LLC|Ltd|Corp|Corporation|L\.P|plc|Co)\.?$/i, '').replace(/[’']s$/, '') ?? null;
+  const name = (left ?? bought)![1]?.trim().replace(/^rights/, 'the rights').replace(/\bPRC$/, 'China').replace(/\bthe China$/, 'China').replace(/,? (?:Inc|LLC|Ltd|Corp|Corporation|L\.P|plc|Co)\.?$/i, '').replace(/[’']s$/, '') ?? null;
   const day = [...quote.matchAll(new RegExp(`(?:${MONTH}) \\d{1,2}, 20\\d\\d`, 'g'))].map((m) => Date.parse(`${m[0]} UTC`)).filter((d) => d <= Date.parse(published)).at(0);
-  return { what: left ? 'left' : 'bought', name: name && !NO_NAME.test(name) && /[A-Z]/.test(name) ? name : null, date: day ? new Date(day).toISOString().slice(0, 10) : published, url };
+  return { what: left ? 'left' : 'bought', ...(sold && { sold: true }), name: name && (/^the rights to /.test(name) || !NO_NAME.test(name)) && /[A-Z]/.test(name) ? name : null, date: day ? new Date(day).toISOString().slice(0, 10) : published, url };
+}
+
+/** The other company in a merger agreement: "by and among the Company, Birch Corp, a Delaware corporation, and Birch Merger Sub, Inc." */
+export function mergerWith(quote: string, own: string[]): string | null {
+  const parties = /\bAgreement and Plan of Merger\b.*?\b(?:by and (?:among|between)|among|between|with)\b(.*)/.exec(quote.replace(/\s*\([^()]*\)/g, ''))?.[1] ?? '';
+  const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\d ]/gu, '').split(' ').filter((w) => w && !/^(?:the|inc|corp|corporation|company|co)$/.test(w)).join(' ');
+  const mine = own.map(words).filter(Boolean);
+  const same = (a: string, b: string) => `${a} `.startsWith(`${b} `) || `${b} `.startsWith(`${a} `);
+  return parties.split(/,\s+|\s+and\s+(?=\p{Lu}|the )/u).map((p) => p.trim().replace(/^and /, '').replace(/ (?:Inc|Corp|Corporation|LLC|Ltd|plc|L\.P|N\.V|S\.A)\.?$/i, ''))
+    .find((p) => new RegExp(`^${PROPER}$`).test(p) && !/\b(?:Sub|Merger|Parent|Holdco|Company)\b|^(?:Inc|Corp|LLC|Ltd|L\.P|N\.V|S\.A)\b/.test(p) && !new RegExp(`^(?:${MONTH}) `).test(p) && words(p) !== '' && !mine.some((m) => same(m, words(p)))) ?? null;
 }
 
 /** The cost that rose most as a share of the same quarter's sales. A reason only when it covers half of what the margin lost. */

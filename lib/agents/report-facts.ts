@@ -22,6 +22,8 @@ const MOST_MEMBERS = 12;
 const TOLERANCE = 0.02;
 /** One part with more than this is the company over again. */
 const NEARLY_ALL = 0.95;
+/** Of two parts, one with more than this hides where sales moved. */
+const MOSTLY = 0.7;
 const HEAD_OFFICE = 'Head office and other';
 const ELSE = 'Everything else';
 /** Kinds of accounting and words for "most of it". They name no business. */
@@ -82,6 +84,8 @@ export function memberName(member: string): string {
   if (code) return code === 'US' ? 'US' : new Intl.DisplayNames('en', { type: 'region' }).of(code) ?? code;
   return PLAIN[local(member)] ?? local(member).replace(/Member$/, '').replace(/(?:Reportable)?Segments?$/, '').replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/ And /g, ' and ').replace(/ Of /g, ' of ').replace(/\bUs\b/g, 'US').replace(/\b(\w+) \1\b/g, '$1').trim();
 }
+/** A subtotal, words run together, or the kind of table: "Revenue By Client Type". Printed as a part, it says nothing. */
+export const NO_PART = /^total\b|^\p{L}{26,}$|^(?:(?:net )?(?:revenues?|sales)) by\b|\bby (?:\w+ ){0,2}(?:types?|categor(?:y|ies)|class(?:es)?|source|products?|regions?|geography|clients?|customers?|segments?|channels?)$/iu;
 /** Words that name the figure and not the part. */
 const NO_NAME = /^(?:(?:total|net|operating|consolidated|segment|external|third[- ]party|customers?|from|company|our|other|and) ?)*(?:revenues?|sales)?(?: from (?:external )?customers)?,?(?: net)?$/i;
 /** A sum of parts under a tagging word. */
@@ -185,9 +189,9 @@ export function partsInReport(html: string): ReportParts {
   const body = Math.max(0, html.indexOf('</ix:header>'));
   const text = () => (words ??= plain(html.slice(body, body + 1_500_000)));
   /** Now and a year earlier for every member of an axis, by what is tagged alone or as an operating segment. */
-  const members = (tags: Set<string>, axis: string, only: (f: Tagged) => boolean = () => true) => {
+  const members = (tags: Set<string>, axis: string, only: (f: Tagged) => boolean = () => true, from = facts) => {
     const by = new Map<string, { now?: Tagged; before?: Tagged; labels: string[] }>();
-    for (const f of facts) {
+    for (const f of from) {
       if (!tags.has(f.tag) || f.currency !== currency || (!isNow(f) && !isBefore(f)) || !only(f)) continue;
       const own = f.dims.filter(([a]) => a === axis);
       const others = f.dims.filter(([a]) => a !== axis);
@@ -208,11 +212,11 @@ export function partsInReport(html: string): ReportParts {
     const given = new Map<string, string>();
     for (const [member, { labels }] of rows) {
       if (SUBTOTAL_TAG.test(local(member))) continue;
-      const label = COUNTRY.test(member) ? undefined : labels.find((l) => !NO_NAME.test(l) && !shared(l) && tidyName(l).length > 1 && !SUBTOTAL_NAME.test(tidyName(l)) && !DANGLING.test(tidyName(l)));
+      const label = COUNTRY.test(member) ? undefined : labels.find((l) => !NO_NAME.test(l) && !NO_PART.test(tidyName(l)) && !shared(l) && tidyName(l).length > 1 && !SUBTOTAL_NAME.test(tidyName(l)) && !DANGLING.test(tidyName(l)));
       const tag = memberName(member);
       const known = !SHARED_TAG.test(member) || local(member) in PLAIN || LEFTOVER.test(tag) || CORPORATE.test(tag);
       const name = label ? (label.includes('.') ? asWritten(tidyName(label), text) : null) ?? label : COUNTRY.test(member) ? tag : asWritten(tag, text) ?? (known ? tag : null);
-      if (!name || SUBTOTAL_NAME.test(tidyName(name))) continue;
+      if (!name || SUBTOTAL_NAME.test(tidyName(name)) || NO_PART.test(label ? tidyName(name) : name)) continue;
       given.set(member, name);
       names.set(member, spelledOut(tidyName(name), text));
     }
@@ -227,6 +231,23 @@ export function partsInReport(html: string): ReportParts {
     const between = [...seen].filter(([m]) => /Elimination/.test(m) && !/Reconciling|Corporate/.test(m)).map(([, v]) => v);
     const office = [...seen].filter(([m]) => !/Elimination/.test(m) || /Reconciling|Corporate/.test(m)).reduce((n, [, v]) => n + v, 0);
     return { office, between: between.length ? between.find((v) => v < 0) ?? -between[0] : 0 };
+  };
+
+  /** One of two divisions is most of the company. When the report splits that one again and the pieces add up, they say where sales moved. */
+  const opened = (p: Parts, axis: string, names: Map<string, string>): Parts => {
+    const top = p.list[0];
+    const member = [...names].find(([, name]) => name === top.name)?.[0];
+    if (p.by !== 'segment' || p.list.length !== 2 || top.value <= MOSTLY * total) return p;
+    for (const other of Object.keys(AXES).filter((a) => a !== axis)) {
+      const inside = facts.filter((f) => f.dims.some(([a, m]) => a === axis && m === member)).map((f) => ({ ...f, dims: f.dims.filter(([a]) => a !== axis) }));
+      const rows = members(REVENUE, other, () => true, inside);
+      const called = named(rows, AXES[other]);
+      const pieces = [...rows].flatMap(([m, r]) => (called.has(m) && r.now && r.before ? [{ name: called.get(m)!, value: r.now.value, prior: r.before.value }] : []));
+      const list = partitions(pieces, top.value, top.prior, unit).sort((a, b) => b.length - a.length)[0];
+      const all = list && [...list, ...p.list.slice(1)].sort((a, b) => b.value - a.value);
+      if (all && all.length <= MOST_PARTS && new Set(all.map((x) => x.name)).size === all.length) return { ...p, list: all };
+    }
+    return p;
   };
 
   const sets: Parts[] = [];
@@ -270,7 +291,7 @@ export function partsInReport(html: string): ReportParts {
     if (fine.length === 0) continue;
     // The most detail that fits. A division can be a sum of others, so its own page also needs the split with the least.
     const rank = (p: Parts) => (tells(p) ? 100 : 0) + (p.list.length <= MOST_PARTS ? 50 : 0) + p.list.length;
-    const best = fine.reduce((a, b) => (rank(b) > rank(a) ? b : a));
+    const best = opened(fine.reduce((a, b) => (rank(b) > rank(a) ? b : a)), axis, names);
     const least = fine.reduce((a, b) => (b.list.length < a.list.length ? b : a));
     sets.push(best, ...(by === 'segment' && least.list.length < best.list.length ? [least] : []));
     if (by === 'segment') {
@@ -311,6 +332,14 @@ export function partNamed(sets: Parts[], name: string, parent: string): Parts | 
     if (part) return { ...folded(set, part.name), own: part.name };
   }
   return null;
+}
+
+/** Which quarter of which fiscal year a report is about, by its own cover page: a fiscal year can end eleven months before the calendar year. */
+export function fiscalOf(html: string): { year: number; quarter: number; end: string } | null {
+  const cover = (tag: string) => plain(new RegExp(`<ix:nonNumeric\\b[^>]*name="dei:${tag}"[^>]*>([\\s\\S]{0,300}?)</ix:nonNumeric>`).exec(html)?.[1] ?? '');
+  const [year, focus, end] = [Number(cover('DocumentFiscalYearFocus')), cover('DocumentFiscalPeriodFocus'), Date.parse(`${cover('DocumentPeriodEndDate').replace(/\s+,/g, ',')} UTC`)];
+  const quarter = focus === 'FY' ? 4 : Number(/^Q([1-3])$/.exec(focus)?.[1]);
+  return year > 2000 && quarter && Number.isFinite(end) ? { year, quarter, end: new Date(end).toISOString().slice(0, 10) } : null;
 }
 
 // ---------- Amounts that came once ----------

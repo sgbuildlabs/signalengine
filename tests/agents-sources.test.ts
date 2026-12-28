@@ -752,3 +752,16 @@ test('initials a small company trades under are not taken for it', () => {
   assert.equal(matchCompany('$BCGX', rows)?.title, 'Binah Capital Group, Inc.');
   assert.equal(matchCompany('$NOPE', rows), null);
 });
+
+test('EDGAR: a signed merger is an item until a later filing says it closed, and any other agreement is none', async () => {
+  process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
+  const signed = async (text: string, later: Array<{ form: string; date: string; items?: string }> = []) => {
+    const base = secHandler({ submissions: submissions([...later, { form: '8-K', date: '2026-05-20', items: '1.01' }, { form: '10-Q', date: '2026-05-01' }]) });
+    const { result } = run(edgar, (u) => (u.pathname.startsWith('/Archives/') && !u.pathname.endsWith('/index.json') ? new Response(`<p>Item 1.01 Entry into a Material Definitive Agreement.</p><p>${text}</p><p>Item 9.01 Exhibits.</p>`) : base(u)), listed);
+    return (await result).evidence.filter((e) => e.event === '1.01').map((e) => e.quote);
+  };
+  const merger = 'On May 18, 2026, the Company entered into an Agreement and Plan of Merger with Birch Energy, Inc. and Cedar Merger Sub, LLC.';
+  assert.deepEqual(await signed(merger), [merger]);
+  assert.deepEqual(await signed('On May 18, 2026, the Company entered into a credit agreement with Birch Bank for $300 million.'), []);
+  assert.deepEqual(await signed(merger, [{ form: '8-K', date: '2026-06-05', items: '2.01' }]), []);
+});

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { edgar } from '@/lib/agents/edgar';
-import { adjustedProfit, boughtInDivision, chooseParts, memberName, oneOffsIn, partNamed, partsInReport, trafficIn } from '@/lib/agents/report-facts';
+import { adjustedProfit, boughtInDivision, chooseParts, fiscalOf, memberName, oneOffsIn, partNamed, partsInReport, trafficIn } from '@/lib/agents/report-facts';
 import { partsLine } from '@/lib/readout/explain';
 import type { Parts } from '@/lib/types/contracts';
 import { concept, entity, fakeHttp, mission, submissions } from './fixtures/builders';
@@ -287,4 +287,26 @@ test('report: total sales come with their days, a utility’s too, and not from 
   assert.deepEqual(sales, { value: 6701e6, prior: 6247e6, period: 'quarter', end: END, currency: 'USD', days: [92, 92] });
   const rounded = report([[null, 6800, 6200]], undefined, 'us-gaap:RegulatedAndUnregulatedOperatingRevenue').replace(/decimals="-6"/g, 'decimals="-8"');
   assert.equal(partsInReport(both(rounded, utility)).sales?.value, 6701e6);
+});
+
+test('report: a kind of table or a subtotal is no part', () => {
+  const by = (name: string) => chooseParts(partsInReport(report([[null, 100, 90], [name, 60, 45], ['LandMember', 40, 45]], PRODUCT)).sets);
+  assert.ok(by('AirMember'));
+  assert.equal(by('RevenueByClientTypeMember'), null);
+  assert.equal(by('TotalrevenuesexcludingreimbursablerevenuesMember'), null);
+});
+
+test('report: a division that is most of the company is opened when its regions add up', () => {
+  const region = (m: string, now: number, before: number) => report([[m, now, before]], REGION).replace(/<\/xbrli:segment>/g, '<xbrldi:explicitMember dimension="us-gaap:StatementBusinessSegmentsAxis">x:CareMember</xbrldi:explicitMember></xbrli:segment>')
+    .replace(/id="([^"]+)"/g, `id="${m}$1"`).replace(/contextRef="([^"]+)"/g, `contextRef="${m}$1"`).replace(/unitRef="([^"]+)"/g, `unitRef="${m}$1"`);
+  const base = report([[null, 100, 96], ['CareMember', 80, 78], ['PetsMember', 20, 18]]);
+  const names = (html: string) => chooseParts(partsInReport(html).sets)!.list.map((p) => p.name).sort();
+  assert.deepEqual(names(base + region('NorthMember', 50, 45) + region('SouthMember', 30, 33)), ['North', 'Pets', 'South']);
+  assert.deepEqual(names(base + region('NorthMember', 50, 45) + region('SouthMember', 20, 33)), ['Care', 'Pets'], 'the regions miss a part');
+});
+
+test('report: its cover says which quarter of its own year it is about', () => {
+  const cover = (tag: string, text: string) => `<ix:nonNumeric contextRef="c" name="dei:${tag}">${text}</ix:nonNumeric>`;
+  assert.deepEqual(fiscalOf(cover('DocumentFiscalYearFocus', '2027') + cover('DocumentFiscalPeriodFocus', 'Q3') + cover('DocumentPeriodEndDate', 'October 31, 2026')), { year: 2027, quarter: 3, end: '2026-10-31' });
+  assert.equal(fiscalOf('<p>none</p>'), null);
 });

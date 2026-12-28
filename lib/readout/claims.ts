@@ -38,6 +38,8 @@ export const market = (k: Known): boolean => {
 export const slower = (k: Known) => { const g = gap(k); return g !== null && k.peers!.median > 0 && k.peers!.own < 0.85 * k.peers!.median && -g >= 1; };
 /** Signed work explains sales only when it is worth a quarter of them and moved the same way. */
 export const ordersMatter = (k: Known) => !!k.backlog && !!k.sales?.value && Math.abs(k.backlog.change) >= 5 && k.backlog.change * k.sales.change > 0 && k.backlog.value >= k.sales.value / (k.sales.period === 'year' ? 4 : 1);
+/** It lost at least a quarter of what it sold. */
+export const heavyLoss = (k: Known) => !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
 /** No figure moved by a tenth or crossed zero, and there was a profit figure to look at. */
 export const quiet = (k: Known) => !!k.sales && Math.abs(k.sales.change) < 5 && !!(k.profit ?? k.net) && [k.profit, k.net].every((p) => !p || (p.change !== null && Math.abs(p.change) < 10));
 /** The result after everything moved against the profit above it. */
@@ -68,9 +70,10 @@ const unexplained = (k: Known, c: Ctx) => ABOUT_PROFIT.has(c.id) ? !(k.profitWhy
 const cents = (n: number, text: string) => Number(text) === Number(n.toFixed(1));
 
 export const CLAIMS: Claim[] = [
-  { id: 'part of the change', says: /^(.+?) (?:brought in|lost) (\S+) of the (\S+) (?:growth|that went missing)/i, holds: (k, _c, m) => {
-    const p = k.parts;
-    const part = p && splitFits(k) && allParts(p).find((x) => partWords(p, x.name).toLowerCase() === m[1].toLowerCase());
+  { id: 'part of the change', says: /^(.+?) (?:brought in|lost) (\S+) of the (\S+) (?:growth|that went missing)/i, holds: (k, c, m) => {
+    // After newer results the split of the quarter before stands on its own dated card.
+    const p = c.at === 'card' && k.partsBefore || k.parts;
+    const part = p && (p === k.partsBefore || splitFits(k)) && allParts(p).find((x) => partWords(p, x.name).toLowerCase() === m[1].toLowerCase());
     return !!part && isShare(p, part) && m[2] !== m[3] && m[3] === money(Math.abs(p.total - p.before), p.currency);
   } },
   { id: 'all of the change', says: /^(?:nearly )?all of the (?:growth|fall) came from (.+?)[.]?$/i, holds: (k, _c, m) => { const p = k.parts; return !!p && splitFits(k) && p.list.some((x) => partWords(p, x.name) === m[1] && isAll(p, x)); } },
@@ -121,7 +124,13 @@ export const CLAIMS: Claim[] = [
   { id: 'its own forecast', says: /with its own forecast/i, holds: (k) => k.forecast },
   { id: 'the first plan', says: /\bfirst plan was not enough/i, holds: (k) => !k.earlierPlan },
   { id: 'cuts still to come', says: /plan to cut costs in spite of growth/i, holds: (k) => !k.cutting && !k.plan },
-  { id: 'cutting', says: /\bis cutting\b|\bare cutting\b/i, holds: (k) => !!k.plan },
+  { id: 'cutting', says: /\bis cutting\b|\bare cutting\b|\bto restructure\b(?! or)|\bis restructuring\b/i, holds: (k, c) => c.at === 'card' || (!!k.plan && !k.plan.over) },
+  { id: 'a plan still ahead', says: /\bplan ends in\b|\bIt runs to\b|\bto deliver this by\b/, holds: (k) => !!k.plan?.until },
+  { id: 'moving money', says: /\bis moving money\b|\bmore of the money\b|\bwhich ones gain\b|savings are being spent/i, holds: (k) => !!k.plan?.moves },
+  { id: 'sales are not falling', says: /\bsales are (?:not|n’t) falling|not assume that sales are falling/i, holds: (k) => !!k.sales && k.sales.change >= 1 && (k.like?.change ?? 1) > 0 },
+  { id: 'a merger', says: /\bmerger agreement\b|\b(?:combin|join)\w* (?:with\b|the two companies)/i, holds: (k, c) => !!k.merger || c.at === 'card' },
+  { id: 'a loss against sales', says: /\blost \S+ on \S+ of sales/i, holds: heavyLoss },
+  { id: 'part of it was sold', says: /^It sold |\bleft the company (?:on|in)\b/, holds: (k) => k.deal?.what === 'left' },
   { id: 'one site only', says: /may not notice/i, holds: never },
   { id: 'change in what is counted', says: /change in what is counted|no longer counted/i, holds: (k) => !!k.counted || !!k.like },
   { id: 'existing locations', says: /existing locations|locations it (?:already )?had/i, holds: (k) => k.like?.how === 'existing' },

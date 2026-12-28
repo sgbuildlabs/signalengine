@@ -50,7 +50,7 @@ function made(seed: number): RunRecord {
     ...(d.chance(0.6) && { parts: { by: d.pick(['segment', 'region', 'product']), period: 'quarter', end: '2026-09-30', currency: 'USD', total: value * d.pick([1, 1, 1, 2]), before: prior, list } }) }));
   const margin = d.pick([0.001, 0.05, 0.2, 0.4]);
   const kind = d.pick(['operating_profit', 'operating_profit', 'pretax_profit'] as const);
-  const [then, now] = [prior * margin * d.pick([1, 1, 1, -1]), value * margin * d.pick([1, 1.02, 1.3, 0.8, 0.02, 3, -1])];
+  const [then, now] = [prior * margin * d.pick([1, 1, 1, -1]), value * margin * d.pick([1, 1.02, 1.3, 0.8, 0.02, 3, -1, -1.6])];
   if (d.chance(0.85)) evidence.push(doc({ id: 'profit', figure: figure(kind, now, then, { ...(d.chance(0.1) && now > 0 && { gain: { label: 'Gain on sale of Lakes', value: now * 0.6 } }) }) }));
   if (d.chance(0.5)) evidence.push(doc({ id: 'net', figure: figure('net_result', now * d.pick([0.7, 0.7, 1.5, -0.4]), then * 0.7) }));
   if (d.chance(0.3)) evidence.push(doc({ id: 'backlog', figure: figure('backlog', value * d.pick([0.05, 0.5, 4]), value * d.pick([0.04, 0.6, 3])) }));
@@ -64,8 +64,10 @@ function made(seed: number): RunRecord {
   if (d.chance(0.85)) evidence.push(doc({ id: 'release', event: '2.02', title: 'Acme: Quarterly results (8-K item 2.02)', url: 'https://www.sec.gov/r', published_at: '2026-10-20', ...(d.chance(0.7) && { opened: d.chance(0.7) }), said, ...(d.chance(0.15) && { traffic: { visits: d.between(-5, 5), spend: d.between(-3, 6) } }),
     ...(d.chance(0.7) && { results_dates: ['2026-10-20', '2026-07-21', '2026-04-21', d.pick(['2026-01-20', '2025-12-10']), '2025-10-21'] }) }));
   if (d.chance(0.35)) { const quote = d.pick(BOSSES); evidence.push(doc({ id: 'boss', event: '5.02', url: 'https://www.sec.gov/b', published_at: '2026-12-02', quote })); if (d.chance(0.3)) evidence.push(doc({ id: 'boss2', event: '5.02', url: 'https://www.sec.gov/b2', published_at: '2026-11-20', quote: d.pick(BOSSES) })); }
-  if (d.chance(0.12)) evidence.push(doc({ id: 'plan', event: '2.05', url: 'https://www.sec.gov/p', published_at: '2026-10-22', quote: d.pick(['The Company will close its Riverton plant in 2028.', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.']) }));
-  if (d.chance(0.12)) evidence.push(doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: d.pick(['On August 14, 2026, the Company completed its acquisition of Brightline Software, Inc.', 'On August 14, 2026, the Company completed the spin-off of Lakes Corp.']) }));
+  if (d.chance(0.12)) evidence.push(doc({ id: 'plan', event: '2.05', url: 'https://www.sec.gov/p', published_at: '2026-10-22', quote: d.pick(['The Company will close its Riverton plant in 2028.', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.', 'In connection with the Mergers, the Board approved the Birch Integration Program, with pre-tax charges of $300 million.']),
+    said: d.pick<Said[]>([[], [{ about: 'plan_when', text: 'The plan is expected to be completed by the end of the third quarter of 2026.' }], [{ about: 'plan_when', text: 'The plan is expected to be completed by December 31, 2028.' }], [{ about: 'plan_when', text: 'The actions associated with the offices will be completed by fiscal 2027.' }], [{ about: 'plan_savings', text: 'The Company will reinvest savings of $50 million in new products.' }]]) }));
+  if (d.chance(0.05)) evidence.push(doc({ id: 'signed', event: '1.01', url: 'https://www.sec.gov/s', published_at: '2026-06-01', quote: 'On May 30, 2026, Acme entered into an Agreement and Plan of Merger with Birch Energy, Inc.' }));
+  if (d.chance(0.12)) evidence.push(doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: d.pick(['On August 14, 2026, the Company completed its acquisition of Brightline Software, Inc.', 'On August 14, 2026, the Company completed the spin-off of Lakes Corp.', 'On August 14, 2026, the Company completed the sale to Birch Corp of the rights to the Lakes business in Canada.', undefined]) }));
   if (d.chance(0.06)) evidence.push(doc({ id: 'cyber', event: '1.05', url: 'https://www.sec.gov/c', published_at: d.pick(['2026-12-01', '2026-07-20']), quote: 'The Company identified unauthorized activity in its systems.' }));
   const own = change * 100 + d.pick([0, 0, 0, 8]);
   if (d.chance(0.6)) evidence.push(doc({ id: 'peers', source: 'PEERS', title: `Acme ${own}%, the middle one of 24 other ${d.pick(['oil and gas producers', 'software makers', 'restaurant chains'])} grew 8%`, url: 'https://www.sec.gov/f', published_at: '2026-09-30', record: { kind: 'peers', unit: 'percent', value: own, ...(d.chance(0.8) ? { prior: d.between(-10, 30), weighted: d.between(-10, 30) } : { prior: null }), of: 24, until: d.pick(['2026-09-30', '2026-03-31']),
@@ -104,7 +106,7 @@ test('no sentence without its support, whatever the figures are', () => {
     assert.equal(new Set(b.steps.map((s) => s.text)).size, b.steps.length, `nothing twice. ${where}`);
   }
   assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} sentences without support`);
-  for (const id of ['trouble', 'recount', 'shrink', 'shrink_plan', 'thin', 'profit', 'slow', 'new_boss', 'grow', 'lag', 'loss', 'steady', 'new_sites', 'refocus']) assert.ok(seen.has(id), `the records reach ${id}`);
+  for (const id of ['trouble', 'recount', 'shrink', 'shrink_plan', 'thin', 'profit', 'slow', 'new_boss', 'grow', 'lag', 'loss', 'steady', 'new_sites', 'refocus', 'merger']) assert.ok(seen.has(id), `the records reach ${id}`);
 });
 
 const nothing: Known = {
@@ -112,6 +114,7 @@ const nothing: Known = {
   margins: null, parts: null, once: [], cleanProfit: null, backlog: null, cost: null, costs: null, costWhy: null, traffic: null, reason: null, profitWhy: null, credit: null, drivers: { price: false, volume: false }, release: { state: 'unknown', date: null }, deal: null, rivals: null, like: null, basis: null, counted: null, days: null, smaller: false, where: null, whereSaid: false,
   plan: null, earlierPlan: false, cutting: null, kept: null, peers: null, compared: null, commodity: false, boss: null, next: null, nextAbout: null, refund: false, forecast: false, publicMove: null,
 };
+const PLAN = { cost: null, savings: null, until: null, site: null, act: 'closing' };
 const sales = (change: number, more: object = {}) => ({ sales: { ...nothing.sales!, change, ...more } });
 const field = (own: number, median: number) => ({ ...sales(own), peers: { own, median, weighted: median, of: 24, group: 'mills', date: '2026-09-30' }, compared: { own, until: '2026-09-30' } });
 const profit = (value: number, prior: number, more: object = {}) => ({ kind: 'operating_profit' as const, value, prior, change: value > 0 && prior > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', ...more });
@@ -163,7 +166,13 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'its own forecast': ['Compare them with its own forecast, quoted on this page.', {}, { forecast: true }],
   'the first plan': ['Then the first plan was not enough.', { earlierPlan: true }, {}],
   'cuts still to come': ['A plan to cut costs in spite of growth.', { cutting: 'headcount reductions' }, {}],
-  cutting: ['Acme is cutting while its sales grow 6%', {}, { plan: { cost: null, savings: null, until: null, site: null, act: 'closing' } }],
+  cutting: ['Acme is cutting while its sales grow 6%', { plan: { ...PLAN, over: true } }, { plan: PLAN }],
+  'a plan still ahead': ['Someone has to deliver this by 2028.', { plan: PLAN }, { plan: { ...PLAN, until: '2028' } }],
+  'moving money': ['What it is moving money into.', { plan: PLAN }, { plan: { ...PLAN, moves: true } }],
+  'sales are not falling': ['Do not assume that sales are falling.', sales(-0.4), sales(6)],
+  'a merger': ['Acme signed a merger agreement with Birch', {}, { merger: { name: 'Birch', signed: true } }],
+  'a loss against sales': ['Acme lost $5M on $110M of sales', { profit: profit(-5e6, 4e6) }, { profit: profit(-50e6, 4e6) }],
+  'part of it was sold': ['It sold Lakes on August 14, 2026.', {}, { deal: { what: 'left', sold: true, name: 'Lakes', date: '2026-08-14', url: '' } }],
   'one site only': ['Other parts of the company may not notice.', {}, null],
   'change in what is counted': ['Then the change in what is counted is not the whole story.', {}, { counted: 'left' }],
   'existing locations': ['Sales at existing locations start to fall.', {}, { like: { change: 2, how: 'existing', words: 'at existing locations' } }],

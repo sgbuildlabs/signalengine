@@ -5,7 +5,7 @@ import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
 import { htmlToText, itemQuote, pickRelease } from './filing-text';
 import { fetchJson, type HttpClient, HttpError, type HttpOptions } from './http';
 import { amountIn, readPlan, readRelease, type Release, statementOf } from './release-text';
-import { adjustedProfit, boughtInDivision, chooseParts, oneOffsIn, partNamed, partsInReport, trafficIn } from './report-facts';
+import { adjustedProfit, boughtInDivision, chooseParts, fiscalOf, oneOffsIn, partNamed, partsInReport, trafficIn } from './report-facts';
 import { reportTotals, type ReportTotals } from './report-totals';
 import {
   type Agent, AgentIssue, countMeasurement, DAY, describeError, evidence, isoDate, type Measurement, MIN_HISTORY, output, startOfDay,
@@ -52,6 +52,8 @@ const HIGHLIGHT_DAYS = 180;
 /** A purchase or a sale changes what is counted for a full year. */
 const DEAL_DAYS = 365;
 const MAX_DEALS = 2;
+/** Agreements opened to see if one is a merger. */
+const MAX_SIGNED = 3;
 const MAX_HIGHLIGHTS = 6;
 /** Filings about people come in bunches, and the one that matters is not always the newest. */
 const MAX_LEADERSHIP = 3;
@@ -316,6 +318,10 @@ function filingEvidence(cik: string, s: Submissions, now: Date): EvidenceItem[] 
     const both = code && results?.i === i ? [item(`${accession}-results`, EVENT_LABELS['2.02'], '2.02')] : [];
     return [item(accession, label, code ?? (form === '8-K' && items.includes('2.02') ? '2.02' : undefined)), ...both];
   });
+  // A merger that was agreed and is not done yet. Later filings say when one closed or was called off. Only the text tells it from any other agreement, so it is an item of its own until read.
+  const over = listed.find(({ form, i }) => form === '8-K' && itemsOf(r, i).some((c) => ['1.02', '2.01', '5.01'].includes(c)))?.i ?? Infinity;
+  filed.push(...listed.filter(({ form, i }) => form === '8-K' && i < over && lately(i, DEAL_DAYS) && itemsOf(r, i).includes('1.01') && !itemsOf(r, i).includes('2.03')).slice(0, MAX_SIGNED)
+    .map(({ form, i }) => ({ ...evidence('EDGAR', `${r.accessionNumber[i]}-signed`, `${s.name}: Merger agreement signed (${form})`, urlOf(i), r.filingDate[i], supportedBy(form, itemsOf(r, i))), event: '1.01' })));
   const late = r.form.findIndex((form, i) => LATE[form] !== undefined && lately(i));
   return late < 0 ? filed : [...filed, {
     ...evidence('EDGAR', r.accessionNumber[late], `${s.name}: ${LATE[r.form[late]]} (${r.form[late]})`, urlOf(late), r.filingDate[late], [],
@@ -366,8 +372,8 @@ function eventCounts(s: Submissions, now: Date, url: string, errors: string[]): 
 
 // ---------- Reading what was announced ----------
 /** Opening more would take longer than the extra detail is worth. */
-const MAX_QUOTED = MAX_HIGHLIGHTS;
-const QUOTED_EVENTS = new Set(['1.03', '1.05', '2.01', '2.05', '2.06', '4.02', '5.01', '5.02']);
+const MAX_QUOTED = MAX_HIGHLIGHTS + MAX_SIGNED;
+const QUOTED_EVENTS = new Set(['1.01', '1.03', '1.05', '2.01', '2.05', '2.06', '4.02', '5.01', '5.02']);
 
 type Text = (url: string, keep: boolean) => Promise<string>;
 type Opened = { url: string; words: string; release: Release } | { why: string };
@@ -604,10 +610,10 @@ export async function againstStatement(amounts: EvidenceItem[], statement: { of:
 }
 
 // ---------- The report itself ----------
-type Report = ReturnType<typeof partsInReport> & { words: string; totals: ReportTotals | null };
+type Report = ReturnType<typeof partsInReport> & { words: string; totals: ReportTotals | null; fiscal: ReturnType<typeof fiscalOf> };
 /** Reports run to megabytes, so nobody waits long. It is only missed when it has figures the data service lacks. */
 const readReport = (http: HttpClient, { url, external_id, published_at }: EvidenceItem, opts: HttpOptions): Promise<Report | null> => http.text(url, { ...opts, ttlSeconds: 0, timeoutMs: 15_000, retries: 0 })
-  .then((html) => ({ ...partsInReport(html), words: htmlToText(html), totals: reportTotals(html, published_at ?? '', external_id ?? '') })).catch(() => null);
+  .then((html) => ({ ...partsInReport(html), words: htmlToText(html), totals: reportTotals(html, published_at ?? '', external_id ?? ''), fiscal: fiscalOf(html) })).catch(() => null);
 /** Puts the split and the one-time amounts on the sales figure, when the report is about the same period. */
 function withReport(sales: EvidenceItem | undefined, report: Report | null): void {
   const f = sales?.figure;
@@ -708,7 +714,8 @@ export const edgar: Agent = async (ctx) => {
       Promise.all(listed.map(async (e) => ({ e: telling.includes(e) ? await withQuote(e, text) : e, opened: isResults(e) ? await open(e, all.name) : null }))),
       newestReport ? readReport(ctx.http, newestReport, opts) : null,
     ]);
-    return { all, items, newestReport, inReport };
+    const kept = items.filter(({ e }) => e.event !== '1.01' || e.quote).map((x) => (x.e === newestReport && inReport?.fiscal ? { ...x, e: { ...x.e, fiscal: inReport.fiscal } } : x));
+    return { all, items: kept, newestReport, inReport };
   });
   const [filings] = await Promise.allSettled([
     reading, ask([...REVENUE_TAGS, OPERATING]),

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strangeFigures } from '@/lib/agents/research';
 import { buildBrief, shownFacts } from '@/lib/readout/brief';
-import { dealOf, onceLine, partsLine } from '@/lib/readout/explain';
+import { dealOf, mergerWith, onceLine, partsLine } from '@/lib/readout/explain';
 import { briefToMarkdown } from '@/lib/readout/markdown';
 import type { EvidenceItem, Figure, OneOff, Parts, RunRecord } from '@/lib/types/contracts';
 import saved from './fixtures/briefs.json';
@@ -278,4 +278,13 @@ test('quarters of 13 and 14 weeks are compared by the day', () => {
   const b = page([long]);
   assert.match(b.headline, /grew 16%, but 7\.7% without the extra week/);
   assert.match(b.summary, /98 days, against 91/);
+});
+
+test('a deal is read the way filings word it', () => {
+  const of = (q: string) => { const d = dealOf(q, '2026-08-07', ''); return d && [d.what, d.name]; };
+  assert.deepEqual(of('On August 7, 2026, the Company completed the sale to Birch China of the rights to the Lakes business in the PRC for $1 billion.'), ['left', 'the rights to the Lakes business in China']);
+  assert.deepEqual(of('On June 1, 2026, the Company completed the Spin-Off through the distribution by Acme of 80.1% of the outstanding shares of Acme Freight common stock.'), ['left', 'Acme Freight']);
+  assert.equal(of('Acme became a wholly owned subsidiary of Parent when the merger closed.'), null);
+  assert.equal(mergerWith('entered into an Agreement and Plan of Merger by and among the Company, Birch Energy, Inc., a Delaware corporation, and Cedar Merger Sub, LLC', ['Acme']), 'Birch Energy');
+  assert.equal(mergerWith('entered into an Agreement and Plan of Merger with Parent and Merger Sub', ['Acme']), null);
 });

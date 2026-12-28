@@ -103,3 +103,10 @@ test('a leadership filing is quoted for what happened, not for what would happen
   assert.doesNotMatch(item('On December 1, 2026, the Board elected John Roe as a director.', 'He was also appointed to serve as a member of the Audit Committee of the Board, effective January 1, 2027.') ?? '', /^He /);
   assert.match(item('On December 1, 2026, John Roe, an officer of Example! Brands, Inc., resigned from his position as Burger Barn CEO.')!, /^On December 1/);
 });
+
+test('the closing is quoted before what holders of units got, and an agreement only when it is a merger', () => {
+  const closing = 'On July 22, 2026, the Company completed the merger with Birch Storage.';
+  assert.equal(itemQuote(htmlToText(filing('2.01', `<p>Pursuant to the Special Redemption, which was completed under the Merger Agreement, certain electing holders of units redeemed their units.</p><p>${closing}</p>`)), '2.01'), closing);
+  assert.equal(itemQuote(htmlToText(filing('1.01', '<p>On May 30, 2026, the Company entered into a credit agreement with Birch Bank.</p>')), '1.01'), null);
+  assert.match(itemQuote(htmlToText(filing('1.01', '<p>On May 30, 2026, the Company entered into an Agreement and Plan of Merger with Birch Energy, Inc. and Cedar Merger Sub, LLC.</p>')), '1.01')!, /Birch Energy/);
+});

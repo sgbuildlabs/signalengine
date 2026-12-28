@@ -69,6 +69,8 @@ export interface EvidenceItem {
   opened?: boolean;
   /** Days on which the last five results came out, newest first. They tell when the next are due. */
   results_dates?: string[];
+  /** On the newest report: the quarter of the company's own year it is about. */
+  fiscal?: { year: number; quarter: number; end: string };
   /** What a public record counts, lists or puts a date on. */
   record?: PublicRecord;
   /** How the total splits up, now and a year earlier, as the report tags it. */

@@ -1,9 +1,10 @@
 import type { EvidenceItem, Figure, HistoryPoint, OneOff, Parts, PublicRecord, RecordKind, RunRecord, Said } from '@/lib/types/contracts';
 import type { Fact } from './brief';
 import type { FactKind } from './brief-copy';
-import { behind, ahead, broken, CONDUCT, type Ctx, keep, market, moreVisits, mustShow, netAgainst, ordersMatter, otherQuarter, quiet, slower, splitFits, toldWhy, topJob } from './claims';
-import { allCauses, beforeCause, brief, type Deal, dealOf, firstCause, onceLine, partsLine, plus, PRICE, type Reason, reasonIn, risingCost, VOLUME, weakestPart } from './explain';
+import { behind, ahead, broken, CONDUCT, type Ctx, heavyLoss, keep, market, moreVisits, mustShow, netAgainst, ordersMatter, otherQuarter, quiet, slower, splitFits, toldWhy, topJob } from './claims';
+import { allCauses, beforeCause, brief, type Deal, dealOf, firstCause, mergerWith, onceLine, partsLine, plus, PRICE, type Reason, reasonIn, risingCost, VOLUME, weakestPart } from './explain';
 import { chartOf } from './exhibit';
+import { NO_PART } from '@/lib/agents/report-facts';
 import type { Leadership } from './leadership';
 import { DAY, grew, monthYear, pct, money, possessive, rise, shortDay } from './words';
 
@@ -22,8 +23,10 @@ export type Diagnosis =
   /** Growth comes from new locations, not from the ones it has. */
   | 'new_sites'
   | 'shrink_plan' | 'shrink'
-  /** It grows and cuts at the same time, so money is being moved. */
+  /** It has a plan to cut while sales hold up or grow. */
   | 'refocus'
+  /** It has agreed to a merger, or pays for joining with another company. */
+  | 'merger'
   | 'deal'
   /** Sells more, keeps less. */
   | 'thin'
@@ -62,6 +65,19 @@ export interface Boss {
   others: number;
   /** What the filing says happened, "resigned over conduct violations". */
   left: string | null;
+}
+export interface Plan {
+  cost: string | null; savings: string | null;
+  /** When the whole plan ends, once that is known to be ahead. */
+  until: string | null;
+  /** "Cologne Niehl plant", when the plan is about that one place. */
+  site: string | null;
+  /** What the filing says happens there. */
+  act: string;
+  /** The day it was due to be finished has passed. */
+  over?: boolean;
+  /** The filing speaks of putting the money somewhere else. */
+  moves?: boolean;
 }
 /** What the records say, reduced to what the rules and the advice need. */
 export interface Known {
@@ -123,7 +139,13 @@ export interface Known {
   where: string | null;
   /** The company named the place. Otherwise it is the part that fell most. */
   whereSaid: boolean;
-  plan: { cost: string | null; savings: string | null; until: string | null; /** "Cologne Niehl plant", when the plan is about that one place. */ site: string | null; /** What the filing says happens there. */ act: string } | null;
+  plan: Plan | null;
+  /** The merger it signed, or is spending on by its own plan. */
+  merger?: { name: string | null; signed: boolean } | null;
+  /** The split of the last full report, when the newest results give only a total. */
+  partsBefore?: Parts | null;
+  /** The figures of a year ago were changed since. */
+  restated?: boolean;
   /** The plan comes on top of one before it. */
   earlierPlan: boolean;
   /** Its words for job cuts in the newest results. */
@@ -176,13 +198,49 @@ export function amountIn(text: string | null): string | null {
   if (m[4]) return `$${tidy(m[2])}${m[3] ? ` ${m[3]}` : ''} to $${tidy(m[4])} ${m[5]}`;
   return `${/up to/i.test(m[1] ?? '') ? 'up to ' : 'about '}$${tidy(m[2])} ${m[3]}`;
 }
-/** The latest year a sentence names: "fiscal 2031". */
-export function lastYear(text: string | null): string | null {
-  const all = [...(text ?? '').matchAll(/\b(fiscal )?(?:year )?(20\d\d)\b/gi)].sort((a, b) => Number(b[2]) - Number(a[2]));
-  return all[0] ? `${all[0][1] ? 'fiscal ' : ''}${all[0][2]}` : null;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const LAST = new RegExp(`\\b(?:(?:(${MONTHS.join('|')})(?: \\d{1,2},)? )|(end of )?(?:the )?(?:(first|second|third|fourth) quarter (?:of )?)?(?:the )?(fiscal |calendar )?(?:year )?)(20\\d\\d)\\b`, 'gi');
+type Fiscal = NonNullable<EvidenceItem['fiscal']>;
+/** The latest day a sentence names, and the days it can stand for. A fiscal year ends in its own year or early in the next, unless a report says which quarter is which. */
+export function lastDay(text: string | null, fiscal: Fiscal | null = null): { words: string; from: number; to: number } | null {
+  const all = [...(text ?? '').matchAll(LAST)].map(([, month, end, quarter, kind, y]) => {
+    const year = Number(y);
+    const n = quarter ? ['first', 'second', 'third', 'fourth'].indexOf(quarter.toLowerCase()) + 1 : 0;
+    const on = (day: number) => ({ words: monthYear(new Date(day).toISOString()), from: day, to: day });
+    if (month) return on(Date.UTC(year, MONTHS.findIndex((m) => m.toLowerCase() === month.toLowerCase()) + 1, 0));
+    if (/fiscal/i.test(kind ?? '')) return fiscal ? on(Date.parse(fiscal.end) + ((year - fiscal.year) * 4 + (n || 4) - fiscal.quarter) * 91.31 * DAY) : { words: `fiscal ${year}`, from: Date.UTC(year, 0, 1), to: Date.UTC(year + 1, 1, 7) };
+    return n ? on(Date.UTC(year, n * 3, 0)) : { words: `${year}`, from: end ? Date.UTC(year, 11, 31) : Date.UTC(year, 0, 1), to: Date.UTC(year, 11, 31) };
+  });
+  return all.sort((a, b) => b.to - a.to)[0] ?? null;
 }
-/** The last day of a year named in a plan, when that is still ahead. A plan that ends within two months has no time left to sell into. */
-export const stillAhead = (until: string | null, now: number) => (until && (Date.UTC(Number(until.slice(-4)), 11, 31) - now) / DAY > 60 ? until : null);
+/** A plan that ends within two months has no time left to sell into. */
+const AHEAD = 60 * DAY;
+/** "The actions associated with the office space", "the majority of the closures": the end of a part is not the end of the plan. */
+const PORTION = /\bassociated with\b|\brelat(?:ed|ing) to\b|\bremain\w*|\bmajority\b|\bportion\b|\bsome of\b|\bphase\b/i;
+const SAVED = /^[^$]*\$[\d.,]+ (?:million|billion)(?: (?:to|and) \$[\d.,]+ (?:million|billion))?(?! in connection)[^.;$]{0,80}?\b(?:savings|reductions?)\b|^[^$]*\b(?:save|savings of|reduc\w+ [^.;$]{0,60}\bby)\b[^$]{0,30}\$/i;
+/** Everything the page says about a plan comes from here: what it costs, what it saves, when the whole of it ends. */
+export function planOf(e: EvidenceItem, now: number, fiscal: Fiscal | null = null): Plan & { end: ReturnType<typeof lastDay>; /** The last day on which its cost is booked. */ booked: string | null; joins: { name: string | null } | null } {
+  const text = (about: Said['about']) => e.said?.find((x) => x.about === about)?.text ?? null;
+  const [what, costs, when] = [text('plan_what'), text('plan_cost'), text('plan_when')];
+  const words = [what, e.quote].filter(Boolean).join(' ');
+  const site = /\bclos|\bcease|\bend\w* (?:\w+ ){0,2}production|shut/i.test(words) && !/company-wide|across the (?:company|organi[sz]ation)|workforce|headcount|positions/i.test(words)
+    ? /\b(?:its|the|our) ((?:[A-Z][\w-]*,? ){1,4}(?:plant|facility|factory|site|distribution center))\b/.exec(words)?.[1] ?? null : null;
+  // The quotation has the cost when no sentence was kept for it. The noun has to stand before the amount.
+  const cost = amountIn(costs && !SAVED.test(costs) ? costs : !costs && e.quote && /^[^$]*\b(?:charges?|costs?|expenses?|expenditures)\b[^.$]{0,60}\$/i.test(e.quote) && !SAVED.test(e.quote) ? e.quote : null);
+  const whole = /([^,;]*)\bcomplet/i.exec(when ?? '');
+  const end = whole && !PORTION.test(whole[1]) ? lastDay(when, fiscal) : site ? lastDay(what ?? e.quote ?? null, fiscal) : null;
+  const paid = !whole && /recogni[sz]ed|recorded|incurred|\bcharges\b/i.test(when ?? '') && !/paid in cash|cash (?:payments|expenditures)/i.test(when ?? '') ? lastDay(when, fiscal) : null;
+  const all = [words, when, text('plan_savings')].join(' ');
+  // "The Kenvue Integration Program" pays for a merger, whatever else it closes.
+  const joins = /\b((?:[A-Z][\w&’-]+ )*)Integration (?:Program|Plan)\b/.exec(words) ?? /\b(?:program|plan)\b[^.]{0,80}\bin connection with the Mergers?\b/i.exec(words);
+  const name = joins?.[1]?.trim().replace(/^(?:The|Its|Our|Merger|Company) ?/, '') || null;
+  return {
+    cost, savings: amountIn(text('plan_savings') ?? (costs && SAVED.test(costs) ? costs : null)), site, act: /\bend\w* (?:\w+ ){0,2}production/i.test(words) ? 'ending production at' : 'closing',
+    until: end && end.from - now > AHEAD ? end.words : null, over: !!end && end.to < now, end, booked: paid && paid.from - now > AHEAD ? paid.words : null,
+    moves: /\bre-?invest|\bre-?allocat|\bre-?deploy|\bto invest (?:more )?(?:in|into)\b|\bsavings\b[^.]{0,60}\bto fund\b/i.test(all), joins: joins && { name },
+  };
+}
+export const fiscalIn = (r: RunRecord): Fiscal | null => r.evidence.find((e) => e.fiscal)?.fiscal ?? null;
 /** The growth figure a company gives next to the reported one, and in its own terms what is left out. */
 export function likeOf(comparable: string | null, reason: string | null): Known['like'] {
   const of = (change: number | null, how: 'underlying' | 'existing' | 'without', words: string) => (change === null ? null : { change, how, words });
@@ -318,7 +376,9 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   const [profitNow, backlog] = [same('operating_profit'), same('backlog')];
   const result = resultOf(profitNow) ?? resultOf(same('pretax_profit'));
   const net = resultOf(same('net_result'));
-  const parts = item?.parts ?? null;
+  // A split with a name nobody can read says nothing about the change.
+  const readableParts = (p?: Parts) => (p && !p.list.some((x) => NO_PART.test(x.name)) ? p : null);
+  const parts = readableParts(item?.parts);
 
   const growth = pointsOf(r, 'revenue_growth');
   const margin = pointsOf(r, 'operating_margin');
@@ -370,7 +430,8 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   const outran = costs !== null && change !== null && costs - change >= 3;
   const costFigures = ([['research_cost', 'Research'], ['overhead_cost', 'Overhead']] as const).flatMap(([kind, label]) => { const x = same(kind); return x ? [{ name: label, figure: x }] : []; });
 
-  const closed = r.evidence.filter((e) => e.event === '2.01' && e.quote && e.published_at && (now - Date.parse(e.published_at)) / DAY <= 370).sort((a, b) => b.published_at!.localeCompare(a.published_at!));
+  const finished = r.evidence.filter((e) => e.event === '2.01' && e.published_at && (now - Date.parse(e.published_at)) / DAY <= 370).sort((a, b) => b.published_at!.localeCompare(a.published_at!));
+  const closed = finished.filter((e) => e.quote);
   const deals = closed.flatMap((e) => dealOf(e.quote!, e.published_at!, e.url) ?? []);
   const joined = once.find((o) => o.what === 'bought' && o.name);
   /** The announcement about this business and no other. */
@@ -380,13 +441,9 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     // So does the company's own figure without it: "to reflect the Lakes separation".
     ?? (left ? /\b(?:reflect|for|excluding) the ([A-Z][\w&’-]+(?: [A-Z][\w&’-]+){0,3}) (?:separation|sale|spin-?off|divestiture)/.exec(said(r, 'comparable') ?? '') : null);
 
-  const planWords = [said(r, 'plan_what'), plan?.quote].filter(Boolean).join(' ');
-  const act = /\bend\w* (?:\w+ ){0,2}production/i.test(planWords) ? 'ending production at' : 'closing';
-  const site = /\bclos|\bcease|\bend\w* (?:\w+ ){0,2}production|shut/i.test(planWords) && !/company-wide|across the (?:company|organi[sz]ation)|workforce|headcount|positions/i.test(planWords)
-    ? /\b(?:its|the|our) ((?:[A-Z][\w-]*,? ){1,4}(?:plant|facility|factory|site|distribution center))\b/.exec(planWords)?.[1] ?? null : null;
-  // What a plan saves is not what it costs.
-  const costOf = said(r, 'plan_cost');
-  const planCost = costOf && !/\bsavings?\b|annualized (?:reduction|benefit)/i.test(costOf) ? amountIn(costOf) : null;
+  // A plan told with the results has only its quotation. The other sentences there are about the quarter.
+  const planned = plan && planOf(r.evidence.find((e) => e.id === plan.id) ?? { ...release!, said: [], quote: plan.quote ?? undefined }, now, fiscalIn(r));
+  const signed = facts.find((x) => x.kind === 'signed');
 
   const peers = recordsOf(r, 'peers')[0]?.record;
   const field = recordsOf(r, 'peers')[0]?.title ?? '';
@@ -408,7 +465,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     history: { growth, margin }, slowing: sales?.slowing ?? null,
     profit: result, net, collapsed, everProfit: margin.some((p) => p.value > 0) || (result?.prior ?? 0) > 0 || (result?.value ?? 0) > 0,
     oddYearAgo: !!sales?.unusual || (yearAgo ?? 0) <= -10 && !!lossThen[1] && lossThen[1].value < 0 && lossThen.every((p) => !p || p === lossThen[1] || p.value > 0),
-    margins, parts, once, cleanProfit, kept,
+    margins, parts, partsBefore: fresh ? readableParts(r.evidence.find((e) => e.figure?.kind === 'sales' && e.figure.end)?.parts) : null, once, cleanProfit, kept,
     backlog: backlog?.value != null && backlog.change !== null ? { value: backlog.value, change: backlog.change } : null,
     cost: kept === 'less' && margins && f ? risingCost({ sales: f, margins, costs: costFigures }) : null, costs: outran ? costs : null, costWhy: outran ? reasonIn(costWords)?.text ?? null : null,
     traffic: covered ? release?.traffic ?? null : null, reason, profitWhy,
@@ -416,12 +473,12 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     drivers: { price: PRICE.test(driverText), volume: VOLUME.test(driverText) },
     release: { state: !release || !covered || release.opened === undefined ? 'unknown' : release.opened ? 'read' : 'unread', date: release?.published_at ?? null },
     // The newest that took part of the company away says most about its totals. Of the bought ones, the amount names the one that counts.
-    deal: deals.find((d) => d.what === 'left') ?? (sold ? { what: 'left', name: sold[1] ?? sold[2], date: null, url: '' } : joined ? { what: 'bought', name: joined.name!, date: null, url: '', ...closedFor(joined.name!) } : deals[0] ?? null),
+    deal: deals.find((d) => d.what === 'left') ?? (sold ? { what: 'left', name: sold[1] ?? sold[2], date: null, url: '' } : joined ? { what: 'bought', name: joined.name!, date: null, url: '', ...closedFor(joined.name!) } : deals[0] ?? finished.map((e): Deal => ({ what: 'closed', name: null, date: e.published_at!, url: e.url }))[0] ?? null),
     rivals: peers?.value != null && change !== null && Math.abs(peers.value - change) < 1.5 ? { own: peers.value, list: (peers.names ?? []).flatMap((n) => (typeof n.value === 'number' ? [{ name: n.name, value: n.value }] : [])) } : null,
     like, basis: basis && release ? { quote: basis, url: release.url, date: release.published_at } : null, counted, days,
     smaller: covered && (LEFT.test(allCauses(salesWords)) || /\bclosures?\b/i.test(allCauses(salesWords))),
     where: change !== null && change < 0 ? named ?? weakestPart(parts) : null, whereSaid: named !== null,
-    plan: plan ? { cost: planCost, savings: amountIn(said(r, 'plan_savings') ?? (planCost ? null : costOf)), until: stillAhead(lastYear(said(r, 'plan_when')), now), site, act } : null,
+    plan: planned ?? null, merger: signed ? { name: mergerWith(signed.quote ?? '', [name, r.entity.legal_name ?? '']), signed: true } : planned?.joins && !planned.over ? { name: planned.joins.name, signed: false } : null, restated: !!f?.restated,
     earlierPlan: /\bin addition to (?:approximately |about )?\$[\d.,]+ (?:million|billion)|\bin addition to the [^.]{0,40}plan/i.test(['plan_cost', 'plan_what', 'plan_when'].map((a) => said(r, a as Said['about'])).join(' ')), cutting,
     peers: peers?.value != null && peers.prior !== null ? { own: peers.value, median: peers.prior, weighted: peers.weighted ?? null, of: peers.of ?? 0, group: /\bof \d+ other (.+?) (?:grew|fell|barely)\b/.exec(field)?.[1] ?? 'similar companies', date: peers.until ?? '' } : null,
     compared: peers?.value != null ? { own: peers.value, until: peers.until ?? null } : null, commodity: MARKET_PRICED.test(field) && !/utilit/i.test(field),
@@ -447,8 +504,11 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
   if (has('control')) return 'new_owner';
   const b = k.boss;
   if (b?.near && b.how === 'forced') return 'new_boss';
+  if (k.merger?.signed) return 'merger';
   // A new chief executive within a month changes who reads the figures.
   if (b?.near && b.role === 'chief executive' && b.arrives && b.date && (Date.parse(b.date) - now) / DAY <= 30) return 'new_boss';
+  // What was due to be finished by now is a dated card. A loss that eats a quarter of sales outweighs any plan.
+  const plan = k.plan && !k.plan.over && !heavyLoss(k);
   const s = k.sales;
   const losing = has('loss');
   if (s) {
@@ -457,9 +517,10 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
     if (worse && s.change >= 1) return 'new_sites';
     if (k.counted || (apart && !worse)) return 'recount';
     if (b?.near && b.how === 'sudden' && b.role === 'chief executive') return 'new_boss';
-    if (s.change <= -1) return k.plan ? 'shrink_plan' : 'shrink';
-    if (k.plan) return 'refocus';
-  } else if (k.plan) return 'shrink_plan';
+    if (plan && k.merger) return 'merger';
+    if (s.change <= -1) return plan ? 'shrink_plan' : k.plan && !k.plan.over ? 'loss' : 'shrink';
+    if (plan) return 'refocus';
+  } else if (plan) return k.merger ? 'merger' : 'shrink_plan';
   // A loss that is new or growing is the news. One that has lasted and gets smaller is not.
   if (losing && !(k.profit && k.profit.prior < 0 && k.profit.value > k.profit.prior)) return 'loss';
   // A change that is far off, or long done, is a line on the page.
@@ -471,7 +532,8 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
     if (squeezed(k)) return 'thin';
     // Next to a field that grew twice as much, growth is not the story.
     if (behind(k) && k.kept !== 'more' && (s.change < 5 ? !has('profit_up') : k.peers!.median >= 2 * s.change)) return 'lag';
-    if (halved(k)) return 'slow';
+    // Growth before and after a part was sold does not compare, so the sale is the news and not the pace.
+    if (halved(k)) return leftLately(k) ? 'deal' : 'slow';
     if (s.change >= 5) return 'grow';
     if (k.kept === 'more' || mover(k)) return 'profit';
     return 'steady';
@@ -481,6 +543,8 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
   return top ? (CARRY.public_money!.includes(top.kind) ? 'public_money' : 'record') : facts.some((f) => f.rung === 3) ? 'public_money' : facts.some((f) => f.rung) ? 'record' : 'steady';
 }
 
+/** Part of it left in the last quarter or the one before. */
+const leftLately = (k: Known) => { const [d, end] = [k.deal, k.sales?.end]; return d?.what === 'left' && !!d.date && !!end && d.date.slice(0, 10) <= end.slice(0, 10) && daysBetween(end, d.date) <= 185; };
 const LABEL: Record<Result['kind'], string> = { operating_profit: 'operating profit', pretax_profit: 'profit before tax', net_result: 'net profit' };
 /** "operating profit fell 21%", or what happened when it crossed zero. */
 function resultWords(p: Result): string {
@@ -501,6 +565,8 @@ export function profitLine(k: Known, p: Result | null = k.profit ?? mover(k)): s
 const netLine = (k: Known): string | null => (netAgainst(k) ? `${cap(resultWords(k.net!))}, although ${LABEL[k.profit!.kind]} ${k.profit!.value > k.profit!.prior ? 'rose' : 'fell'}.` : null);
 /** Growth that has already lost pace says so wherever growth is told. */
 export const slowLine = (k: Known): string | null => (k.slowing ? `Growth slowed to ${pct(k.sales!.change)}, from ${pct(k.slowing.from)} ${k.slowing.when}.` : null);
+/** The newest growth is below every quarter on record, two years of them or more. */
+const lowLine = (k: Known): string | null => { const all = k.history.growth.map((p) => p.value); const now = all.at(-1); return k.sales && k.sales.yearAgo !== null && !k.slowing && now !== undefined && all.length >= 9 && Math.abs(now - k.sales.change) < 0.1 && now > 0 && now < Math.min(...all.slice(0, -1)) - 0.5 ? `Growth of ${pct(now)} is the lowest of the last ${all.length} quarters.` : null; };
 export const oddLine = (k: Known): string | null => (k.oddYearAgo ? 'A year ago it made an unusual loss, so take this comparison with care.' : null);
 
 /** One sentence that joins two facts. Null when the page has nothing to join, and the strongest fact speaks for itself. */
@@ -522,6 +588,11 @@ function headline(id: Diagnosis, k: Known): string | null {
       return k.counted === 'joined' ? `${n} ${grew(s!.change)}, mostly by buying another business` : k.counted === 'week' ? `${its} revenue ${grew(s!.change)}, in a quarter with another number of weeks` : `${its} revenue ${grew(s!.change)} because part of the business is no longer counted`;
     case 'new_sites': return `${n} ${grew(s!.change)}, but ${k.like!.change < 0.5 ? 'not' : `only ${pct(k.like!.change)}`} at the locations it already had`;
     case 'shrink_plan': return k.plan!.site ? `${n} is ${k.plan!.act} its ${k.plan!.site}${cost ? `, at a cost of ${cost}` : ''}` : !s ? (cost ? `${n} is spending ${cost} on a plan to restructure` : null) : `${n} is ${cost ? `spending ${cost} to restructure` : 'restructuring'}${while_}`;
+    case 'merger': {
+      const other = k.merger!.name ?? 'another company';
+      return k.merger!.signed ? `${n} signed a merger agreement${k.merger!.name ? ` with ${other}` : ''}${while_}` : cost ? `${n} expects to spend ${cost} on combining with ${other}${while_}` : `${n} has a plan for combining with ${other}${while_}`;
+    }
+    case 'deal': { const d = k.deal; return d?.what === 'left' && d.name && s && leftLately(k) ? `${d.sold ? `${n} sold ${d.name}` : `${d.name} left ${n}`}, and its revenue ${grew(s.change)}` : null; }
     case 'refocus': return `${n} is cutting${cost ? ` at a cost of ${cost}` : ''}${while_}`;
     case 'shrink': {
       const fell = `${its} sales fell ${pct(s!.change)}${whenOld}`;
@@ -540,7 +611,7 @@ function headline(id: Diagnosis, k: Known): string | null {
       return !m || m.change === null ? null : `${its} revenue ${grew(s!.change)}${whenOld}, ${m.change < 0 === s!.change < 0.5 ? 'and' : 'but'} ${resultWords(m)}`;
     }
     case 'slow': return `Growth at ${n} slowed to ${pct(s!.change)}, from ${pct(k.slowing!.from)} ${k.slowing!.when}`;
-    case 'loss': return s ? `${n} is losing money${while_}` : null;
+    case 'loss': return s && heavyLoss(k) ? `${n} lost ${money(-p!.value, p!.currency)} on ${money(s.value!, s.currency)} of sales${whenOld}` : s ? `${n} is losing money${while_}` : null;
     case 'new_boss': {
       const b = k.boss!;
       if (b.left) return `${its} ${b.role} ${b.left}`;
@@ -576,9 +647,13 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
   if (f.kind === 'restructuring' && k.plan) {
     const { savings, until } = k.plan;
     if (k.earlierPlan) return 'This comes on top of an earlier plan, by the filing’s own words.';
+    if (k.plan.over) return 'That date has passed. We have not read whether it is finished.';
     if (savings && until) return `Anything that helps reach ${savings.replace(/^about /, '')} of savings fits the plan. It runs to ${until}.`;
     if (until) return `Someone has to deliver this by ${until}.`;
   }
+  // The newest results came after this report, so nothing they say explains it.
+  if (f.id === 'profit' && k.sales && !k.sales.end && !k.profit) return 'This is from before the newest results.';
+  if (f.id === 'net' && dealLine(k)) return `${dealLine(k)}${k.restated ? ' Last year’s figures were restated.' : ''} We do not know how much of this it explains.`;
   if (f.id === 'profit') {
     if (k.cleanProfit) return `${k.cleanProfit.how}, profit ${Math.abs(k.cleanProfit.change) < 0.5 ? 'was flat' : `${k.cleanProfit.change < 0 ? 'fell' : 'rose'} about ${pct(k.cleanProfit.change)}`} (our arithmetic).`;
     if (k.refund) return f.tone === 'hard' ? 'Without refunds of import duties the fall would be larger.' : 'Part of this comes from refunds of import duties, by its own account.';
@@ -612,7 +687,8 @@ export const dealLine = (k: Known) => {
   // What came or went after the quarter does not explain it.
   if (!d || (d.date && k.sales?.date && d.date.slice(0, 10) > k.sales.date.slice(0, 10))) return null;
   const on = d.date ? `on ${shortDay(d.date)}, ${d.date.slice(0, 4)}` : 'in the past year';
-  return d.what === 'left' ? `${d.name ?? 'Part of the business'} left the company ${on}.` : `It bought ${d.name ?? 'another business'} ${on}.`;
+  if (d.what === 'closed') return `It reported a completed purchase or sale ${on}.`;
+  return d.what === 'left' ? (d.sold && d.name ? `It sold ${d.name} ${on}.` : `${d.name ?? 'Part of the business'} left the company ${on}.`) : d.name ? `It bought ${d.name} ${on}.` : `It completed a purchase ${on}.`;
 };
 /** Its own words first, then a cost that is large enough, then only the amounts. */
 const costLines = (k: Known): Array<string | null> => [
@@ -634,17 +710,18 @@ const READING: Record<Diagnosis, (k: Known, facts: Fact[]) => string> = {
     return brief([out, dealLine(k), reasonLine(k), !out && likeLine(k)]) || noReason(k);
   },
   new_sites: () => 'Most of the growth comes from openings. The locations it has grew far less.',
-  shrink_plan: (k) => (k.plan?.site ? brief([k.sales && k.profit ? `${k.plan.cost ? `The cost is ${k.plan.cost}. ` : ''}In the last ${k.sales.period}, ${resultWords(k.profit)}.` : null]) || 'This is about one site.' : brief([...reasonsFor(k)]) || 'It is cutting costs, so new spending may have to wait.'),
+  shrink_plan: (k) => (k.plan?.site ? brief([k.sales && k.profit ? `${k.plan.cost ? `The cost is ${k.plan.cost}. ` : ''}In the last ${k.sales.period}, ${resultWords(k.profit)}.` : null]) || 'This is about one site.' : brief([...reasonsFor(k), k.plan?.savings && `It expects to save ${k.plan.savings}.`]) || 'It announced a plan to restructure.'),
   shrink: (k) => brief([k.deal?.what === 'left' && dealLine(k), k.smaller && reasonLine(k), behind(k) && k.peers!.median > 0 ? `Its field grew ${pct(k.peers!.median)}, so the market does not explain the fall.` : market(k) && k.peers ? `The middle company in its field fell ${pct(k.peers.median)}, so much of this is the market.` : null, ...reasonsFor(k), k.profitWhy?.down && profitReason(k), profitLine(k)]) || noReason(k),
-  refocus: (k) => brief([...reasonsFor(k)]) || 'It cuts in some places while sales hold up or grow.',
-  deal: (k) => dealLine(k) ?? 'The deal is closed. Joining or separating the businesses comes next.',
-  thin: (k) => brief([...costLines(k), collapse(k), netLine(k), k.kept === 'less' && (k.profit?.change ?? -9) > -3 ? profitLine(k) : null, noReason(k)]),
-  profit: (k) => brief([profitReason(k), netLine(k) ?? profitLine(k, k.kept ? k.profit : mover(k)), ...reasonsFor(k)]) || noReason(k),
-  slow: (k) => brief([...reasonsFor(k), profitLine(k)]) || noReason(k),
+  refocus: (k) => brief([lowLine(k), ...reasonsFor(k)]) || 'It cuts in some places while sales hold up or grow.',
+  merger: (k) => brief([k.merger!.signed ? 'The agreement is signed. We found no filing that says the merger is done.' : 'The plan pays for joining the two companies, by its own words.', ...reasonsFor(k)]),
+  deal: (k) => brief([dealLine(k), k.slowing && leftLately(k) && 'Growth before and after that day does not compare.']) || 'The deal is closed. Joining or separating the businesses comes next.',
+  thin: (k) => brief([...costLines(k), collapse(k), netLine(k), dealLine(k), k.kept === 'less' && (k.profit?.change ?? -9) > -3 ? profitLine(k) : null, noReason(k)]),
+  profit: (k) => brief([profitReason(k), dealLine(k), netLine(k) ?? profitLine(k, k.kept ? k.profit : mover(k)), ...reasonsFor(k)]) || noReason(k),
+  slow: (k) => brief([dealLine(k), ...reasonsFor(k), profitLine(k)]) || noReason(k),
   new_boss: (k) => brief([k.boss!.name ? `${k.boss!.name} ${k.boss!.from ? 'is to take' : 'takes'} over${k.boss!.interim ? ' for now' : ''}.` : k.boss!.arrives ? null : 'What we read names no successor.', 'Plans agreed before the change may be looked at again.']),
-  loss: (k) => { const p = k.profit; return p && p.value < 0 ? `It lost ${money(-p.value, p.currency)}, ${p.prior < 0 ? `${p.value > p.prior ? 'less' : 'more'} than the ${money(-p.prior, p.currency)} of a year earlier` : `against a profit of ${money(p.prior, p.currency)} a year earlier`}.` : 'New spending has to wait for, or lead to, a profit.'; },
+  loss: (k) => { const p = k.profit; return p && heavyLoss(k) && p.prior < 0 ? `${cap(resultWords(p))}. It was ${money(-p.prior, p.currency)} a year earlier.` : p && p.value < 0 ? `It lost ${money(-p.value, p.currency)}, ${p.prior < 0 ? `${p.value > p.prior ? 'less' : 'more'} than the ${money(-p.prior, p.currency)} of a year earlier` : `against a profit of ${money(p.prior, p.currency)} a year earlier`}.` : 'New spending has to wait for, or lead to, a profit.'; },
   lag: (k) => brief([k.deal && dealLine(k), slowLine(k), ...reasonsFor(k), likeLine(k)]) || 'The figures show the gap, not the reason for it.',
-  grow: (k) => brief([slowLine(k), k.commodity && market(k) ? 'Most of this is the market: prices or demand moved for its whole trade.' : market(k) ? 'Much of this is the market, not the company.' : null, netLine(k), k.kept === 'more' && !k.slowing ? profitLine(k) : null, ...reasonsFor(k), k.cutting ? `Its results also speak of “${k.cutting}”.` : null, profitLine(k)]) || noReason(k),
+  grow: (k) => brief([slowLine(k), k.commodity && market(k) ? 'Most of this is the market: prices or demand moved for its whole trade.' : market(k) ? 'Much of this is the market, not the company.' : null, dealLine(k), netLine(k), k.kept === 'more' && !k.slowing ? profitLine(k) : null, ...reasonsFor(k), k.cutting ? `Its results also speak of “${k.cutting}”.` : null, profitLine(k)]) || noReason(k),
   steady: (k) => brief([k.deal?.what === 'left' && dealLine(k), slowLine(k), ...reasonsFor(k), likeLine(k)]) || (quiet(k) ? 'Sales and profit moved little on a year earlier.' : noReason(k)),
   public_money: (k) => ((k.publicMove ?? 0) < 0 ? 'It was awarded less government work than the year before.' : 'Public records show what it was awarded, not what else it earns.'),
   record: () => 'This shows what it is working on, not what it will spend.',
@@ -660,7 +737,8 @@ const UNKNOWN: Record<Diagnosis, (k: Known) => string> = {
   new_sites: () => 'whether the older locations are losing customers to the new ones.',
   shrink_plan: () => 'which teams and suppliers are affected.',
   shrink: (k) => (k.where || k.reason ? 'what it will do about it, and by when.' : 'where the sales were lost.'),
-  refocus: () => 'which teams lose money and which ones gain it.',
+  refocus: (k) => (k.plan?.moves ? 'which teams lose money and which ones gain it.' : 'whether it saves this money or spends it somewhere else.'),
+  merger: () => 'which teams, sites and suppliers will be kept.',
   deal: () => 'which systems, sites and suppliers will be kept.',
   thin: (k) => (k.profitWhy?.down || k.costWhy || k.cost ? 'whether this cost stays.' : 'which cost or charge is behind it.'),
   profit: (k) => (k.profitWhy ? 'whether this comes again next quarter.' : 'why profit moved so much more than sales.'),
@@ -686,7 +764,8 @@ function signsOf(id: Diagnosis, k: Known): Sign[] {
       if (k.plan?.site) return two('Look for the first part of the cost.', 'A buyer for the site, or a new date for its end.');
       return two(forecast ?? (k.sales ? 'See whether the fall gets smaller or bigger.' : 'Look for the cost of the plan, and whether it has grown.'), 'A filing that adds to the plan’s cost.');
     case 'shrink': return two(forecast ?? 'See whether the fall gets smaller or bigger.', k.smaller ? 'Sales still fall once the closures and sales of businesses are a year old.' : 'A filing about closures or job cuts. That would show its answer is to cut cost.');
-    case 'refocus': return two('Look for what the savings are being spent on.', 'Sales start to fall. Then this is saving money, not moving it.');
+    case 'refocus': return k.plan?.moves ? two('Look for what the savings are being spent on.', 'Sales start to fall. Then this is saving money, not moving it.') : two('Look for the cost of the plan, and whether it has grown.', 'It names what gets the money. Then it is not only saving.');
+    case 'merger': return k.merger!.signed ? [{ text: 'A filing that says the merger is done, or called off.', date: null }, { text: 'A date for the vote of its shareholders.', date: null }] : two('Look for the first part of the cost.', 'A filing that adds to the plan’s cost.');
     case 'thin': return two(k.collapsed ? 'See whether profit is back near its old level.' : (k.profit?.change ?? 0) < 0 ? 'See whether profit falls again.' : 'See whether profit still grows more slowly than sales.', k.profitWhy?.once || k.collapsed ? 'The same charge comes again. Then it was no one-time matter.' : 'A one-time cost turns out to be behind it. Then the problem goes away by itself.');
     case 'profit': return two((k.profit ?? k.net)?.change != null && mover(k)?.change != null && mover(k)!.change! < 0 ? 'See whether profit falls again.' : 'See whether profit holds at this level.', 'A one-time gain or charge behind the move. Then it goes away by itself.');
     case 'slow': return two(forecast ?? `Growth below ${pct(k.sales!.change)} would mean it is still slowing.`, 'A new cut in spending. That would show it expects less growth.');
@@ -732,7 +811,7 @@ function sureOf(id: Diagnosis, k: Known, facts: Fact[], now: number, c: Ctx): Su
 /** The facts that carry the point, strongest first. Others stay further down. */
 const CARRY: Partial<Record<Diagnosis, FactKind[]>> = {
   trouble: ['bankruptcy', 'accounts', 'cyber'], new_owner: ['control'],
-  shrink_plan: ['restructuring'], refocus: ['restructuring'], new_boss: ['ceo', 'cfo'], deal: ['deal'], loss: ['loss'], thin: ['profit_thin', 'profit_down'], public_money: ['grants', 'agencies', 'contracts_up', 'contracts_down'],
+  shrink_plan: ['restructuring'], refocus: ['restructuring'], merger: ['signed', 'restructuring'], new_boss: ['ceo', 'cfo'], deal: ['deal', 'asset_deal'], loss: ['loss'], thin: ['profit_thin', 'profit_down'], public_money: ['grants', 'agencies', 'contracts_up', 'contracts_down'],
 };
 const SHOWN = 3;
 /** Three facts a reader sees. The chart stands in for one of them, so that one comes on top. */
@@ -748,7 +827,7 @@ function choose(id: Diagnosis, k: Known, facts: Fact[]): Fact[] {
     // Next to a listed company's sales, a grant of a few million is nothing, and neither is a contract below a hundredth of them.
     && !(f.kind === 'grants' && k.sales && (f.amount ?? 0) < 1e8) && !(f.kind === 'agencies' && yearly !== null && (f.amount ?? 0) < yearly / 100);
   // These are the news whatever sales did.
-  const first = ['trouble', 'new_owner', 'deal', 'new_boss'].includes(id);
+  const first = ['trouble', 'new_owner', 'deal', 'merger', 'new_boss'].includes(id);
   // A comparison fills a place that nothing about the company itself needs.
   const weight = (f: Fact) => (carries(f) ? (first ? 300 : 150) : f.id === 'sales' ? 200 : mustShow(f, k) ? 100 : f.kind === 'peers' ? (['lag', 'shrink'].includes(id) && behind(k) ? 90 : id === 'grow' && ahead(k) ? 90 : -50) : 0) + f.points;
   const ranked = facts.filter(fits).sort((a, b) => weight(b) - weight(a));
@@ -779,7 +858,8 @@ export function pointOf(k: Known, all: Fact[], now: number): Point | null {
     const so = keep(soOf(f, id, k, bought), k, c);
     // What the line above already says is not said again.
     const card = { ...f, soWhat: so && sure.reading.includes(so) ? null : so };
-    if (f.kind === 'deal' && k.deal?.name && f.url === k.deal.url) card.title = k.deal.what === 'left' ? `${k.deal.name} left the company` : `Bought ${k.deal.name}`;
+    if (f.kind === 'deal' && k.deal?.name && f.url === k.deal.url) card.title = k.deal.what === 'left' ? (k.deal.sold ? `Sold ${k.deal.name}` : `${k.deal.name} left the company`) : `Bought ${k.deal.name}`;
+    if (f.id === 'profit' && id === 'loss' && heavyLoss(k)) card.tone = 'hard';
     if (f.id !== 'sales') return card;
     // Growth a year ago was that of a differently built company, and one earlier quarter does not make a trend.
     card.detail = keep(id === 'recount' ? f.detail?.replace(/ (?:A year ago it was growing|The quarter before, it grew) .*$/, '') ?? null : f.detail, k, c);

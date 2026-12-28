@@ -77,13 +77,15 @@ const PRONOUN = /^(?:He|She|His|Her)\b/;
 /** "Mr. Smith" was introduced by his full name in the sentence that has the news. */
 const SURNAME = /\b(?:Mr|Ms|Mrs|Dr)\. [\p{Lu}][\p{L}’'-]+(?! \p{Lu}[\p{L}.])/u;
 /** A sale, a purchase or a split-off that is done, and what it was. */
-const DONE = /\b(?:complet|consummat|clos)ed\b[^.;]{0,120}?\b(?:separation|spin-?off|distribution|sale|divestiture|disposition|acquisition|merger|purchase)\b[^.;]{0,60}?\b(?:of|with)\b|\bacquired (?:all|100|substantially|the)\b/i;
+const DONE = /\b(?:complet|consummat|clos)ed\b[^.;]{0,120}?\b(?:separation|spin-?off|distribution|sale|divestiture|disposition|acquisition|merger|purchase)\b[^.;]{0,60}?\b(?:of|with)\b|\bacquired (?:all|100|substantially|the)\b|\bsale to\b[^.;]{0,80}? of\b|\bmergers? (?:was|were) (?:completed|consummated)\b/i;
 /** What each kind of announcement is worth quoting for. */
 const TELLING: Record<string, RegExp> = {
   '5.02': /resign|retir|step(?:ped|ping)? down|depart|appoint|elect(?:ed|ion)|terminat|succe(?:ed|ssor)|transition|stand for|separation|\bnamed\b|promot|ceas(?:e|ing)|leav(?:e|ing)|\bjoin|remov|dismiss|compensation|award|plan\b|pass(?:ed|ing) away/i,
   '2.05': /restructur|sav(?:e|ing)|charge|cost|workforce|employees|clos(?:e|ure)|reduc|layoff/i,
   '2.06': /impair|charge|write/i,
   '2.01': /complet|acqui|merger|sale|dispos|separat|spin/i,
+  // Any other agreement is a loan, a lease or a license.
+  '1.01': /\bentered into\b[^;]{0,200}?\bAgreement and Plan of Merger\b/i,
   '1.05': /incident|unauthori[sz]ed|cyber|access/i,
   '1.03': /chapter|bankruptcy|petition|receiver/i,
   '4.02': /no longer be relied|restat|error/i,
@@ -121,7 +123,9 @@ const BY_SIZE = new Set(['2.05', '2.06']);
 function rank(s: string, code: string): number {
   const old = KNOWN_BEFORE.test(s) ? 0.5 : 0;
   if (BY_SIZE.has(code)) return (SIZE.test(s) ? 2 : 0) - (/\bsavings\b/i.test(s) ? 1 : 0) - old;
-  if (code === '2.01') return (DONE.test(s) ? 2 : /\b(?:complet|consummat)ed\b/i.test(s) ? 1 : 0) - (/^(?:Immediately )?(?:Prior to|Before|Following|After|Upon|As a result)\b/i.test(s) ? 1 : 0) - old;
+  if (code === '2.01') return (DONE.test(s) ? 2 : /\b(?:complet|consummat)ed\b/i.test(s) ? 1 : 0) - (/^(?:Immediately )?(?:Prior to|Before|Following|After|Upon|As a result|Pursuant to|In accordance with)\b/i.test(s) ? 1.5 : 0)
+    // What the holders of shares or units got is not what was bought.
+    - (/\b(?:holders?|unitholders|stockholders|shareholders)\b[^.;]{0,60}\b(?:redeem|receiv|exchang|entitled|elect)/i.test(s) ? 1 : 0) - old;
   if (code !== '5.02') return -old;
   const plain = s.replace(TERMS, '');
   // Who, which job, coming or going. Pay comes after that, and riders last.
@@ -144,7 +148,7 @@ function withDates(quote: string, text: string): string {
 /** The sentence after the heading of an 8-K item that tells the news, or two short ones. */
 export function itemQuote(text: string, code: string): string | null {
   // The day a change takes effect comes late in these sentences.
-  const longest = code === '5.02' ? MAX_SAID : MAX_QUOTE;
+  const longest = code === '5.02' || code === '1.01' ? MAX_SAID : MAX_QUOTE;
   const show = (s: string) => shorten(withDates(s, text), longest).replace(/([.”])\d$/, '$1');
   for (const said of itemSentences(text, code)) {
     // "At that time, the Board had not yet..." goes on with an old story.
