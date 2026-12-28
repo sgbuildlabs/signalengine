@@ -24,6 +24,8 @@ const ALSO_KNOWN: Record<string, string> = {
   ibm: 'International Business Machines', ups: 'United Parcel Service', amd: 'Advanced Micro Devices', gm: 'General Motors', bny: 'Bank of New York Mellon', ge: 'General Electric',
   adp: 'Automatic Data Processing', hpe: 'Hewlett Packard Enterprise', bms: 'Bristol Myers Squibb', aig: 'American International Group', wm: 'Waste Management', rbc: 'Royal Bank of Canada',
   td: 'Toronto Dominion Bank', bmo: 'Bank of Montreal', aep: 'American Electric Power',
+  honeywell: 'Honeywell International', 'ge aerospace': 'General Electric', grainger: 'W.W. Grainger', wabtec: 'Westinghouse Air Brake Technologies', "o'reilly auto parts": 'O Reilly Automotive', "o'reilly automotive": 'O Reilly Automotive',
+  lululemon: 'Lululemon Athletica', supermicro: 'Super Micro Computer', instacart: 'Maplebear', spacex: 'Space Exploration Technologies', unity: 'Unity Software', smucker: 'J M Smucker', smuckers: 'J M Smucker', "smucker's": 'J M Smucker',
 };
 /** Letters that mean someone else to almost everybody, although a listed company trades under them. */
 const NOT_THE_TICKER = new Set(['BCG', 'REI', 'LEGO', 'NHS', 'EDF', 'NASA', 'FIFA', 'BBC', 'KPMG', 'PWC', 'EY']);
@@ -71,7 +73,12 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
   // Without the $ sign, letters that only a small company trades under are more likely another organisation's initials.
   if (ticker && !NOT_THE_TICKER.has(typed) && rows.indexOf(ticker) < LARGE_COMPANY_RANK) return toCompany(ticker, true);
   const partial = distinct(named);
-  if (partial.length === 0) return null;
+  if (partial.length === 0) {
+    // "J.B. Hunt" is registered as "HUNT J B", "VF" as "V F" and "Gaming and Leisure" with an ampersand.
+    const key = spelling(typed);
+    const same = distinct(rows.map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => r.rank < LARGE_COMPANY_RANK && spelling(r.row.title) === key && !contradicts(typed, r.row.title)));
+    return key.length > 1 && same.length === 1 ? { ...toCompany(firstShareClass(rows, same[0].row)), title: typed } : null;
+  }
   // "Toyota" also starts smaller names. One giant far ahead of the rest is the one meant, if the plain name is known to be a company,
   // or if nothing but words like "Platforms" is missing from it.
   const plain = wellKnown || partial[0].tokens.slice(wanted.length).every((t) => DESCRIBES.has(t));
@@ -79,8 +86,14 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
   const only = firstShareClass(rows, partial[0].row);
   return wanted.length > 1 || rows.indexOf(only) < LARGE_COMPANY_RANK ? toCompany(only) : null;
 }
+/** The same words in any order, with initials joined. Words like "Transport Services" at the end do not count. */
+function spelling(name: string): string {
+  const words = nameTokens(name.replace(/\s*\/.*$/, '').replace(/&/g, ' ').replace(/\band\b/gi, ' ').replace(/['’]/g, '')).filter((w) => !DESCRIBES.has(w) && w !== 'transport');
+  const initials = words.filter((w) => w.length === 1).join('');
+  return [...words.filter((w) => w.length > 1), ...(initials ? [initials] : [])].sort().join(' ');
+}
 /** Matched on the first words only, and what is missing says who it is: "Tencent" is not Tencent Music, "Equinox" not Equinox Gold. */
-const isGuess = (typed: string, company: Company) => !company.byTicker && !ALSO_KNOWN[typed.toLowerCase()]
+const isGuess = (typed: string, company: Company) => !company.byTicker && !ALSO_KNOWN[typed.toLowerCase()] && spelling(typed) !== spelling(company.title)
   && !nameTokens(company.title).slice(nameTokens(typed).length).every((t) => DESCRIBES.has(t));
 /** Companies with several share classes appear once per ticker; the main one comes first. */
 const firstShareClass = <T extends { cik_str: number }>(rows: T[], row: T): T => rows.find((r) => r.cik_str === row.cik_str) ?? row;
@@ -158,12 +171,18 @@ function plausible(p: Page, company: boolean): boolean {
   return !company || isOrganisation(p);
 }
 
+/** "batteries" and "battery" are one subject. */
+const singular = (w: string) => (w.length < 4 ? w : w.replace(/ies$/, 'y').replace(/([^siu])s$/, '$1'));
+/** "American businessman (born 1985)", "German physicist (1879-1955)". */
+const isPerson = (p: Page) => /\(born (?:c\. )?\d{4}|\(\d{4}\s?[–-]\s?\d{4}\)$|\bborn \d{4}\)?$/.test(p.pageprops?.['wikibase-shortdesc'] ?? '') || /^[^.]{0,120}\((?:[^()]*[;,] )?born\b/.test(p.extract ?? '');
+
 export function pickTitle(target: string, pages: Page[], company: boolean): string | null {
   const wanted = nameTokens(target);
   const candidates = pages.filter((p) => plausible(p, company))
     .map((p) => ({ p, tokens: nameTokens(p.title.replace(/\s*\([^)]*\)$/, '')) }))
     .sort((a, b) => (a.p.index ?? 0) - (b.p.index ?? 0));
-  const same = candidates.find((c) => c.tokens.length === wanted.length && startsWithTokens(c.tokens, wanted));
+  const same = candidates.find((c) => c.tokens.length === wanted.length && startsWithTokens(c.tokens, wanted))
+    ?? (company ? undefined : candidates.find((c) => c.tokens.map(singular).join(' ') === wanted.map(singular).join(' ')));
   // A longer title is only trusted for companies ("Ford" -> "Ford Motor Company"); for themes it is usually a narrower topic.
   return (same ?? (company ? candidates.find((c) => startsWithTokens(c.tokens, wanted)) : undefined))?.p.title ?? null;
 }
@@ -189,6 +208,9 @@ function isAbout(p: Page, legalName: string): boolean {
   return legal.length > 1 || /[,;:]$/.test(first) || !/^\p{Lu}/u.test(next) || nameTokens(`x ${next}`).length === 1 || /^(?:ASA|AB|S\.p\.A|Oyj|KGaA|A\/S)\b/.test(next);
 }
 /** "General Electric was a conglomerate": not a description of a company that files accounts today. */
+const PART_OF = /\b(?:is|are) (?:[^.]{0,80}?\b)?(?:division|subsidiary|business unit|unit|arm|segment|brand) of (?:the )?((?:\p{Lu}[\p{L}\p{N}&'’-]*(?:\.com)?)(?: (?:(?:of|and|&) )?\p{Lu}[\p{L}\p{N}&'’-]*)*)/u;
+/** The company a page says its subject belongs to today. */
+const parentOf = (p: Page): string | null => PART_OF.exec(summaryOf(p) ?? '')?.[1] ?? null;
 const isPast = (p: Page) => /\b(?:is|are|was|were)\b/.exec(summaryOf(p) ?? '')?.[0].startsWith('w') ?? false;
 
 /** | separates titles and #<>[]{} are illegal in them; / and : would reach other namespaces or subpages. */
@@ -226,6 +248,9 @@ export interface FoundPage {
   exists: boolean;
   /** The name as typed leads straight to this page, so everybody understands it. */
   direct: boolean;
+  /** The name as typed leads to a list of meanings. */
+  shared?: boolean;
+  person?: boolean;
 }
 /** Not a company, but an organisation all the same. */
 const PLACE = /^(?:city|county|state|town|village) of\b/i;
@@ -259,10 +284,27 @@ export async function findWikipediaPage(target: string, targetType: TargetType, 
     if (!page) return NO_PAGE;
     return { title: page.title, description: isPast(page) ? null : summaryOf(page), topic: null, exists, direct: !!own && own.title === page.title };
   }
+  const shared = company && own?.pageprops?.disambiguation !== undefined;
+  if (own && exists && isPerson(own)) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true, person: true };
   if (own && (plausible(own, company) || (PLACE.test(typed) && plausible(own, false)))) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true };
   const found = await search();
   const title = pickTitle(typed, found, company);
-  if (title) return { title, description: summaryOf(found.find((p) => p.title === title)!), topic: null, exists, direct: false };
+  if (title) {
+    const page = found.find((p) => p.title === title)!;
+    // Of several with one name, a firm that is gone is not the one meant.
+    if (!shared) return { title, description: summaryOf(page), topic: null, exists, direct: false };
+    // Several things go by this word. One organisation called exactly that is the one meant: Stripe. "Notion Press" is not Notion.
+    const words = (t: string) => nameTokens(plainTitle(t)).join(' ');
+    const same = found.filter((p) => plausible(p, true) && !isPast(p) && words(p.title) === words(typed));
+    return same.length === 1 && same[0].title === title ? { title, description: summaryOf(page), topic: null, exists, direct: false } : { ...NO_PAGE, exists, shared };
+  }
+  if (shared) return { ...NO_PAGE, exists, shared };
+  if (company && !exists) {
+    const subject = pickTitle(typed, (await askWikipedia({ generator: 'search', gsrsearch: `"${typed}"`, gsrlimit: '8', gsrnamespace: '0' }, http, signal)).pages ?? [], false);
+    if (subject && nameTokens(typed).length > 1) return { title: null, description: null, topic: subject, exists: true, direct: false };
+  }
+  // "Verizon Business is a division of Verizon Communications" is about an organization, whatever else its page looks like.
+  if (company && own && plausible(own, false) && parentOf(own)) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true };
   return company && own && plausible(own, false) && own.pageprops?.['wikibase-shortdesc'] ? { title: null, description: summaryOf(own), topic: own.title, exists, direct: false } : { ...NO_PAGE, exists };
 }
 export const findWikipediaTitle = async (...args: Parameters<typeof findWikipediaPage>) => (await findWikipediaPage(...args)).title;
@@ -355,6 +397,9 @@ function canonicalName(typed: string, company: Company, page: FoundPage | null, 
 }
 
 /** What a name stands for, decided once so that every source looks for the same organisation. Agents repeat a failed lookup, so its real reason surfaces later. */
+/** Several words that end in a common noun written small. Firms are written with capitals, or do not end in one of these. */
+const SUBJECT = /^\S+ (?:\S+ )*(?:drugs|medicines|vaccines|devices|vehicles|cars|trucks|batteries|chips|semiconductors|centers|computing|software|security|storage|energy|power|staffing|hiring|governance|compliance|regulation|analytics|automation|robotics|robots|drones|insurance|logistics|manufacturing|marketing|retail|banking|payments|lending|farming|agriculture|housing|construction|education|training|tourism|travel|infrastructure|networks|learning|intelligence|agents|care|services|management|industry|market|technology)$/;
+
 export async function resolveEntity(input: { target: string; targetType: TargetType; mode: EvidenceMode; http: HttpClient }): Promise<ResolvedEntity> {
   const { http, targetType } = input;
   const typed = input.target.normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -407,6 +452,8 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
     if (company) page = await lookUp();
   }
   if (!company && !page && isCompany(targetType)) {
+    // Wikipedia is silent, so the wording has to do: "data centers" is a subject, "Mayo Clinic" is not.
+    if (targetType === 'client' && rows.length > 0 && SUBJECT.test(typed)) entity.is_topic = true;
     const near = hasLegalForm(typed) ? null : matchMisspelled(typed, rows);
     if (near) entity.maybe ??= displayName(near.title);
   }
@@ -415,12 +462,16 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
   }
   // Decided here, so that no source decides again and finds Tencent Music for Tencent.
   else if (rows.length > 0) entity.cik = null;
+  if (page?.person && !company) entity.is_person = true;
+  if (page?.shared && !company) entity.is_shared = true;
   if (page) {
     entity.wikipedia_title = page.title;
     // Nobody was asked whether a name is a company, so a plain guess gives way to a page that says otherwise.
     // Not when the list of companies could not be read: "Target" would become a goal.
     if (page.topic && !company && !/^(?:city|county|town|state|village|borough|commonwealth|department|ministry|port|university) of\b/i.test(typed) && targetType === 'client' && (rows.length > 0 || !headers)) { entity.is_topic = true; entity.wikipedia_title = page.topic; }
     if (entity.wikipedia_title) entity.description = page.description;
+    const parent = !company && !entity.is_topic && isCompany(targetType) ? PART_OF.exec(page.description ?? '')?.[1] : null;
+    if (parent && !sameWords(parent, entity.name)) entity.parent = parent;
   }
   // "Meta Platforms" shown as "Meta" needs no explanation; "microsft" shown as "Microsoft" does.
   if (!startsWithTokens(nameTokens(typed), nameTokens(entity.name)) && !sameWords(typed, entity.name)) entity.typed = typed;

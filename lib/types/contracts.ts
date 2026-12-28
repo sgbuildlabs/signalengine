@@ -4,7 +4,8 @@ export type CusumState = 'none' | 'early_change' | 'confirmed_shift';
 
 export type SourceId =
   | 'EDGAR' | 'GDELT' | 'FRED' | 'WIKIMEDIA' | 'HACKERNEWS' | 'FEDREG' | 'GITHUB' | 'REDDIT'
-  | 'USASPENDING' | 'SECTOR' | 'LCA';
+  | 'USASPENDING' | 'SECTOR' | 'LCA'
+  | 'PEERS' | 'SECSEARCH' | 'LOBBYING' | 'TRIALS' | 'FDA' | 'CPSC' | 'NHTSA' | 'GRANTS' | 'CISA';
 
 export type SourceGroup =
   | 'filings' | 'news' | 'macro' | 'demand' | 'community' | 'regulation' | 'innovation'
@@ -62,9 +63,78 @@ export interface EvidenceItem {
   quote?: string;
   /** An amount with the same period a year earlier. */
   figure?: Figure;
+  /** Sentences from the document, word for word, by what they tell the reader. */
+  said?: Said[];
+  /** Days on which the last five results came out, newest first. They tell when the next are due. */
+  results_dates?: string[];
+  /** What a public record counts, lists or puts a date on. */
+  record?: PublicRecord;
+  /** How the total splits up, now and a year earlier, as the report tags it. */
+  parts?: Parts;
+  /** Amounts that came once, each with the sentence that gives it. */
+  one_offs?: OneOff[];
+  /** Operating profit as the company adjusts it, kept only when it adjusted nothing this time. */
+  adjusted?: { value: number; prior: number };
+  /** Visits and spend per visit on a year earlier, in percent. */
+  traffic?: { visits: number; spend: number };
+}
+export interface Part { name: string; value: number; prior: number }
+export interface Parts {
+  by: 'segment' | 'region' | 'product';
+  period: 'quarter' | 'year';
+  /** Last day of the period. */
+  end: string;
+  currency: string;
+  total: number;
+  before: number;
+  list: Part[];
+  /** The part this page is about, when it is a division. */
+  own?: string;
+}
+export interface OneOff {
+  /** A refund of import duties, credits taken back, or a business it bought. */
+  what: 'refund' | 'credits' | 'bought';
+  on: 'sales' | 'profit';
+  /** What it added to the figure in the quarter. Below zero when it lowered it. */
+  amount: number;
+  /** The business that was bought. */
+  name?: string;
+  /** The company calls it the main reason for this amount, not all of it. */
+  mainly?: boolean;
+  /** The sentence that says so. */
+  text: string;
+}
+export interface Said {
+  /** `sales_reason` is about the whole company; the plan ones come from a restructuring filing. */
+  about: 'sales_reason' | 'regions' | 'margin_reason' | 'profit_reason' | 'overheads' | 'comparable' | 'leaving' | 'outlook' | 'plan_what' | 'plan_cost' | 'plan_when' | 'plan_savings';
+  text: string;
+}
+export type RecordKind =
+  | 'peers' | 'mentions' | 'lobbying' | 'trials' | 'recalls' | 'flaws'
+  | 'grants_open' | 'grants_won' | 'contract_agencies' | 'contract_winners' | 'contract_ending' | 'rule_date';
+export interface PublicRecord {
+  kind: RecordKind;
+  /** The newest period. */
+  value: number | null;
+  /** The same measure for the period before it, or the same period a year earlier. */
+  prior: number | null;
+  unit: 'count' | 'usd' | 'percent';
+  /** The same as `prior`, with large companies counting for more. */
+  weighted?: number;
+  /** How many the figure is based on, such as the companies in a peer group. */
+  of?: number;
+  /** What the figure covers, as days. */
+  since?: string;
+  until?: string;
+  /** Who is in it, most important first. */
+  names?: Array<{ name: string; value?: number | null; url?: string; /** "for the Navy: help desk". */ note?: string; /** The day this one ends, when it cannot be extended as far as the record shows. */ ends?: string }>;
+  /** The record's own words. Always shown as a quotation. */
+  words?: string[];
+  /** A day ahead on which something closes, starts or ends. */
+  due?: { what: 'comments_close' | 'takes_effect' | 'applications_close' | 'contract_ends'; date: string };
 }
 export interface Figure {
-  kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts';
+  kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts' | 'backlog' | 'gross_profit' | 'net_result';
   /** Missing when the source gave only the change. */
   value: number | null;
   prior: number | null;
@@ -74,6 +144,10 @@ export interface Figure {
   period: 'quarter' | 'year';
   /** Last day of the period, or null when the source did not say. */
   end: string | null;
+  /** A one-time gain inside a profit, as the income statement names it. */
+  gain?: { label: string; value: number };
+  /** The figure of a year ago was changed since, so older growth rates belong to a differently built company. */
+  restated?: boolean;
 }
 
 export interface Outcome {
@@ -121,6 +195,12 @@ export interface ResolvedEntity {
   description?: string | null;
   /** Taken for a company at first, but its page describes a subject such as a technology or an industry. */
   is_topic?: boolean;
+  /** Several organisations go by this name, and nothing says which one was meant. */
+  is_shared?: boolean;
+  /** The company this is a division or a brand of. */
+  parent?: string;
+  /** Its page is about somebody, and people are not looked up here. */
+  is_person?: boolean;
 }
 
 // ---------- Mission ----------
@@ -149,6 +229,8 @@ export interface Mission {
   business_question: BusinessQuestion;
   horizon_days: HorizonDays;
   selected_dimensions: DimensionId[];
+  /** What the reader typed, when it says more than the target does. */
+  question?: string;
 }
 /** Internal mission_type == business_question. Never shown to users. */
 
@@ -351,6 +433,22 @@ export interface RunRecord {
   memory_before: EntityMemory;
   model: ModelRunResult;
   readout: Readout;
+  /** Which reading rules it was collected under. Missing on briefs from before they were counted. */
+  rules?: number;
+  /** A cited web study, written by an AI. Added by the reader's browser once it arrives. */
+  research?: Research;
+}
+export interface ResearchSource { url: string; title: string }
+export interface ResearchFinding { title: string; detail: string; date: string | null; tone: 'good' | 'hard' | 'ask'; /** Never empty. The page that supports most of it comes first. */ sources: ResearchSource[] }
+export interface Research {
+  headline: string;
+  why: string;
+  findings: ResearchFinding[];
+  actions: Array<{ reader: 'anyone' | 'sell' | 'buy' | 'compete' | 'join'; label: string; text: string }>;
+  /** Only days ahead that a page states. */
+  watch: Array<{ text: string; date: string; url: string }>;
+  unknown: string;
+  made_at: string;
 }
 
 // ---------- Readout (plain language) ----------

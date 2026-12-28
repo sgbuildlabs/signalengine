@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { htmlToText, itemQuote, pickRelease, resultQuote, sentences, shorten } from '../lib/agents/filing-text';
+import { htmlToText, itemQuote, pickRelease, sentences, shorten } from '../lib/agents/filing-text';
+import { resultQuote } from '../lib/agents/release-text';
 
 const filing = (item: string, body: string) => `<html><body><p>Item 8.01 Other Events</p><p>Nothing here.</p><p>Item ${item}</p>${body}<p>Item 9.01 Financial Statements and Exhibits</p><p>Exhibit 99.1</p><p>SIGNATURE</p></body></html>`;
 
@@ -30,6 +31,19 @@ test('the press release is told apart from other files', () => {
   assert.equal(pickRelease(['R1.htm', 'ex-index.htm', 'exm-20261217.htm', 'exm-ex991_12.htm', 'exm-ex992_13.htm']), 'exm-ex991_12.htm');
   assert.equal(pickRelease(['q2earningsrelease.htm', 'q2presentation-ex991.htm']), 'q2earningsrelease.htm');
   assert.equal(pickRelease(['R1.htm', 'logo.jpg']), null);
+  // Names used by Ford, Delta, Best Buy and Verizon.
+  assert.equal(pickRelease(['f-20261028.htm', 'exhibit99tooctober282026.htm', 'R2.htm'], 'f-20261028.htm'), 'exhibit99tooctober282026.htm');
+  assert.equal(pickRelease(['dal-20261009.htm', 'deltaairlinesannouncessept.htm'], 'dal-20261009.htm'), 'deltaairlinesannouncessept.htm');
+  assert.equal(pickRelease(['bby-20261124.htm', 'bby-fy27q3xexx99.htm'], 'bby-20261124.htm'), 'bby-fy27q3xexx99.htm');
+  assert.equal(pickRelease(['vz-20261026.htm', 'a2026q3exhibit99.htm', 'a2026q3exhibit992.htm'], 'vz-20261026.htm'), 'a2026q3exhibit99.htm');
+});
+test('footnote marks go, ordinals stay, and table rows keep their cells apart', () => {
+  assert.equal(htmlToText('<p>Organic sales<sup>1</sup> rose in the 53<sup>rd</sup> week</p><table><tr><td><p>Net sales</p></td><td><p>1,200</p></td><td><p>1,000</p></td></tr></table>'), 'Organic sales rose in the 53rd week\nNet sales 1,200 1,000');
+});
+test('a leadership sentence keeps the day it takes effect', () => {
+  const long = `On May 1, 2026, Jane Doe notified the Company of her decision to resign as Chief Financial Officer in order to pursue ${'another opportunity in a different industry, '.repeat(4)}effective as of the close of business on June 30, 2026.`;
+  assert.ok(long.length > 260 && long.length < 420);
+  assert.equal(itemQuote(htmlToText(filing('5.02', `<p>${long}</p>`)), '5.02'), long);
 });
 test('only a change in revenue on a year earlier counts as growth', () => {
   const read = (s: string) => { const q = resultQuote(s); return q && [q.change, q.yearly]; };

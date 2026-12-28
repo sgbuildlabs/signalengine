@@ -1,3 +1,4 @@
+import { RULES } from '@/lib/catalog/rules';
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { defaultDimensions, TEMPLATES } from '../lib/catalog/missions';
@@ -32,6 +33,7 @@ test('every template yields a complete, jargon-free readout', async () => {
     const { record } = await run(missionOf(i));
     const lines = prose(record);
     for (const l of lines) { assert.ok(l.trim().length > 0); assert.doesNotMatch(l, JARGON, l); }
+    assert.equal(record.rules, RULES, 'or every new brief would say it is out of date');
     assert.ok(record.readout.next_checks.length >= 3);
     assert.ok(record.readout.would_change.length >= 1);
     assert.ok(record.readout.headline.includes(TEMPLATES[i].sample));
@@ -39,6 +41,16 @@ test('every template yields a complete, jargon-free readout', async () => {
     assert.doesNotMatch(text, JARGON);
     assert.match(text, /Not real evidence/);
   }
+});
+test('a brief saved with a signal that has since been removed still opens and re-scores', async () => {
+  const { record } = await run(missionOf(0));
+  const [signal, series] = [record.raw_signals.find((s) => s.source === 'FRED')!, record.series.find((s) => s.source === 'FRED')!];
+  const old: RunRecord = { ...record, raw_signals: [...record.raw_signals, { ...signal, signal_type: 'retired' }], series: [...record.series, { ...series, signal_type: 'retired' }],
+    model: { ...record.model, signals: [...record.model.signals, { ...record.model.signals[0], source: 'FRED', signal_type: 'retired' }] } };
+  assert.equal(briefToMarkdown(buildBrief(old), old), briefToMarkdown(buildBrief(record), record));
+  const again = applyChallenge(old, modificationFor('exclude', ['news']), 'c', now.toISOString());
+  assert.ok(!again.model.signals.some((s) => s.signal_type === 'retired'));
+  assert.equal(applyRunToMemory(emptyMemory(), old).run_count, 1);
 });
 test('events are ordered, numbered and end at a readable progress', async () => {
   const { events } = await run(missionOf(0), emptyMemory(), 'r', { startSeq: 7 });

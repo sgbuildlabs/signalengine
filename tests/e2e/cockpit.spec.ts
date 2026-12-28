@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const h1 = (page: Page) => page.getByRole('heading', { level: 1 });
-const changed = (page: Page) => page.getByRole('heading', { name: 'What changed' });
+const changed = (page: Page) => page.getByRole('heading', { name: 'Why we say this' });
 const box = (page: Page) => page.getByLabel('Company, industry or topic');
 async function search(page: Page, text: string, title = text) {
   await box(page).fill(text);
@@ -18,19 +18,23 @@ test('the example shows a whole brief in plain words', async ({ page }) => {
   await openExample(page);
   await expect(h1(page)).toContainText('Northwind Retail');
   await expect(page.getByText('This is an example with a made-up company.')).toBeVisible();
-  for (const name of ['What changed', 'Ask this', 'Key numbers', 'Recent news', 'Who they are']) await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.locator('.changes li')).toHaveCount(3);
-  await expect(page.locator('.questions li')).toHaveCount(3);
+  for (const name of ['Why we say this', 'Do this', 'How sure we are', 'Look again when']) await expect(page.getByRole('heading', { name })).toBeVisible();
+  for (const name of ['Key numbers', 'Recent news', 'Who they are']) await expect(page.locator('.further summary', { hasText: name })).toBeVisible();
+  await expect(page.locator('.exhibit')).toBeVisible();
+  await page.locator('.exhibit summary').click();
+  expect(await page.locator('.exhibit tbody tr').count()).toBeGreaterThanOrEqual(2);
+  expect(await page.locator('.changes ol > li').count()).toBeGreaterThanOrEqual(2);
+  expect(await page.locator('.questions dt').count()).toBeGreaterThanOrEqual(2);
   expect(await page.locator('main').innerText()).not.toMatch(/z-score|sigma|ephemeral|supabase|mission|EWMA|CUSUM|undefined|NaN|\[object/i);
 });
 
-test('a name or a sentence is enough, and the reason for asking picks the questions', async ({ page }) => {
+test('a name or a sentence is enough, and the reason for asking picks what to do', async ({ page }) => {
   await page.goto('/');
   await search(page, 'Interview at Meridian Bank next week', 'Meridian Bank');
   await expect(page.locator('.goal select')).toHaveValue('join');
-  const before = await page.locator('.questions ol').innerText();
+  const before = await page.locator('.questions dl').innerText();
   await page.locator('.goal select').selectOption('sell');
-  await expect(page.locator('.questions ol')).not.toHaveText(before);
+  await expect(page.locator('.questions dl')).not.toHaveText(before);
   await page.reload();
   await expect(page.locator('.goal select')).toHaveValue('sell');
 });
@@ -38,7 +42,7 @@ test('a name or a sentence is enough, and the reason for asking picks the questi
 test('an industry or a topic works as well as a company', async ({ page }) => {
   await page.goto('/');
   await search(page, 'Renewable energy');
-  await expect(page.getByRole('heading', { name: 'What it is' })).toBeVisible();
+  await expect(page.locator('.further summary', { hasText: 'What it is' })).toBeVisible();
   await expect(page.locator('.goal')).toHaveCount(0);
 });
 
@@ -79,8 +83,8 @@ test('the brief can be copied with its sources', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Copy brief' }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toContain('## What changed');
-  expect(text).toContain('## Ask this');
+  expect(text).toContain('## Why we say this');
+  expect(text).toContain('## Do this');
   expect(text).toContain('Not real evidence');
 });
 
@@ -124,7 +128,7 @@ test('back, forward and stop never lose a brief', async ({ page }) => {
   await page.goBack();
   await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
   await page.goBack();
-  await expect(h1(page)).toHaveText('Who or what are you looking into?');
+  await expect(h1(page)).toHaveText('What are you looking into?');
   await page.goForward();
   await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
   await page.route('**/api/runs/stream', () => undefined);
@@ -186,6 +190,7 @@ test('news is fetched for a real brief, credited, and never saved', async ({ pag
   });
   await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, headlines: [{ title: 'Northwind Retail opens a store', url: 'https://www.news.example/a', date: '2026-12-20T00:00:00.000Z' }] } }));
   await page.reload();
+  await page.locator('.further summary', { hasText: 'Recent news' }).click();
   await expect(page.getByText('Northwind Retail opens a store')).toBeVisible();
   await expect(page.getByText(/Parallel web search/)).toHaveCount(1);
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('opens a store');
@@ -228,4 +233,72 @@ test('the terms are one step from the search, and every page carries the notices
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('link', { name: 'Signal Engine' }).click();
   await expect(box(page)).toBeVisible();
+});
+
+test('printing opens what is folded, and closes it again', async ({ page }) => {
+  await openExample(page);
+  const open = () => page.locator('details[open]').count();
+  const before = await open();
+  await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
+  expect(await open()).toBe(await page.locator('details').count());
+  await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+  expect(await open()).toBe(before);
+});
+
+const finding = (n: number, tone: string) => ({ title: `Finding ${n} with a figure of ${n}0%`, detail: 'One sentence that says what the page reported and when.', date: '2026-12-01', tone, sources: [{ url: `https://www.paper${n}.example/story`, title: 'Story' }] });
+const STUDY = {
+  headline: 'Keep the final purchase approval yourself', why: 'Agents can be steered into wrong purchases.', unknown: 'Real losses are not known.', made_at: '2026-12-28T00:00:00Z',
+  findings: [1, 2, 3, 4, 5, 6].map((n) => finding(n, ['hard', 'ask', 'good'][n % 3])), watch: [],
+  actions: [{ reader: 'anyone', label: 'Set a limit', text: 'Set a low cap before first use.' }],
+};
+/** A finished run as the live site would send it, for a subject the records know nothing about. */
+async function liveRuns(page: Page, target: string, topic: boolean) {
+  await openExample(page);
+  const record = await page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([, v]) => v.includes('"evidence_mode":"demo"'))![1])[0]);
+  const entity = { key: 'x', name: target, wikipedia_title: null, cik: null };
+  Object.assign(record, { run_id: '11111111-1111-4111-8111-111111111111', evidence_mode: 'live', evidence: [], raw_signals: [], series: [], entity, mission: { ...record.mission, target, target_type: topic ? 'offering' : 'client' } });
+  for (const s of record.sources) s.status = 'no_data';
+  const at = { run_id: record.run_id, agent: null, progress: 0.1, ts: record.created_at };
+  const lines = [
+    { type: 'event', event: { ...at, seq: 0, kind: 'milestone', phase: 'resolved', detail: 'x', partial_result: { entity, topic } } },
+    { type: 'event', event: { ...at, seq: 1, kind: 'agent_update', agent: 'SECTOR', phase: 'fetching', detail: 'x', partial_result: { state: 'finished', status: 'success', found: ['2,370 thousand people work in US IT services'] } } },
+    { type: 'record', record },
+  ];
+  await page.route('**/api/health', (r) => r.continue());
+  await page.route('**/api/runs/stream', (r) => r.fulfill({ contentType: 'application/x-ndjson', body: `${lines.map((l) => JSON.stringify(l)).join('\n')}\n` }));
+  await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, answered: true, headlines: [] } }));
+}
+
+test('a question gets one web study of the whole question, kept with the brief', async ({ page }) => {
+  const question = 'Safety and risk of personal AI agents for shopping';
+  await liveRuns(page, question, true);
+  let asked = 0;
+  let go: () => void = () => undefined;
+  await page.route('**/api/research', async (r) => { asked++; expect(r.request().postDataJSON()).toMatchObject({ name: question, topic: true }); await new Promise<void>((x) => { go = x; }); await r.fulfill({ json: { ok: true, available: true, research: STUDY } }); });
+  await box(page).fill(question);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Now reading the web')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('IT services');
+  go();
+  await expect(h1(page)).toHaveText(STUDY.headline);
+  await expect(page.locator('.changes ol > li')).toHaveCount(3);
+  await expect(page.locator('.further summary', { hasText: 'More from the web' })).toContainText('3');
+  await expect(page.locator('.questions')).toContainText('Set a low cap');
+  await expect(page.getByText('An AI read the pages')).toBeVisible();
+  await expect(page.locator('.news')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.reload();
+  await expect(h1(page)).toHaveText(STUDY.headline);
+  expect(asked).toBe(1);
+});
+
+test('without the web study the records are shown, and it can be asked for again', async ({ page }) => {
+  await liveRuns(page, 'Example Division', false);
+  let asked = 0;
+  await page.route('**/api/research', (r) => r.fulfill(asked++ === 0 ? { status: 500, json: { ok: false, error: 'x' } } : { json: { ok: true, available: true, research: STUDY } }));
+  await box(page).fill('Example Division');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('The web research did not come through.')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(h1(page)).toHaveText(STUDY.headline);
 });

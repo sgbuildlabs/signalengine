@@ -33,4 +33,9 @@ const BY_NAME: Array<[RegExp, Industry]> = [
   // Last, because these words also turn up in descriptions of restaurants, shops and banks.
   [/\bfurniture\b/i, 44], [/\b(?:(?:foods?|drinks?|beverages?)(?! (?:delivery|services?|banks?|safety))|(?:consumer|household) goods)\b/i, 31], [/\b(artificial intelligence|AI models?)\b/i, 51],
 ];
+/** A description that names three or more trades is of a group with no single one: Siemens is not a hospital. */
+export function industryOfDescription(text: string): Industry | null {
+  const named = new Set(BY_NAME.filter(([re]) => re.test(text)).map(([, industry]) => industry));
+  return named.size > 2 ? null : industryOfName(text);
+}
 export const industryOfName = (name: string): Industry | null => BY_NAME.find(([re]) => re.test(name))?.[1] ?? null;

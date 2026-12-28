@@ -93,7 +93,7 @@ test('guided samples lean both ways', async () => {
 
 test('evidence is labelled as sample material and links nowhere', async () => {
   for (const r of await run('Northwind Retail')) {
-    if (r.agent === 'REDDIT') continue;
+    if (r.status === 'skipped') continue;
     assert.ok(r.evidence.length >= 1 && r.evidence.length <= (r.agent === 'EDGAR' ? 5 : 3), r.agent);
     for (const e of r.evidence) {
       assert.match(e.title, /^Sample: /);
@@ -131,7 +131,7 @@ test('gaps are visible, explained and stable; themes have no filings', async () 
   const rs = await run('Cloud migration', 0, { target_type: 'offering' });
   assert.deepEqual(rs.map((r) => r.agent), SOURCE_IDS);
   assert.equal(rs[0].status, 'skipped');
-  assert.match(outcomeOf(rs[0]).message!, /companies/);
+  assert.match(outcomeOf(rs[0]).message!, /does not apply/i);
   assert.equal(rs.at(-1)!.status, 'skipped');
 });
 

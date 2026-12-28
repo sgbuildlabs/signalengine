@@ -4,14 +4,14 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, marginSeries, mergeTags, toQuarters, yearOnYear } from '@/lib/agents/edgar';
 import { isRecipient } from '@/lib/agents/usaspending';
 import { displayName, findWikipediaTitle, matchCompany, resolveEntity } from '@/lib/agents/entity';
-import { fedreg } from '@/lib/agents/fedreg';
+import { fedreg, isAboutTopic } from '@/lib/agents/fedreg';
 import { fred, parseFredCsv } from '@/lib/agents/fred';
 import { gdelt } from '@/lib/agents/gdelt';
 import { gdeltQuery, headlinesUrl, pickHeadlines } from '@/lib/agents/headlines';
 import { github, orgCandidates } from '@/lib/agents/github';
 import { hackernews, monthWindows } from '@/lib/agents/hackernews';
 import { outcomeOf, runAgents } from '@/lib/agents';
-import { createHttpClient } from '@/lib/agents/http';
+import { ALLOWED_HOSTS, createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
 import { reddit } from '@/lib/agents/reddit';
 import { type Agent, aboutTarget, countWindows, coreName, nameTokens, trailingWindows } from '@/lib/agents/shared';
@@ -373,12 +373,9 @@ test('Parallel: pages without a date, a title or a recent date are not news', ()
 
 // ---------- FRED ----------
 const months = (n: number) => Array.from({ length: n }, (_, i) => iso(Date.UTC(2026, 4 - n + i, 1)));
-const fredCsv = (id: string): string => (id === 'BAA10Y'
-  ? `observation_date,BAA10Y\n${Array.from({ length: 400 }, (_, i) => 401 - i).map((ago) => iso(TODAY - ago * DAY)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()))
-    .map((d) => `${d},${d === '2026-06-08' ? '.' : d === '2026-06-05' ? '' : d > '2026-05-20' ? '2.00' : '1.50'}`).join('\n')}\n`
-  : `observation_date,${id}\n${months(20).map((d, i) => `${d},${i === 5 ? '.' : 100 + i}`).join('\n')}\n`);
+const fredCsv = (id: string): string => `observation_date,${id}\n${months(20).map((d, i) => `${d},${i === 5 ? '.' : 100 + i}`).join('\n')}\n`;
 
-test('FRED: three indicators in their own rhythm, gaps ignored, no key needed', async () => {
+test('FRED: two monthly indicators, gaps ignored, no key needed', async () => {
   const { result, calls } = run(fred, (u) => new Response(fredCsv(u.searchParams.get('id')!)));
   const r = await result;
   assert.equal(r.status, 'success', r.errors.join());
@@ -386,13 +383,9 @@ test('FRED: three indicators in their own rhythm, gaps ignored, no key needed', 
   assert.equal(by.industrial_output.s.raw_value, 119);
   assert.equal(by.industrial_output.s.timestamp.slice(0, 10), '2026-04-30');
   assert.equal(by.industrial_output.points.length, 12);
-  assert.equal(by.credit_spread.s.raw_value, 2);
-  // 8 June is missing and 5 June is blank, so the newest reading is the 4th.
-  assert.equal(by.credit_spread.s.timestamp.slice(0, 10), '2026-06-04');
-  assert.ok(by.credit_spread.points.every((p) => p.value >= 1.5 && p.value <= 2));
-  assert.deepEqual(calls.map((c) => c.url.searchParams.get('id')).sort(), ['BAA10Y', 'INDPRO', 'JTS540099JOL']);
+  assert.deepEqual(calls.map((c) => c.url.searchParams.get('id')).sort(), ['INDPRO', 'JTS540099JOL']);
   assert.equal(r.evidence[0].url, 'https://fred.stlouisfed.org/series/INDPRO');
-  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['industrial_output'], ['credit_spread'], ['services_job_openings']]);
+  assert.deepEqual(r.evidence.map((e) => e.signal_types), [['industrial_output'], ['services_job_openings']]);
 });
 
 test('FRED: tolerates the older header, refuses a web page, survives one bad series', async () => {
@@ -401,7 +394,7 @@ test('FRED: tolerates the older header, refuses a web page, survives one bad ser
   assert.throws(() => parseFredCsv('', 'INDPRO'), { kind: 'schema' });
   const r = await run(fred, (u) => new Response(u.searchParams.get('id') === 'INDPRO' ? '<html>' : fredCsv(u.searchParams.get('id')!))).result;
   assert.equal(r.status, 'partial');
-  assert.equal(r.signals.length, 2);
+  assert.equal(r.signals.length, 1);
   await assert.rejects(run(fred, () => new Response('<html>')).result);
 });
 
@@ -411,7 +404,7 @@ test('FRED: with a key the official service is used, and the key never reaches a
   const { result, calls } = run(fred, (u) => ({ observations: rows(u.searchParams.get('series_id')!) }));
   const r = await result;
   assert.equal(r.status, 'success', r.errors.join());
-  assert.deepEqual(r.signals.map((x) => x.raw_value), [119, 2, 119]);
+  assert.deepEqual(r.signals.map((x) => x.raw_value), [119, 119]);
   assert.ok(calls.every((c) => c.url.hostname === 'api.stlouisfed.org' && c.url.searchParams.get('api_key') === 'secret-key'));
   assert.doesNotMatch(JSON.stringify(r), /secret-key/);
   await assert.rejects(run(fred, () => new Response('{}', { status: 400 })).result, (e: Error) => !/secret-key/.test(e.message));
@@ -420,7 +413,7 @@ test('FRED: with a key the official service is used, and the key never reaches a
 test('FRED: without a key a silent server is asked once per series', async () => {
   const { result, calls } = run(fred, () => new TypeError('fetch failed'));
   await assert.rejects(result);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
 });
 
 // ---------- Wikimedia ----------
@@ -535,6 +528,36 @@ test('Federal Register: passing mentions are no reading, and a cut-off list is s
   assert.deepEqual([passing.status, passing.signals.length, passing.evidence.length], ['no_data', 0, 0]);
   assert.equal((await run(fedreg, () => ({ count: 0 })).result).status, 'no_data');
   assert.equal((await run(fedreg, () => ({ count: 1200, results: [doc('Example Corp')] })).result).status, 'partial');
+});
+
+test('Federal Register: dates ahead come first, and only for rules about the subject', async () => {
+  const rule = (title: string, over: Record<string, unknown>, abstract: string | null = null) => ({ ...doc(title, abstract), ...over });
+  const { result, calls } = run(fedreg, (u) => {
+    const p = u.searchParams;
+    if (p.has('conditions[comment_date][gte]')) {
+      return { count: 3, results: [
+        rule('Drone Safety Labels', { comments_close_on: '2026-07-14', agency_names: ['Transportation Department', 'Federal Aviation Administration'] }, 'Drones are common. The agency proposes labels for small drones. More text.'),
+        rule('Oil Platform Systems', { comments_close_on: '2026-06-20' }, 'This rule proposes new checks. It answers a report on "Drone Risks" regarding drone risks at sea.'),
+        rule('Labels for Toys', { comments_close_on: '2026-06-25' }, 'One drone is mentioned.')] };
+    }
+    if (p.has('conditions[effective_date][gte]')) return { count: 1, results: [rule('Final Drone Rule', { type: 'Rule', effective_on: '2026-07-01' })] };
+    return { count: 2, results: [doc('Drone Notice', 'This notice announces a drone test site.'), doc('Drone Committee; meeting')] };
+  }, entity('Drones'), theme);
+  const r = await result;
+  assert.deepEqual(r.evidence.map((e) => e.title), ['Takes effect July 1, 2026: Final Drone Rule', 'Comments close July 14, 2026: Drone Safety Labels', 'Proposed Rule: Drone Notice']);
+  assert.deepEqual(r.evidence.map((e) => e.record?.due), [{ what: 'takes_effect', date: '2026-07-01' }, { what: 'comments_close', date: '2026-07-14' }, undefined]);
+  assert.deepEqual(r.evidence[1].record!.words, ['The agency proposes labels for small drones.']);
+  assert.deepEqual(r.evidence[1].record!.names, [{ name: 'Federal Aviation Administration' }, { name: 'Transportation Department' }]);
+  assert.equal(calls.length, 11);
+  // Losing the dates costs only the dates.
+  const partial = await run(fedreg, (u) => (u.searchParams.has('conditions[type][]') ? { count: 'many' } : { count: 1, results: [doc('Drone Notice')] }), entity('Drones'), theme).result;
+  assert.deepEqual([partial.status, partial.evidence.length], ['partial', 1]);
+});
+test('Federal Register: an agency that carries the subject in its name does not make a document about it', () => {
+  assert.equal(isAboutTopic('Cybersecurity', 'Information Collection by the Cybersecurity and Infrastructure Security Agency', null), false);
+  assert.equal(isAboutTopic('Renewable energy', 'Meeting of the Office of Renewable Energy', null), false);
+  assert.equal(isAboutTopic('Cybersecurity', 'Cybersecurity Labeling for Internet of Things', null), true);
+  assert.equal(isAboutTopic('Retail', 'Self-Regulatory Organizations; Retail Order Rule', null), false);
 });
 
 // ---------- GitHub ----------
@@ -662,16 +685,21 @@ test('a hostile target changes neither host nor path of any request', async () =
   const net = fakeHttp(() => new Response('{}', { status: 400 }));
   await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY, ...theme }), now: NOW, mode: 'live', snapshot: 0, http: net.http });
   const seen = new Set(net.calls.map((c) => c.url.hostname + c.url.pathname));
+  // A host counts from the day the client may call it.
   assert.deepEqual([...seen].sort(), [
-    'api.gdeltproject.org/api/v2/doc/doc', 'api.github.com/search/repositories', 'en.wikipedia.org/w/api.php', 'fred.stlouisfed.org/graph/fredgraph.csv',
-    'hn.algolia.com/api/v1/search', 'www.federalregister.gov/api/v1/documents.json']);
+    'api.github.com/search/repositories', 'api.grants.gov/v1/api/search2', 'api.usaspending.gov/api/v2/search/spending_by_award/',
+    'api.usaspending.gov/api/v2/search/spending_by_category/awarding_subagency/', 'api.usaspending.gov/api/v2/search/spending_by_category/recipient/',
+    'efts.sec.gov/LATEST/search-index', 'en.wikipedia.org/w/api.php', 'fred.stlouisfed.org/graph/fredgraph.csv',
+    'www.federalregister.gov/api/v1/documents.json'].filter((path) => ALLOWED_HOSTS.has(path.split('/')[0])));
   const gh = net.calls.find((c) => c.url.hostname === 'api.github.com')!.url.searchParams;
   assert.equal((gh.get('q')!.match(/"/g) ?? []).length, 2);
   // As a company, the name also becomes a path: only letters, digits and hyphens may get there.
   const asCompany = fakeHttp(() => new Response('{}', { status: 404 }));
   await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY }), now: NOW, mode: 'live', snapshot: 0, http: asCompany.http });
   assert.ok(asCompany.calls.some((c) => c.url.hostname + c.url.pathname === 'www.sec.gov/files/company_tickers.json'));
-  const lookups = asCompany.calls.filter((c) => c.url.hostname === 'api.github.com');
+  const asked = fakeHttp(() => new Response('{}', { status: 404 }));
+  await github({ entity: entity(NASTY), mission: mission({ target: NASTY }), now: NOW, http: asked.http }).catch(() => undefined);
+  const lookups = asked.calls.filter((c) => c.url.hostname === 'api.github.com');
   assert.ok(lookups.length > 0 && lookups.every((c) => /^\/orgs\/[a-z0-9-]+$/.test(c.url.pathname) && !c.url.search));
 });
 
@@ -685,7 +713,7 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
   const reported: string[] = [];
   const done: AgentResult = { agent: 'FRED', status: 'success', signals: [], series: [], evidence: [], errors: [], records_examined: 1, records_returned: 0 };
   const rs = await runAgents({
-    entity: entity(), mission: mission(), now: NOW, mode: 'live', snapshot: 0, http: net.http, done: [done],
+    entity: entity(), mission: mission(theme), now: NOW, mode: 'live', snapshot: 0, http: net.http, done: [done],
     onStart: (s) => { started.push(s); }, onResult: async (r) => { reported.push(r.agent); },
   });
   assert.deepEqual(rs.map((r) => r.agent), SOURCE_IDS);
@@ -693,8 +721,11 @@ test('runAgents: failures stay contained, order is fixed, finished sources are n
   assert.ok(!started.includes('FRED') && !reported.includes('FRED') && reported.length === SOURCE_IDS.length - 1);
   const by = Object.fromEntries(rs.map((r) => [r.agent, r]));
   assert.deepEqual([by.EDGAR.status, by.GDELT.status, by.WIKIMEDIA.status, by.FEDREG.status, by.GITHUB.status, by.REDDIT.status],
-    ['failed', 'failed', 'failed', 'success', 'failed', 'skipped']);
-  assert.match(outcomeOf(by.EDGAR).message!, /^Not connected yet/);
+    ['skipped', 'skipped', 'failed', 'success', 'failed', 'skipped']);
+  // What never helps a company brief is not asked for one.
+  const forCompany = Object.fromEntries((await runAgents({ entity: entity(), mission: mission(), now: NOW, mode: 'live', snapshot: 0, http: net.http })).map((r) => [r.agent, r]));
+  assert.deepEqual(['EDGAR', 'GDELT', 'HACKERNEWS', 'FEDREG', 'GITHUB'].map((id) => forCompany[id].status), ['failed', 'skipped', 'skipped', 'skipped', 'skipped']);
+  assert.match(outcomeOf(forCompany.EDGAR).message!, /^Not connected yet/);
   assert.match(outcomeOf({ ...by.GITHUB, status: 'rate_limited', errors: ['rate_limited: x'] }).message!, /limited how often/);
   assert.equal(outcomeOf(by.FEDREG).message, null);
   for (const r of rs) assert.doesNotMatch(outcomeOf(r).message ?? '', /https?:|SEC_USER|REDDIT_|\bat \/|undefined/);

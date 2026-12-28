@@ -1,7 +1,8 @@
+import { RULES } from '@/lib/catalog/rules';
 import { defaultHttp, outcomeOf, resolveEntity, runAgents } from '@/lib/agents';
 import { pageFor } from '@/lib/agents/entity';
 import type { HttpClient } from '@/lib/agents/http';
-import { SOURCES } from '@/lib/catalog/sources';
+import { isCompany, SOURCES } from '@/lib/catalog/sources';
 import { runModelStack } from '@/lib/model-stack';
 import { buildReadout } from '@/lib/readout/build';
 import type {
@@ -46,6 +47,8 @@ export async function executeRun(input: {
   await emit('milestone', 'planning', `Working out where to look for ${mission.target}`, 0.03);
   const entity = await resolveEntity({ target: mission.target, targetType: mission.target_type, mode: input.evidenceMode, http: input.http && signal ? stoppable(input.http, signal) : input.http });
   if (entity.is_topic) mission = { ...mission, target_type: 'offering' };
+  // The page can start its web study now, next to the records and not after them.
+  await emit('milestone', 'resolved', `Found ${entity.name}`, 0.05, null, { entity, topic: !isCompany(mission.target_type) });
   checkpoint();
 
   let finished = input.done?.length ?? 0;
@@ -89,7 +92,7 @@ export async function executeRun(input: {
     run_id: runId, parent_run_id: input.parentRunId ?? null, modification: null, mission, entity,
     evidence_mode: input.evidenceMode, storage_mode: input.storageMode, status: 'completed',
     created_at: now.toISOString(), completed_at: new Date().toISOString(),
-    sources, raw_signals, series, evidence, memory_before: memory, model, readout,
+    sources, raw_signals, series, evidence, memory_before: memory, model, readout, rules: RULES,
   };
   // The caller emits `done` once the record is safely stored.
   await tail;

@@ -161,7 +161,7 @@ test('news answers with nothing when it is not set up, and refuses bad or excess
   assert.deepEqual([res.status, await res.json(), res.headers.get('cache-control')], [200, { ok: true, headlines: [], answered: false }, 'no-store']);
   assert.equal((await news(post({ name: '', topic: false }, 'news-a'))).status, 400);
   let last = 0;
-  for (let i = 0; i < 11; i++) last = (await news(post({ name: 'Nike', topic: false }, 'news-b'))).status;
+  for (let i = 0; i < 31; i++) last = (await news(post({ name: 'Nike', topic: false }, 'news-b'))).status;
   assert.equal(last, 429);
 });
 test('a news failure is logged without the key and leaves the brief alone', async () => {

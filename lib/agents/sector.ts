@@ -4,7 +4,7 @@ import type { EvidenceItem } from '@/lib/types/contracts';
 import { submissionsSchema } from './edgar';
 import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
 import { fetchJson, HttpError, type HttpOptions } from './http';
-import { INDUSTRIES, type Industry, industryOfName, industryOfSic } from './industries';
+import { INDUSTRIES, type Industry, industryOfDescription, industryOfName, industryOfSic } from './industries';
 import { type Agent, type AgentContext, AgentIssue, DAY, describeError, evidence, isoDate, type Measurement, MIN_HISTORY, output } from './shared';
 
 const HISTORY = 12;
@@ -28,7 +28,7 @@ async function industryFor(ctx: AgentContext): Promise<Industry | null> {
   const place = /^(?:city|county|state|town|village) of\b/i.test(ctx.entity.name);
   const charity = /\b(?:humanitarian|charitable organi[sz]ation|non-?profit|not-for-profit)\b/i.test(ctx.entity.description ?? '');
   const described = () => {
-    const found = ctx.entity.description ? industryOfName(ctx.entity.description) : null;
+    const found = ctx.entity.description ? industryOfDescription(ctx.entity.description) : null;
     return place || (charity && (found === 61 || found === 31)) ? null : found;
   };
   const headers = secHeaders();

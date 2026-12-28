@@ -75,6 +75,7 @@ export const missionSchema = z.object({
   horizon_days: z.union([z.literal(30), z.literal(90), z.literal(180)]),
   selected_dimensions: z.array(z.enum(keys(DIMENSIONS))).min(1).max(12)
     .transform((d) => [...new Set(d)]),
+  question: z.string().trim().min(2).max(600).optional(),
 }) satisfies z.ZodType<Mission, unknown>;
 
 const roleDims: Record<Role, DimensionId[]> = {

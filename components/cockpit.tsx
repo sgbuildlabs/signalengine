@@ -4,14 +4,15 @@ import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isCompany } from '@/lib/catalog/sources';
 import { defaultDimensions, missionSchema } from '@/lib/catalog/missions';
-import { ApiError, getRunById, listRuns, parseIntentRemote, removeSubject, startRun } from '@/lib/client/api';
+import { ApiError, getResearch, getRunById, keepResearch, listRuns, parseIntentRemote, removeSubject, startRun, type Study } from '@/lib/client/api';
 import type { AppConfig } from '@/lib/client/config';
 import { clearLocal } from '@/lib/client/history';
+import { buildBrief } from '@/lib/readout/brief';
 import { type Goal, GOALS } from '@/lib/readout/brief-copy';
 import type { IntentResult } from '@/lib/llm/intent-rules';
-import { THREE } from '@/lib/llm/target';
+import { THREE, wholeTopic } from '@/lib/llm/target';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
-import type { EvidenceMode, Mission, RunEvent, RunRecord } from '@/lib/types/contracts';
+import type { EvidenceMode, Mission, ResolvedEntity, RunEvent, RunRecord } from '@/lib/types/contracts';
 import { BriefPage } from './brief';
 import { Compare } from './compare';
 import { EXAMPLE, Home, sameSubject } from './home';
@@ -21,12 +22,14 @@ import { SignIn } from './sign-in';
 
 type View =
   | { kind: 'home' }
-  | { kind: 'running'; mission: Mission; events: RunEvent[]; compareWith: RunRecord | null; back: Settled | null }
+  | { kind: 'running'; mission: Mission; events: RunEvent[]; studying: boolean; /** Read, and waiting for the web study. */ record: RunRecord | null; compareWith: RunRecord | null; back: Settled | null }
   | Settled
   | { kind: 'error'; message: string; retry: () => void; back: Settled | null };
 /** Views worth coming back to. */
 type Settled = { kind: 'brief'; record: RunRecord } | { kind: 'compare'; a: RunRecord; b: RunRecord };
 
+/** Longer than a study takes, second try included. After that the records are shown without it. */
+const STUDY_WAIT_MS = 110_000;
 const GOAL_KEY = 'signal-engine:goal';
 /** The scoring behind the page wants a role, a question and a time window. Nobody has to choose them. */
 const missionFor = (target: string): Mission => ({
@@ -38,6 +41,10 @@ type Problem = { text: string; at: 'search' | 'compare' };
 const isAbort = (e: unknown) => e instanceof Error && e.name === 'AbortError';
 /** Words nothing was read from are taken as they are, but only when they could be a name: "hello, what changed?" is not one. */
 const asName = (text: string, i: IntentResult) => (!i.goal && !i.understood.length && !/[?!<>]/.test(text) && /[\p{L}\p{N}]/u.test(text) && text.split(/\s+/).length <= 3 ? text : '');
+/** `waiting`: it will still come. `failed`: it can be asked for again. `off`: this site cannot make one now. */
+export type StudyState = 'waiting' | 'failed' | 'off';
+/** A page whose records make a point of their own is worth reading before the web study arrives. */
+const standsAlone = (r: RunRecord) => { const b = buildBrief(r); return b.person || (!b.topic && !!r.entity.cik && b.sure !== null); };
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
 export function Cockpit({ config }: { config: AppConfig }) {
@@ -47,8 +54,11 @@ export function Cockpit({ config }: { config: AppConfig }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [reading, setReading] = useState(false);
   const [unsaved, setUnsaved] = useState<string | null>(null);
-  const [goal, setGoal] = useState<Goal>('general');
+  const [goal, setGoal] = useState<Goal>('sell');
   const running = useRef<AbortController | null>(null);
+  /** Web studies by brief, for as long as the page is open. */
+  const [studies, setStudies] = useState<Record<string, StudyState>>({});
+  const showNow = useRef<(() => void) | null>(null);
   const stage = useRef<HTMLElement>(null);
   const moveFocus = useRef(false);
   const signedOut = config.needsSignIn && !session;
@@ -99,6 +109,12 @@ export function Cockpit({ config }: { config: AppConfig }) {
     return () => { removeEventListener('popstate', onPop); running.current?.abort(); };
   }, [refresh, restore, config.needsSignIn, userId]);
 
+  // So that tabs, history and saved PDFs can be told apart.
+  useEffect(() => {
+    const nameIt = (r: RunRecord) => buildBrief(r).name;
+    document.title = view.kind === 'brief' ? `${nameIt(view.record)} - Signal Engine` : view.kind === 'compare' ? `${nameIt(view.a)} and ${nameIt(view.b)} - Signal Engine` : 'Signal Engine';
+  }, [view]);
+
   // After a move the reader asked for, put keyboard and screen reader at the new heading.
   const place = view.kind === 'brief' ? view.record.run_id : view.kind === 'compare' ? view.b.run_id : view.kind;
   useEffect(() => {
@@ -132,8 +148,26 @@ export function Cockpit({ config }: { config: AppConfig }) {
     show(back);
   }
 
+  /** Asks for the web study once and keeps it with the brief. The brief may be on screen by then, or no longer. */
+  function study(record: RunRecord, pending?: Promise<Study>): Promise<RunRecord> {
+    const id = record.run_id;
+    const mark = (state: StudyState) => setStudies((all) => ({ ...all, [id]: state }));
+    if (record.evidence_mode !== 'live' || record.entity.is_person) return Promise.resolve(record);
+    mark('waiting');
+    return (pending ?? getResearch(record.entity, !isCompany(record.mission.target_type), record.mission.question)).then(({ research, available }) => {
+      if (!research) { mark(available ? 'failed' : 'off'); return record; }
+      const full = { ...record, research };
+      keepResearch(config, id, research);
+      setStudies(({ [id]: _done, ...rest }) => rest);
+      const swap = (r: RunRecord) => (r.run_id === id ? full : r);
+      setView((v) => (v.kind === 'brief' ? { ...v, record: swap(v.record) } : v.kind === 'compare' ? { ...v, a: swap(v.a), b: swap(v.b) } : v));
+      setRecent((all) => all.map(swap));
+      return full;
+    }, () => { mark('failed'); return record; });
+  }
+
   /** With `then`, the finished brief is kept but not shown, because the page is about to show it next to that second one. */
-  async function run(next: Mission, options: { compareWith?: RunRecord; mode?: EvidenceMode; then?: Mission } = {}): Promise<void> {
+  async function run(next: Mission, options: { compareWith?: RunRecord; /** Its web study, still on its way. */ compareStudy?: Promise<RunRecord>; mode?: EvidenceMode; then?: Mission } = {}): Promise<void> {
     const parsed = missionSchema.safeParse(next);
     if (!parsed.success) { fail(parsed.error.issues[0].message); return; }
     running.current?.abort();
@@ -142,18 +176,37 @@ export function Cockpit({ config }: { config: AppConfig }) {
     const back: Settled | null = options.compareWith ? { kind: 'brief', record: options.compareWith } : view.kind === 'brief' || view.kind === 'compare' ? view : view.kind === 'home' ? null : view.back;
     const compareWith = options.compareWith ?? null;
     moveFocus.current = true;
-    show({ kind: 'running', mission: parsed.data, events: [], compareWith, back });
+    show({ kind: 'running', mission: parsed.data, events: [], studying: false, record: null, compareWith, back });
+    let pending: Promise<Study> | undefined;
+    const onEvent = (e: RunEvent) => {
+      const found = (e.phase === 'resolved' ? e.partial_result : null) as { entity: ResolvedEntity; topic: boolean } | null;
+      // The study starts as soon as we know who is meant, so that it runs next to the records.
+      if (found && !pending && (options.mode ?? config.defaultEvidence) === 'live' && !found.entity.is_person) {
+        pending = getResearch(found.entity, found.topic, parsed.data.question, controller.signal);
+        pending.catch(() => undefined);
+      }
+      setView((v) => (v.kind === 'running' && running.current === controller ? { ...v, studying: !!pending, events: [...v.events, e] } : v));
+    };
     try {
       const record = await startRun(config, {
         mission: parsed.data, evidenceMode: options.mode ?? config.defaultEvidence, signal: controller.signal,
-        onEvent: (e) => setView((v) => (v.kind === 'running' && running.current === controller ? { ...v, events: [...v.events, e] } : v)),
+        onEvent,
       });
       if (running.current !== controller) return;
       if (config.storage === 'browser' && !await getRunById(config, record.run_id)) setUnsaved(record.run_id);
       void refresh();
-      if (options.then) { go(record.run_id); return await run(options.then, { compareWith: record, mode: record.evidence_mode }); }
+      const coming = study(record, pending);
+      if (options.then) { go(record.run_id); return await run(options.then, { compareWith: record, compareStudy: coming, mode: record.evidence_mode }); }
+      if (record.evidence_mode === 'live' && (compareWith || !standsAlone(record))) {
+        setView((v) => (v.kind === 'running' && running.current === controller ? { ...v, studying: true, record } : v));
+        await Promise.race([Promise.all([coming, options.compareStudy]), new Promise<void>((go) => { showNow.current = go; }), new Promise((go) => setTimeout(go, STUDY_WAIT_MS))]);
+        showNow.current = null;
+        if (running.current !== controller) return;
+      }
+      // What came in the meantime is kept by run, so the newest copy is shown.
+      const [first, second] = await Promise.all([options.compareStudy, coming].map((p) => (p ? Promise.race([p, Promise.resolve(null)]) : null)));
       moveFocus.current = true;
-      show(compareWith ? { kind: 'compare', a: compareWith, b: record } : { kind: 'brief', record });
+      show(compareWith ? { kind: 'compare', a: first ?? compareWith, b: second ?? record } : { kind: 'brief', record: second ?? record });
       if (compareWith) go(compareWith.run_id, record.run_id); else go(record.run_id);
     } catch (e) {
       if (isAbort(e) || running.current !== controller) return;
@@ -180,10 +233,15 @@ export function Cockpit({ config }: { config: AppConfig }) {
       if (running.current !== controller) return;
       setReading(false);
       const missionOf = (i: IntentResult, target: string): Mission => ({ ...missionFor(target), target_type: i.mission.target_type, horizon_days: intent.mission.horizon_days });
-      const target = intent.mission.target || asName(text, intent);
+      const read = intent.mission.target;
+      // A topic keeps all of its words. A company is its name.
+      const topic = !(read ? isCompany(intent.mission.target_type) : asName(text, intent));
+      const target = topic && !intent.versus ? wholeTopic(text, read) || asName(text, intent) : read || asName(text, intent);
       if (!target) { fail('Which company, industry or topic is this about? The name alone is enough.', at); return; }
       if (intent.goal && !compareWith) chooseGoal(intent.goal);
-      await run(missionOf(intent, target), compareWith ? { compareWith, mode: compareWith.evidence_mode } : second && intent.versus ? { then: missionOf(second, second.mission.target || intent.versus) } : {});
+      const asked = text.trim().slice(0, 600);
+      const mission: Mission = { ...missionOf(intent, target), ...(topic && !read && target ? { target_type: 'offering' as const } : {}), ...(!intent.versus && asked.toLowerCase() !== target.toLowerCase() ? { question: asked } : {}) };
+      await run(mission, compareWith ? { compareWith, mode: compareWith.evidence_mode } : second && intent.versus ? { then: missionOf(second, second.mission.target || intent.versus) } : {});
     } catch (e) { if (running.current === controller && !isAbort(e)) { setReading(false); fail(messageOf(e), at); } }
   }
 
@@ -215,19 +273,20 @@ export function Cockpit({ config }: { config: AppConfig }) {
             onSearch={(t) => void search(t)} onExample={() => void run(missionFor(EXAMPLE), { mode: 'demo' })} onOpen={open} onRemove={(r) => void remove(r)}
             onClear={config.storage === 'browser' ? () => { clearLocal(); void refresh(); } : null} />
         )}
-        {view.kind === 'running' && <Loading mission={view.mission} events={view.events} compareName={view.compareWith?.mission.target ?? null} onCancel={() => goBack(view.back)} />}
+        {view.kind === 'running' && <Loading mission={view.mission} events={view.events} compareName={view.compareWith?.mission.target ?? null} studying={view.studying} ready={view.record !== null} onShow={() => showNow.current?.()} onCancel={() => goBack(view.back)} />}
         {view.kind === 'brief' && (
           <BriefPage key={view.record.run_id} record={view.record} earlier={recent.filter((r) => r.run_id !== view.record.run_id && sameSubject(r, view.record))} goal={goal} onGoal={chooseGoal} onOpen={open}
             onRefresh={() => void run(view.record.mission, { mode: view.record.evidence_mode })}
             // "prospect" says the reader chose a company, which a plain guess ("client") does not.
             onRetype={() => void run({ ...view.record.mission, target_type: isCompany(view.record.mission.target_type) ? 'offering' : 'prospect' }, { mode: view.record.evidence_mode })}
-            comparable={view.record.evidence_mode === 'live' || (config.defaultEvidence === 'demo' && view.record.mission.target !== EXAMPLE)} unsaved={unsaved === view.record.run_id} busy={reading} compareProblem={problem?.at === 'compare' ? problem.text : null}
+            comparable={view.record.evidence_mode === 'live' || (config.defaultEvidence === 'demo' && view.record.mission.target !== EXAMPLE)} unsaved={unsaved === view.record.run_id} busy={reading} study={studies[view.record.run_id] ?? null} onStudy={() => void study(view.record)} onSearch={(t) => void search(t)} compareProblem={problem?.at === 'compare' ? problem.text : null}
             onCompare={(t) => void search(t, view.record)} />
         )}
         {view.kind === 'compare' && <Compare a={view.a} b={view.b} onOpen={open} />}
         {view.kind === 'error' && (
           <section className="failed"><h1>That did not finish</h1><p className="lede">{view.message}</p>
             <div className="acts"><button type="button" className="pri" onClick={view.retry}>Try again</button><button type="button" className="sec" onClick={() => goBack(view.back)}>{view.back ? 'Back to the last brief' : 'Back to start'}</button></div>
+            <p className="note">Keeps happening? <a className="lnk" href={`mailto:dxlinnovationlab@gmail.com?subject=${encodeURIComponent('Signal Engine: a brief did not finish')}&body=${encodeURIComponent(`Message shown: ${view.message}\n\nWhat did you type?\n`)}`}>Tell us in an email</a></p>
           </section>
         )}
       </main>

@@ -91,10 +91,10 @@ test('L3 doc vector, split across the signals', () => {
 
 test('L3 aligns polarity, ignores same-source pairs and mild opposition, and caps', () => {
   const tone = three[0];
-  const spread = sig({ source: 'FRED', signal_type: 'credit_spread', z_score: -2 }); // polarity -1: easing credit is good
-  assert.equal(l3CrossSignal([tone, spread]).agreementPairs, 1);
-  assert.equal(l3CrossSignal([tone, { ...spread, z_score: 2 }]).divergencePairs, 1);
-  assert.equal(l3CrossSignal([tone, { ...spread, z_score: 0.99 }]).total, 0);
+  const debt = sig({ source: 'EDGAR', signal_type: 'debt_level', z_score: -2 }); // polarity -1: less debt is good
+  assert.equal(l3CrossSignal([tone, debt]).agreementPairs, 1);
+  assert.equal(l3CrossSignal([tone, { ...debt, z_score: 2 }]).divergencePairs, 1);
+  assert.equal(l3CrossSignal([tone, { ...debt, z_score: 0.99 }]).total, 0);
   assert.equal(l3CrossSignal([tone, sig({ signal_type: 'news_velocity', z_score: 2 })]).total, 0);
   assert.equal(l3CrossSignal([]).total, 0);
   const many = Array.from({ length: 8 }, (_, i) => sig({ source: `S${i}`, z_score: 2 })); // 28 pairs
@@ -144,8 +144,8 @@ test('L5 weights: exact formula, polarity, and sharing within a source', () => {
   const base = { reliability_weight: 0.5, decay_weight: 0.5 };
   const out = l5Weigh([
     sig({ ...base, z_score: 2 }), sig({ ...base, signal_type: 'news_velocity', z_score: 1 }),
-    sig({ ...base, source: 'FRED', signal_type: 'credit_spread', z_score: 2 }),
-  ], { GDELT: 0.4, FRED: 0.2 }, { relevanceByKey: { [KEY]: 1.2 } });
+    sig({ ...base, source: 'FEDREG', signal_type: 'regulatory_activity', z_score: 2 }),
+  ], { GDELT: 0.4, FEDREG: 0.2 }, { relevanceByKey: { [KEY]: 1.2 } });
   near(out[0].final_weight, 0.06, 1e-12); // .4 * 1.2 * .5 * .5 / 2
   near(out[0].contribution, 1.2, 1e-12);
   near(out[1].final_weight, 0.05, 1e-12);
@@ -313,5 +313,5 @@ test('L1: one occurrence of something rare is minor, a surge is not', () => {
   assert.ok(read('regulatory_activity', 1, [0, 0, 0, 1, 0, 0, 0, 0])! < 1);
   assert.equal(read('regulatory_activity', 40, [0, 0, 0, 1, 0, 0, 0, 0]), 4);
   assert.ok(read('regulatory_activity', 7, [2, 3, 1, 4, 2, 3, 2, 3])! > 2);
-  assert.ok(read('credit_spread', 1, [0.1, 0.2, 0.1, 0.2, 0.1])! > 2);
+  assert.ok(read('debt_level', 1, [0.1, 0.2, 0.1, 0.2, 0.1])! > 2);
 });

@@ -1,7 +1,8 @@
-import { SOURCE_IDS, SOURCES, TOO_SHORT } from '@/lib/catalog/sources';
+import { isCompany, SOURCE_IDS, SOURCES, TOO_SHORT } from '@/lib/catalog/sources';
 import type {
   AgentResult, EvidenceMode, Mission, ResolvedEntity, SourceId, SourceOutcome, TargetType,
 } from '@/lib/types/contracts';
+import { cisa } from './cisa';
 import { runDemoAgent } from './demo';
 import { edgar } from './edgar';
 import { resolveEntity as resolve } from './entity';
@@ -9,13 +10,19 @@ import { fedreg } from './fedreg';
 import { fred } from './fred';
 import { gdelt } from './gdelt';
 import { github } from './github';
+import { grants } from './grants';
 import { hackernews } from './hackernews';
 import { createHttpClient, type HttpClient } from './http';
 import { createMemoryCache, createMemoryLimiter } from './http-memory';
 import { lca } from './lca';
+import { lobbying } from './lobbying';
+import { peers } from './peers';
+import { cpsc, fda, nhtsa } from './recalls';
 import { reddit } from './reddit';
+import { secSearch } from './sec-search';
 import { sector } from './sector';
-import { type Agent, type AgentOutput, describeError, type IssueCode, statusFor } from './shared';
+import { type Agent, AgentIssue, type AgentOutput, describeError, type IssueCode, statusFor } from './shared';
+import { trials } from './trials';
 import { usaspending } from './usaspending';
 import { wikimedia } from './wikimedia';
 
@@ -26,14 +33,18 @@ export { createMemoryCache, createMemoryLimiter } from './http-memory';
 const AGENTS: Record<SourceId, Agent> = {
   EDGAR: edgar, GDELT: gdelt, FRED: fred, WIKIMEDIA: wikimedia, HACKERNEWS: hackernews, FEDREG: fedreg, GITHUB: github, REDDIT: reddit,
   USASPENDING: usaspending, SECTOR: sector, LCA: lca,
+  PEERS: peers, SECSEARCH: secSearch, LOBBYING: lobbying, TRIALS: trials, FDA: fda, CPSC: cpsc, NHTSA: nhtsa, GRANTS: grants, CISA: cisa,
 };
 /** One slow source must not hold up the readout. */
 const AGENT_DEADLINE_MS = 25_000;
+/** For a listed company public contracts are a side fact. For anybody else they can be all there is. */
+const LISTED_SPENDING_MS = 12_000;
 /** News search often never answers a server. The reader's browser asks again, so the brief does not wait. */
 const DEADLINES: Partial<Record<SourceId, number>> = {
   GDELT: 6_000,
   // These add colour. The brief stands without them, so nobody waits half a minute for one.
-  HACKERNEWS: 10_000, FEDREG: 10_000, WIKIMEDIA: 10_000, GITHUB: 10_000, USASPENDING: 15_000,
+  HACKERNEWS: 10_000, FEDREG: 10_000, WIKIMEDIA: 10_000, GITHUB: 10_000, USASPENDING: 22_000,
+  SECSEARCH: 10_000, LOBBYING: 10_000, TRIALS: 8_000, FDA: 8_000, CPSC: 8_000, NHTSA: 8_000, GRANTS: 8_000, CISA: 8_000,
 };
 
 let shared: HttpClient | undefined;
@@ -57,6 +68,15 @@ export interface RunAgentsInput {
   signal?: AbortSignal;
 }
 
+/**
+ * Asked of a live server, these mostly fail, and none of them ever changed who to talk to or when. The reader's browser asks
+ * GDELT itself when headlines are missing.
+ */
+const NEVER_ASKED = new Set<SourceId>(['GDELT', 'HACKERNEWS', 'REDDIT']);
+/** Code projects and government documents say something about a subject and next to nothing about one company. */
+const SUBJECTS_ONLY = new Set<SourceId>(['GITHUB', 'FEDREG']);
+const isAsked = (source: SourceId, type: TargetType) => !NEVER_ASKED.has(source) && !(SUBJECTS_ONLY.has(source) && isCompany(type));
+
 /** A failing source becomes a failed result. Only errors thrown by the callbacks reach the caller. */
 export async function runAgents(input: RunAgentsInput): Promise<AgentResult[]> {
   const { entity, mission, now, mode, snapshot } = input;
@@ -68,8 +88,9 @@ export async function runAgents(input: RunAgentsInput): Promise<AgentResult[]> {
     const started_at = new Date().toISOString();
     let out: AgentOutput;
     try {
-      const deadline = AbortSignal.timeout(DEADLINES[source] ?? AGENT_DEADLINE_MS);
+      const deadline = AbortSignal.timeout(source === 'USASPENDING' && entity.cik ? LISTED_SPENDING_MS : DEADLINES[source] ?? AGENT_DEADLINE_MS);
       const signal = input.signal ? AbortSignal.any([input.signal, deadline]) : deadline;
+      if (mode === 'live' && !isAsked(source, mission.target_type)) throw new AgentIssue('not_applicable', 'not asked for this kind of target');
       out = mode === 'demo'
         ? await runDemoAgent(source, { entity, mission, now, snapshot, signal })
         : await AGENTS[source]({ entity, mission, now, http: input.http ?? defaultHttp(), signal });
@@ -90,7 +111,7 @@ export async function runAgents(input: RunAgentsInput): Promise<AgentResult[]> {
 
 const MESSAGES: Record<IssueCode, string> = {
   not_connected: 'Not connected yet. It needs a one-time setup before it can be used.',
-  not_applicable: 'Only covers individual companies, so it does not apply to this kind of target.',
+  not_applicable: 'Does not apply to this kind of target.',
   not_listed: 'No matching company listed in the United States was found.',
   no_page: 'No reference page clearly matches this name.',
   no_account: 'No official open-source account was found for this company.',

@@ -86,14 +86,71 @@ Nothing useful found: Harvard University, American Red Cross, Healthcare staffin
 `app/terms/page.tsx`. Needed because Parallel requires visitors to accept terms as protective as its own; FRED requires our terms to bind visitors to its terms, a privacy policy and a notice; the Census Bureau and BLS require notices, now below every page (`app/layout.tsx`).
 Agreement is the line under the search box. The privacy part describes what the code does: update it when a source, storage or model changes.
 The owner chose "Signal Engine" as the name and gave the contact address. Not reviewed by a lawyer.
-Open: FRED series `BAA10Y` (`lib/agents/fred.ts`) is Moody's copyright and may not be redistributed without its written consent. Parallel wants its data processing addendum signed before personal data is sent to it.
+FRED series `BAA10Y` was removed: it is Moody's copyright and may not be redistributed without its written consent. The two series left come from the Federal Reserve Board and BLS.
+Open: Parallel wants its data processing addendum signed before personal data is sent to it.
+
+## M19 - The latticework and nine more sources (28 Dec 2026)
+Asked for by the owner: output was weak and thin, and gave no help in how to use it.
+Each page now has one point, what to do about it, four facts at most, how sure we are, and when to look again. Nine frameworks, cut down to rules in `lib/readout/`:
+1. Competing explanations: is the fall a real one, or a change in what is counted (deals, a lost week, currency)?
+2. Them or the market: the middle growth of companies in the same field (`data/peers.json`, made by `scripts/import-peers.py`).
+3. Where the profit went: more or less kept of each dollar.
+4. Trigger events and their dates: plans, leaders, contracts, comment periods.
+5. Commitment ladder: money and rules, then work, then talk. Talk never leads when money is on record.
+6. MEDDPICC, cut down: who to ask, what to say, what would stop it, what we do not know.
+7. Sureness as intelligence analysts write it (ICD 203): on record, our reading, unknown. Solid, Fair or Thin.
+8. Signs to watch: what would confirm the reading and what would reverse it, with a date where there is one.
+9. Rumelt's kernel: one diagnosis, then steps that follow from it.
+Looked at and left out: Altman Z, Piotroski, Rule of 40, Five Forces, Ansoff, PESTLE, Wardley maps, Challenger, Jobs to be Done, Kotter and ADKAR. They need figures or inside knowledge that public records do not give.
+New sources, all free and without a key: company peers (SEC figures), SEC full text search, LDA.gov lobbying reports, ClinicalTrials.gov, openFDA, CPSC and NHTSA recalls, Grants.gov, CISA. USAspending now also gives grants won, who pays, who wins and which contracts end. Results releases and plan filings are read for the company's own reasons, checked against the figures in the same release.
+Parallel AI stays the news source only: $0.001 a request, at most two a brief. It could return some of this data, but the agencies' own records are free, exact and may be stored.
+Decision: wording is made by fixed rules, so a brief costs nothing beyond the news search and never invents a figure.
+
+Review of the output (28 Dec 2026): four readers gave 60 comments on 40 live briefs. Fixed as rules, not one by one:
+- One-time gains are named and taken out of the margin (Medtronic: 35.6% of revenue, 14.4% without the MiniMed gain).
+- Operating profit is checked against the income statement in the release. Honeywell files the total of its divisions under that name: $1.06B, when it was $740M.
+- Praise ("strong execution") is no reason for growth, so it is not quoted as one.
+- Contracts are looked up in the register, under the legal name. SpaceX went from nothing to $3.9B. Parent registrations are never used: they change, and count companies twice. A total far from the register is left out.
+- Left as they are: Netflix's one-off expense a year ago is not taken out, and some fact cards have no date.
+
+## M20 - Cited web research on every brief (28 Dec 2026)
+Two searches by the owner came back empty: "Verizon Business" and "Safety and risk of personal AI agents for shopping". A line about US IT services showed while loading. Budget set by the owner: about $0.10 a run.
+- Causes. The division was read as a topic, so no company source was asked. The question was cut to "AI agents". Records alone say little about divisions, private firms and questions. The loading page showed figures on the economy as if they were findings.
+- One study per brief from Parallel's Responses API, "medium" effort, $0.05 a request, 35 to 45 seconds (`lib/agents/research.ts`). A second request is made only when the first fails within 30 seconds, never a third. A brief costs $0.05 as a rule and $0.102 at most, news included. `RESEARCH_PER_DAY` (200) limits each running copy of the server.
+- The study leads for topics, questions, divisions and unlisted names. For a listed company with a point from its filings, the filings lead and the study stands below.
+- A finding without a cited page is dropped. So are past, missing and weekend "results" dates, and anything on a private person. It is never called Solid, and the page says an AI wrote it.
+- We check that a page was cited, not that it says the same. By hand, 8 findings were compared with their six pages. The figures matched; one supporting sentence (ACCC on scam products) was not in the text we could fetch.
+- Kept only in the reader's browser, because Parallel's terms do not allow one person's results to be stored and shown to another. With accounts on, a study lasts as long as the page is open.
+- This replaces the M19 decision that all wording comes from fixed rules.
+
+## M21: say why, and show it (releases 1 and 2 of the red-team plan)
+A review in the style of two consulting firms found causes nobody had stated, "we could not read why" next to a stored reason, and no chart. Nothing here adds to the cost of a run.
+- Causes come only from what a company wrote or filed. Gone: "what wins customers comes first" and "cost, not demand". A field without its size-weighted figure gives no verdict.
+- New from the filings (`lib/agents/report-facts.ts`, `edgar.ts`): the split by division, region or product; one-time amounts with a stated dollar size; signed work still to be delivered; visits and spend per visit; purchases and sales for a year instead of half. The report is read for at most 10 seconds. When it cannot be read, the page is simply without it.
+- A split is used only when it adds up to the sales on the page. A division (Verizon Business) gets its figures from its parent's report.
+- Study steps lose their place when a figure in them is in no finding. Amounts, percentages, dates and plain numbers only back their own kind, with rounding allowed. On the saved runs: 4 of 39 steps.
+- "How sure we are" is two grades: the facts, and our reading. A reading only we make is never better than Fair.
+- One chart under the headline (`lib/readout/exhibit.ts`): the split, else margin or growth over six quarters, else named rivals, else none. It takes the place of the card with the same fact, and its figures stand below as a table.
+- Page order: headline, chart, steps, up to three facts, how sure and when to look again, up to three web findings. The rest is folded.
+- Briefs saved before this say so (`lib/catalog/rules.ts`). Raise `RULES` when a run starts to collect something new.
+- A one-time amount counts only when its sentence names this quarter, and a purchase only when it closed in it. For a division, everything the bought business added counts, or nothing: Verizon Business is down about 2.3% without Frontier, not 1.3%.
+- Five reviewers read the change and confirmed about 30 defects. Two more read the fixes and found 10, most of them in less common cases. All fixed, with tests. Of 16 lines broken on purpose, the tests catch 16.
+- Still above the target of 330 words a page: 365 on average over 11 pages, 433 at most (Boeing).
+- Checked against the filed reports of Tesla, Boeing, SpaceX and Verizon. Not checked: splits for Honeywell, Pfizer, Target, Lockheed Martin and JPMorgan, because the SEC file server refuses this workspace.
 
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.
 - Wikipedia sometimes refuses hosted servers. The page then says so, and offers a near match instead of guessing.
-- Private firms, universities and public bodies have little beyond news and a description. Grants are not searched, only contracts won.
+- Private firms have little on record: lobbying, recalls, contracts and grants where there are any.
+- USAspending.gov can take over 20 seconds. Listed companies wait 12 seconds for it, others 22, and the page says when it did not answer.
+- `data/peers.json` is a snapshot. Run `scripts/import-peers.py` after each quarter's filings (mid February, May, August, November).
+- Some companies stop tagging a figure (Duke Energy after March 2026). The page then gives the date of the newest one it could read.
 
 ## Pending / needs the owner
-- Supabase project + keys, LLM key, `SEC_USER_AGENT` contact string (SEC requires one).
-- Allow source hosts in this cloud environment to smoke-test live agents.
+- Parallel billing: auto-reload off and a small prepaid balance. Sign its data processing addendum.
+- Vercel Hobby is for personal, non-commercial use. A pilot for a business needs Pro.
+- A lawyer's look at the terms page.
+- Remove `TAVILY_API_KEY` and `CURRENTS_API_KEY` from Vercel; nothing reads them.
+- Optional: free keys for openFDA and LDA.gov, for higher limits.
+- On hold: the AI check of headlines, which needs a model key.

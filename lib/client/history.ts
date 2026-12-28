@@ -1,5 +1,5 @@
 import { applyRunToMemory } from '@/lib/storage/memory-reducer';
-import type { EntityMemory, EvidenceMode, Mission, RunRecord } from '@/lib/types/contracts';
+import type { EntityMemory, EvidenceMode, Mission, Research, RunRecord } from '@/lib/types/contracts';
 import { emptyMemory, memoryEntityKey } from '@/lib/types/keys';
 
 /** With no database, this browser is the product's memory. */
@@ -61,6 +61,11 @@ export function deleteLocalSubject(run: RunRecord): void {
   writeRuns(localRuns().filter((r) => memoryEntityKey(r.mission.target, r.evidence_mode) !== gone));
   const kept = Object.entries(memories()).filter(([id]) => !id.startsWith(`[${JSON.stringify(gone)},`));
   try { localStorage.setItem(MEMORY, JSON.stringify(Object.fromEntries(kept))); } catch { /* storage is unavailable, so nothing was kept anyway */ }
+}
+/** Adds the web study to a brief that is still kept here. Unlike saving a run, this teaches the memory nothing. */
+export function attachResearch(runId: string, research: Research): void {
+  const runs = localRuns();
+  if (runs.some((r) => r.run_id === runId)) writeRuns(runs.map((r) => (r.run_id === runId ? { ...r, research } : r)));
 }
 export function clearLocal(): void {
   try { localStorage.removeItem(RUNS); localStorage.removeItem(MEMORY); } catch { /* nothing can be stored here, so nothing is */ }

@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { isCompany } from '@/lib/catalog/sources';
 import type { EvidenceItem, Figure, HistoryPoint } from '@/lib/types/contracts';
 import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
-import { htmlToText, itemQuote, pickRelease, resultQuote } from './filing-text';
-import { fetchJson, HttpError, type HttpOptions } from './http';
+import { htmlToText, itemQuote, pickRelease } from './filing-text';
+import { fetchJson, type HttpClient, HttpError, type HttpOptions } from './http';
+import { amountIn, readPlan, readRelease, type Release } from './release-text';
+import { adjustedProfit, boughtInDivision, chooseParts, oneOffsIn, partNamed, partsInReport, trafficIn } from './report-facts';
 import {
   type Agent, AgentIssue, countMeasurement, DAY, describeError, evidence, isoDate, type Measurement, MIN_HISTORY, output, startOfDay,
   trailingWindows,
@@ -38,6 +40,9 @@ const KIND_HISTORY = 8;
 const MAX_OLDER_FILES = 2;
 /** How recent an event must be to be pointed out by itself. */
 const HIGHLIGHT_DAYS = 180;
+/** A purchase or a sale changes what is counted for a full year. */
+const DEAL_DAYS = 365;
+const MAX_DEALS = 2;
 const MAX_HIGHLIGHTS = 6;
 /** Filings about people come in bunches, and the one that matters is not always the newest. */
 const MAX_LEADERSHIP = 3;
@@ -180,6 +185,12 @@ const EVENT_LABELS: Record<string, string> = {
 };
 const FORM_LABELS: Record<string, string> = { '10-K': 'Annual report', '10-Q': 'Quarterly report', '20-F': 'Annual report', '6-K': 'Company announcement', '8-K': 'Company announcement' };
 
+/** Told to the SEC when a report will miss its deadline. */
+const LATE: Record<string, string> = { 'NT 10-K': 'Annual report late', 'NT 10-Q': 'Quarterly report late' };
+/** Enough to see the same season a year ago. */
+const RESULTS_DATES = 5;
+const SEASON_DAYS = 45;
+
 const PERIODIC = new Set(['10-K', '10-Q', '20-F']);
 /** Company announcements on form 6-K are worth reading but no signal is computed from them. */
 const FINANCIALS = ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level'];
@@ -217,10 +228,12 @@ function filingEvidence(cik: string, s: Submissions, now: Date): EvidenceItem[] 
   const report = listed.find(({ form }) => PERIODIC.has(form));
   if (report && !kept.includes(report)) kept[kept.length - 1] = report;
   // The latest event of each telling kind is worth a mention even when routine announcements have come since.
-  const recent = listed.filter(({ form, i }) => form === '8-K' && Number(now) - Date.parse(r.filingDate[i]) <= HIGHLIGHT_DAYS * DAY);
+  const lately = (i: number, limit = HIGHLIGHT_DAYS) => Number(now) - Date.parse(r.filingDate[i]) <= limit * DAY;
+  const recent = listed.filter(({ form, i }) => form === '8-K' && lately(i));
   const highlights = new Map<number, string>();
   for (const code of Object.keys(HIGHLIGHTS)) {
-    for (const event of recent.filter(({ i }) => itemsOf(r, i).includes(code)).slice(0, code === '5.02' ? MAX_LEADERSHIP : 1)) {
+    const from = code === '2.01' ? listed.filter(({ form, i }) => form === '8-K' && lately(i, DEAL_DAYS)) : recent;
+    for (const event of from.filter(({ i }) => itemsOf(r, i).includes(code)).slice(0, code === '5.02' ? MAX_LEADERSHIP : code === '2.01' ? MAX_DEALS : 1)) {
       if (highlights.size >= MAX_HIGHLIGHTS || highlights.has(event.i)) continue;
       highlights.set(event.i, code);
       if (!kept.some(({ i }) => i === event.i)) kept.push(event);
@@ -229,7 +242,11 @@ function filingEvidence(cik: string, s: Submissions, now: Date): EvidenceItem[] 
   // Sales figures come from quarterly reports, which trail the results announcement by weeks.
   const results = recent.find(({ i }) => itemsOf(r, i).includes('2.02'));
   if (results && !kept.includes(results)) kept.push(results);
-  return kept.sort((a, b) => a.i - b.i).map(({ form, i }) => {
+  const urlOf = (i: number) => `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${r.accessionNumber[i].replace(/\D/g, '')}/${encodeURIComponent(r.primaryDocument[i] ?? '')}`;
+  // Some announce their figures weeks before the full results, or correct them. Only the last filing of a season counts, or a quarter would be counted twice.
+  const results_dates = r.form.flatMap((form, i) => (form === '8-K' && itemsOf(r, i).includes('2.02') ? [r.filingDate[i]] : [])).sort().reverse()
+    .reduce<string[]>((kept, d) => (kept.length && days(Date.parse(d), Date.parse(kept.at(-1)!)) < SEASON_DAYS ? kept : [...kept, d]), []).slice(0, RESULTS_DATES);
+  const filed = kept.sort((a, b) => a.i - b.i).flatMap(({ form, i }): EvidenceItem[] => {
     const accession = r.accessionNumber[i];
     const items = itemsOf(r, i);
     const code = highlights.get(i);
@@ -237,10 +254,19 @@ function filingEvidence(cik: string, s: Submissions, now: Date): EvidenceItem[] 
     const described = form === '6-K' ? (r.primaryDocDescription?.[i] ?? '').replace(/\s+/g, ' ').trim() : '';
     const label = EVENT_LABELS[code ?? items.find((c) => EVENT_LABELS[c]) ?? '']
       ?? (described.length > 6 && !/^(?:form )?6-?k|\.htm|exhibit/i.test(described) ? sentenceCase(described) : FORM_LABELS[form]);
-    const url = `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replace(/\D/g, '')}/${encodeURIComponent(r.primaryDocument[i] ?? '')}`;
-    const event = code ?? (form === '8-K' && items.includes('2.02') ? '2.02' : undefined);
-    return { ...evidence('EDGAR', accession, `${s.name}: ${label} (${form})`, url, r.filingDate[i] ?? null, supportedBy(form, items), code && HIGHLIGHTS[code]), ...(event && { event }) };
+    const item = (id: string, title: string, event?: string): EvidenceItem => ({
+      ...evidence('EDGAR', id, `${s.name}: ${title} (${form})`, urlOf(i), r.filingDate[i] ?? null, supportedBy(form, items), code && event === code ? HIGHLIGHTS[code] : undefined),
+      ...(event && { event }), ...(event === '2.02' && { results_dates }),
+    });
+    // Results often come with news of a new chief or a restructuring in the same filing. Neither may hide the other.
+    const both = code && results?.i === i ? [item(`${accession}-results`, EVENT_LABELS['2.02'], '2.02')] : [];
+    return [item(accession, label, code ?? (form === '8-K' && items.includes('2.02') ? '2.02' : undefined)), ...both];
   });
+  const late = r.form.findIndex((form, i) => LATE[form] !== undefined && lately(i));
+  return late < 0 ? filed : [...filed, {
+    ...evidence('EDGAR', r.accessionNumber[late], `${s.name}: ${LATE[r.form[late]]} (${r.form[late]})`, urlOf(late), r.filingDate[late], [],
+      'It told the SEC that a report would miss its deadline. Ask what is holding it up.'), event: 'NT',
+  }];
 }
 
 /** Adds older filings until the list is long enough for `since`, or gives up quietly: windows it cannot see are left out later. */
@@ -298,42 +324,52 @@ const MAX_QUOTED = MAX_HIGHLIGHTS;
 const QUOTED_EVENTS = new Set(['1.03', '1.05', '2.01', '2.05', '2.06', '4.02', '5.01', '5.02']);
 
 /** Adds the company's own words to the events. An announcement that cannot be read keeps its label and link. */
-async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boolean) => Promise<string>, quarters: Quarter[]): Promise<EvidenceItem[]> {
+async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boolean) => Promise<string>, quarters: Quarter[], name: string, onStatement?: (s: NonNullable<Release['statement']>, published: number) => void, profit?: { value: number; prior: number } | null): Promise<EvidenceItem[]> {
   const telling = items.filter((e) => e.event && QUOTED_EVENTS.has(e.event)).slice(0, MAX_QUOTED);
   return Promise.all(items.map(async (e): Promise<EvidenceItem> => {
     try {
       if (telling.includes(e)) {
-        const quote = itemQuote(htmlToText(await text(e.url, true)), e.event!);
-        return quote ? { ...e, quote } : e;
+        const filing = htmlToText(await text(e.url, true));
+        const quote = itemQuote(filing, e.event!);
+        const said = e.event === '2.05' ? readPlan(filing) : [];
+        return { ...e, ...(quote && { quote }), ...(said.length > 0 && { said }) };
       }
       if (e.event !== '2.02') return e;
-      const folder = e.url.slice(0, e.url.lastIndexOf('/') + 1);
+      const at = e.url.lastIndexOf('/') + 1;
+      const folder = e.url.slice(0, at);
       const listing = z.object({ directory: z.object({ item: z.array(z.object({ name: z.string() })) }) }).parse(JSON.parse(await text(`${folder}index.json`, true)));
-      const file = pickRelease(listing.directory.item.map((f) => f.name));
+      const file = pickRelease(listing.directory.item.map((f) => f.name), decodeURIComponent(e.url.slice(at)));
       if (!file) return e;
-      const said = resultQuote(htmlToText(await text(folder + encodeURIComponent(file), false)));
-      if (!said || !plausibleAmount(said.quote, quarters.at(-1)?.value ?? null)) return e;
-      const change = said.yearly || matchesYearAgo(said.quote, said.change, Date.parse(e.published_at ?? ''), quarters) ? said.change : null;
-      const figure: Figure = { kind: 'sales', value: null, prior: null, change, currency: 'USD', period: 'quarter', end: null };
-      return { ...e, url: folder + encodeURIComponent(file), quote: said.quote, ...(change !== null && { figure }) };
+      const words = htmlToText(await text(folder + encodeURIComponent(file), false));
+      const { sales, said, statement } = readRelease(words, name);
+      const published = Date.parse(e.published_at ?? '');
+      // A total that cannot be this company's quarter means the release was misread, so none of it is used.
+      if (sales && !plausible(sales.value ?? amountIn(sales.quote), quarters.at(-1)?.value ?? null)) return e;
+      if (statement) onStatement?.(statement, published);
+      const [traffic, oneOffs, adjusted] = [trafficIn(words), oneOffsIn(words, null, published).filter((o) => o.on === 'profit'), profit ? adjustedProfit(words, profit.value, profit.prior) : null];
+      if (!sales && said.length === 0 && !traffic) return e;
+      const read = { ...e, url: folder + encodeURIComponent(file), ...(said.length > 0 && { said }), ...(traffic && { traffic }), ...(oneOffs.length > 0 && { one_offs: oneOffs }), ...(adjusted && { adjusted }) };
+      if (!sales) return read;
+      const value = sales.value ?? amountIn(sales.quote);
+      const change = sales.yearly || matchesYearAgo(value, sales.change, published, quarters) ? sales.change : filedChange(value, published, quarters);
+      const figure: Figure = { kind: 'sales', value: sales.value, prior: null, change, currency: /€/.test(sales.quote) ? 'EUR' : /£/.test(sales.quote) ? 'GBP' : 'USD', period: 'quarter', end: null };
+      return { ...read, quote: sales.quote, ...(change !== null && { figure }) };
     } catch { return e; }
   }));
 }
-/** The amount in a sales sentence should be near the last quarter we know. A division or a full year is not. */
-function plausibleAmount(quote: string, latest: number | null): boolean {
-  const amount = amountIn(quote);
-  return amount === null || latest === null || (amount > latest * 0.5 && amount < latest * 2);
-}
-function amountIn(quote: string): number | null {
-  // "decreased $50 million to $1.6 billion": the size of the change is not the size of sales.
-  const m = /(?<!(?:creased|rose|fell|grew|declined|up|down)(?: by)? )[$€£]\s?([\d,.]+)\s*(billion|million|bn|B|M)\b/.exec(quote);
-  return m && Number(m[1].replace(/,/g, '')) * (/^b/i.test(m[2]) ? 1e9 : 1e6);
-}
+/** The total in a release should be near the last quarter we know. A division or a full year is not. */
+const plausible = (value: number | null, latest: number | null): boolean => value === null || latest === null || (value > latest * 0.5 && value < latest * 2);
 /** "Increased 3 percent" does not say since when. It counts as a year only if the filed figure from a year ago agrees. */
-function matchesYearAgo(quote: string, change: number | null, published: number, quarters: Quarter[]): boolean {
-  const amount = amountIn(quote);
+function matchesYearAgo(value: number | null, change: number | null, published: number, quarters: Quarter[]): boolean {
   const before = quarters.find((q) => { const n = days(q.end, published) - 365; return n >= 0 && n <= 80; });
-  return change !== null && amount !== null && !!before && Math.abs((amount / before.value - 1) * 100 - change) <= 1.5;
+  return change !== null && value !== null && !!before && Math.abs((value / before.value - 1) * 100 - change) <= 1.5;
+}
+/** Some releases give the total and no change. Once the same quarter is in a filed report, that has it. */
+function filedChange(value: number | null, published: number, quarters: Quarter[]): number | null {
+  const q = quarters.find((x) => { const n = days(x.end, published); return n >= 0 && n <= 80; });
+  if (!q || value === null || Math.abs(value / q.value - 1) > 0.006) return null;
+  const change = yearOnYear(quarters).find((x) => x.end === q.end)?.value;
+  return change === undefined ? null : Math.round(change * 10) / 10;
 }
 
 const PRETAX_TAGS = ['IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'];
@@ -385,7 +421,7 @@ export function factsInReport(xml: string, filed: string): (tag: string) => Reco
   };
 }
 
-const FIGURE_LABEL: Record<Figure['kind'], string> = { sales: 'Sales', operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', contracts: 'US government contracts' };
+const FIGURE_LABEL: Record<Figure['kind'], string> = { sales: 'Sales', operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', contracts: 'US government contracts', backlog: 'Signed work still to be delivered', gross_profit: 'Gross profit', net_result: 'Net result' };
 const monthYear = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export const amount = (n: number, currency: string) => new Intl.NumberFormat('en-US', { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(n);
 function figureEvidence(kind: Figure['kind'], pair: ReturnType<typeof yearPair>, period: Figure['period'], currency: string, name: string, url: string): EvidenceItem[] {
@@ -394,10 +430,76 @@ function figureEvidence(kind: Figure['kind'], pair: ReturnType<typeof yearPair>,
   const change = prior > 0 ? (value / prior - 1) * 100 : null;
   const day = isoDate(end);
   return [{
-    ...evidence('EDGAR', `${kind}-${day}`, `${name}: ${FIGURE_LABEL[kind]} ${amount(value, currency)} in the ${period} to ${monthYear(end)}, ${amount(prior, currency)} a year earlier`, url, day,
-      kind === 'sales' ? ['revenue_growth'] : ['operating_margin']),
+    ...evidence('EDGAR', `${kind}-${day}`, `${name}: ${FIGURE_LABEL[kind]} ${amount(value, currency)} ${kind === 'backlog' ? 'on' : `in the ${period} to`} ${monthYear(end)}, ${amount(prior, currency)} a year earlier`, url, day,
+      kind === 'sales' ? ['revenue_growth'] : kind === 'operating_profit' || kind === 'pretax_profit' ? ['operating_margin'] : []),
     figure: { kind, value, prior, change, currency, period, end: day },
   }];
+}
+
+/** The newest balance and the one a year before. Some companies stopped reporting theirs years ago. */
+function pairOfLevels(levels: Array<{ end: number; value: number }>) {
+  const last = levels.at(-1);
+  const prior = last && levels.find((l) => isYear(days(l.end, last.end)));
+  return last && prior && prior.value > 0 ? { value: last.value, prior: prior.value, end: last.end } : null;
+}
+
+/** Two reports give different sales for the same quarter a year ago: part of the company was taken out since. */
+export function wasRestated(facts: Fact[], end: number): boolean {
+  const values = facts.filter((f) => f.start && isQuarter(days(Date.parse(f.start), Date.parse(f.end))) && isYear(days(Date.parse(f.end), end))).map((f) => f.val);
+  return values.length > 1 && Math.min(...values) > 0 && Math.max(...values) / Math.min(...values) > 1.05;
+}
+/**
+ * The results release has the income statement itself. What a company files as operating profit is sometimes the sum of its
+ * divisions, and what it earned can be a business it sold.
+ */
+export async function againstStatement(amounts: EvidenceItem[], statement: { of: NonNullable<Release['statement']>; published: number } | null, instead: () => Promise<EvidenceItem[]>): Promise<{ amounts: EvidenceItem[]; dropped: boolean }> {
+  const [sales, profit] = (['sales', 'operating_profit'] as const).map((kind) => amounts.find((e) => e.figure?.kind === kind && e.figure.period === 'quarter')?.figure);
+  if (!statement || !sales?.value || !profit?.value || !profit.end) return { amounts, dropped: false };
+  const { of, published } = statement;
+  const late = days(Date.parse(profit.end), published);
+  // Only the same quarter in the same units can be checked.
+  if (late < 0 || late > 80 || Math.abs(of.sales / sales.value - 1) > 0.01) return { amounts, dropped: false };
+  if (of.stated && Math.abs(of.stated.now - profit.value) > 0.02 * Math.abs(profit.value)) {
+    const { now, before } = of.stated;
+    return { amounts: amounts.map((e) => (e.figure === profit ? { ...e, title: e.title.split(':')[0] + ': Operating profit, from the results release', figure: { ...profit, value: now, prior: before, change: (now / before - 1) * 100 } } : e)), dropped: true };
+  }
+  if (of.profit === null) return { amounts, dropped: false };
+  if (Math.abs(of.profit - profit.value) > 0.02 * Math.abs(profit.value)) return { amounts: [...amounts.filter((e) => e.figure !== profit), ...await instead()], dropped: true };
+  if (of.gain && of.gain.value >= 0.1 * Math.abs(profit.value)) return { amounts: amounts.map((e) => (e.figure === profit ? { ...e, figure: { ...profit, gain: of.gain! } } : e)), dropped: false };
+  return { amounts, dropped: false };
+}
+
+// ---------- The report itself ----------
+type Report = ReturnType<typeof partsInReport> & { words: string };
+/** Reports run to megabytes. A brief stands without what is in them, so nobody waits long and nothing is reported as missing. */
+const readReport = (http: HttpClient, url: string, opts: HttpOptions): Promise<Report | null> => http.text(url, { ...opts, ttlSeconds: 0, timeoutMs: 10_000, retries: 0 })
+  .then((html) => ({ ...partsInReport(html), words: htmlToText(html) })).catch(() => null);
+/** Puts the split and the one-time amounts on the sales figure, when the report is about the same period. */
+function withReport(sales: EvidenceItem | undefined, report: Report | null): void {
+  const f = sales?.figure;
+  if (!sales || !f || !report || f.value === null || !f.end) return;
+  const parts = chooseParts(report.sets.filter((p) => p.end === f.end && p.period === f.period && p.currency === f.currency && Math.abs(p.total / f.value! - 1) <= 0.01));
+  if (parts) sales.parts = parts;
+  if (f.period !== 'quarter') return;
+  const once = oneOffsIn(report.words, f.end).filter((o) => o.on === 'sales' && Math.abs(o.amount) < f.value!);
+  if (once.length > 0) sales.one_offs = once;
+}
+
+/** A division files nothing itself. Its parent's report says what it brought in. */
+async function divisionEvidence(ctx: Parameters<Agent>[0], parent: string, opts: HttpOptions): Promise<EvidenceItem[]> {
+  const company = await resolveCompany(parent, ctx.http, ctx.signal);
+  if (!company) return [];
+  const s = await fetchJson(ctx.http, `https://data.sec.gov/submissions/CIK${company.cik}.json`, submissionsSchema, opts);
+  const listed = filingEvidence(company.cik, s, ctx.now).find((e) => /\((?:10-Q|10-K|20-F)\)$/.test(e.title));
+  const report = listed && await readReport(ctx.http, listed.url, opts);
+  const parts = report && partNamed(report.sets, ctx.entity.name, parent);
+  const own = parts?.list.find((p) => p.name === parts.own);
+  if (!listed || !report || !parts || !own || days(Date.parse(parts.end), Number(ctx.now)) > (parts.period === 'year' ? MAX_YEAR_AGE_DAYS : MAX_FACT_AGE_DAYS)) return [];
+  const pair = (p: { value: number; prior: number }) => ({ ...p, end: Date.parse(parts.end) });
+  const [sales] = figureEvidence('sales', pair(own), parts.period, parts.currency, own.name, listed.url);
+  const bought = parts.period === 'quarter' ? [boughtInDivision(report.words, own.name, parts.end)].filter((o) => o !== null) : [];
+  const profit = parts.by === 'segment' ? report.profits[own.name] : undefined;
+  return [{ ...sales, parts, ...(bought.length > 0 && { one_offs: bought }) }, ...(profit ? figureEvidence('operating_profit', pair(profit), parts.period, parts.currency, own.name, listed.url) : []), listed];
 }
 
 export const edgar: Agent = async (ctx) => {
@@ -405,9 +507,13 @@ export const edgar: Agent = async (ctx) => {
   const headers = secHeaders();
   if (!headers) throw new AgentIssue('not_connected', 'SEC_USER_AGENT is not set');
   const cik = ctx.entity.cik !== undefined ? ctx.entity.cik : (await resolveCompany(ctx.entity.name, ctx.http, ctx.signal))?.cik;
-  if (!cik || !/^\d{10}$/.test(cik)) throw new AgentIssue('not_listed', 'no confident match among SEC registrants');
-
   const opts: HttpOptions = { source: 'EDGAR', ttlSeconds: 6 * 3600, limit: SEC_LIMIT, headers, signal: ctx.signal };
+  if (!cik || !/^\d{10}$/.test(cik)) {
+    const division = ctx.entity.parent ? await divisionEvidence(ctx, ctx.entity.parent, opts).catch(() => []) : [];
+    if (division.length > 0) return output(ctx, [], division, [], division.length);
+    throw new AgentIssue('not_listed', 'no confident match among SEC registrants');
+  }
+
   /** A company that never used a tag gets a 404. */
   const units = async (taxonomy: 'us-gaap' | 'ifrs-full', tag: string): Promise<Record<string, Fact[]>> => {
     try {
@@ -433,16 +539,25 @@ export const edgar: Agent = async (ctx) => {
     const since = startOfDay(ctx.now) - KIND_DAYS * (KIND_HISTORY + 1) * DAY;
     return withOlderFilings(s, since, (name) => fetchJson(ctx.http, `https://data.sec.gov/submissions/${encodeURIComponent(name)}`, filingsSchema, opts));
   };
-  const [filings, revenueFacts, income, figures] = await Promise.allSettled([
+  const [filings, revenueFacts, income, figures, extras] = await Promise.allSettled([
     listing(),
     Promise.all(REVENUE_TAGS.map(facts)),
     facts('OperatingIncomeLoss'),
     Promise.allSettled(FIGURES.map((f) => Promise.all(f.tags.map(facts)))),
+    // These explain the others. Many companies do not report them, and nothing is missing without them.
+    Promise.all(['RevenueRemainingPerformanceObligation', 'GrossProfit', 'NetIncomeLoss'].map((tag) => facts(tag).catch((): Fact[] => []))),
   ]);
   const revenues = revenueFacts.status === 'fulfilled' ? { status: 'fulfilled' as const, value: revenueFacts.value.map(toQuarters) } : revenueFacts;
   if (filings.status === 'rejected' && revenues.status === 'rejected') throw filings.reason;
 
   const page = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}`;
+  const name = filings.status === 'fulfilled' ? filings.value.name : ctx.entity.name;
+  const listed = filings.status === 'fulfilled' ? filingEvidence(cik, filings.value, ctx.now) : [];
+  /** The newest report carries the figures, so they link to it. */
+  const newestReport = listed.find((e) => /\((?:10-Q|10-K|20-F)\)$/.test(e.title))?.url ?? null;
+  const report = newestReport ?? page;
+  // Read while everything else is worked out.
+  const opened = newestReport ? readReport(ctx.http, newestReport, opts) : Promise.resolve(null);
   const errors: string[] = [];
   const found: Array<Measurement | null> = [];
   if (filings.status === 'fulfilled') found.push(...eventCounts(filings.value, ctx.now, page, errors));
@@ -450,11 +565,11 @@ export const edgar: Agent = async (ctx) => {
 
   if (revenues.status === 'fulfilled') {
     const revenue = mergeTags(revenues.value);
-    const growth = quarterly('revenue_growth', yearOnYear(revenue), ctx.now, page);
+    const growth = quarterly('revenue_growth', yearOnYear(revenue), ctx.now, report);
     if (!growth) errors.push('incomplete: no usable quarterly revenue');
     found.push(growth);
     if (income.status === 'fulfilled') {
-      const margin = quarterly('operating_margin', marginSeries(revenue, toQuarters(income.value)), ctx.now, page);
+      const margin = quarterly('operating_margin', marginSeries(revenue, toQuarters(income.value)), ctx.now, report);
       if (!margin) errors.push('incomplete: no usable quarterly operating income');
       found.push(margin);
     }
@@ -462,25 +577,23 @@ export const edgar: Agent = async (ctx) => {
       const { type, level } = FIGURES[i];
       if (answer.status === 'rejected') { errors.push(describeError(answer.reason).text); continue; }
       const series = answer.value.map((f) => shareOfRevenue(level ? toLevels(f) : trailingYear(toQuarters(f)), revenue));
-      found.push(series.map((points) => quarterly(type, points, ctx.now, page)).find((m) => m !== null) ?? null);
+      found.push(series.map((points) => quarterly(type, points, ctx.now, report)).find((m) => m !== null) ?? null);
     }
   } else errors.push(describeError(revenues.reason).text);
   if (income.status === 'rejected') errors.push(describeError(income.reason).text);
 
   // ---------- What the reader sees ----------
-  const name = filings.status === 'fulfilled' ? filings.value.name : ctx.entity.name;
-  const listed = filings.status === 'fulfilled' ? filingEvidence(cik, filings.value, ctx.now) : [];
   const amounts: EvidenceItem[] = [];
   let recentQuarters: Quarter[] = [];
   const recentEnough = (pair: ReturnType<typeof yearPair>, limit: number) => (pair && days(pair.end, Number(ctx.now)) <= limit ? pair : null);
   if (revenueFacts.status === 'fulfilled') {
-    const report = listed.find((e) => /\((?:10-Q|10-K|20-F)\)$/.test(e.title))?.url ?? page;
     // The fourth quarter is never reported by itself, so derived quarters stand in.
     const quarters = mergeTags(revenueFacts.value.map(toQuarters));
     const q = pairOfQuarters(quarters);
     const sales = recentEnough(q, MAX_FACT_AGE_DAYS);
     if (sales) recentQuarters = quarters;
     amounts.push(...figureEvidence('sales', sales, 'quarter', 'USD', name, report));
+    if (sales && revenueFacts.value.some((list) => wasRestated(list, sales.end))) amounts.at(-1)!.figure!.restated = true;
     const profit = income.status === 'fulfilled' && income.value.length ? income.value : null;
     if (sales) {
       const own = recentEnough(profit && pairOfQuarters(toQuarters(profit)), MAX_FACT_AGE_DAYS);
@@ -518,8 +631,26 @@ export const edgar: Agent = async (ctx) => {
   }
   // Announcements never change once filed. Results releases can run to megabytes, so those are not kept.
   const text = (url: string, keep: boolean) => ctx.http.text(url, { ...opts, ttlSeconds: keep ? 86_400 : 0, timeoutMs: 8_000, retries: 1 });
-  const items = [...await withQuotes(listed, text, recentQuarters), ...amounts];
+  if (recentQuarters.length > 0 && extras.status === 'fulfilled') {
+    const [backlog, gross, net] = extras.value;
+    const extra = (kind: Figure['kind'], pair: ReturnType<typeof yearPair>) => amounts.push(...figureEvidence(kind, recentEnough(pair, MAX_FACT_AGE_DAYS), 'quarter', 'USD', name, report));
+    extra('backlog', pairOfLevels(toLevels(backlog)));
+    extra('gross_profit', pairOfQuarters(toQuarters(gross)));
+    extra('net_result', pairOfQuarters(toQuarters(net)));
+  }
+  let statement: { of: NonNullable<Release['statement']>; published: number } | null = null;
+  const profitNow = amounts.find((e) => e.figure?.kind === 'operating_profit')?.figure;
+  const [read, inReport] = await Promise.all([
+    withQuotes(listed, text, recentQuarters, name, (of, published) => { if (!statement || published > statement.published) statement = { of, published }; }, profitNow?.value != null && profitNow.prior !== null ? { value: profitNow.value, prior: profitNow.prior } : null),
+    opened,
+  ]);
+  withReport(amounts.find((e) => e.figure?.kind === 'sales'), inReport);
+  const checked = await againstStatement(amounts, statement, async () => {
+    const pretax = await Promise.all(PRETAX_TAGS.map(facts)).catch(() => []);
+    return figureEvidence('pretax_profit', recentEnough(pairOfQuarters(mergeTags(pretax.map(toQuarters))), MAX_FACT_AGE_DAYS), 'quarter', 'USD', name, report);
+  });
+  const items = [...read, ...checked.amounts];
   const examined = (filings.status === 'fulfilled' ? filings.value.filings.recent.form.length : 0)
     + (revenues.status === 'fulfilled' ? revenues.value.flat().length : 0);
-  return output(ctx, found.filter((m) => m !== null), items, errors, examined);
+  return output(ctx, found.filter((m) => m !== null && !(checked.dropped && m.type === 'operating_margin')) as Measurement[], items, errors, examined);
 };

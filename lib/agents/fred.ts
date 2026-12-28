@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { describeError, type Agent, DAY, evidence, isoDate, type Measurement, MIN_HISTORY, output, trailingWindows, windowDays } from './shared';
+import { describeError, type Agent, evidence, isoDate, type Measurement, MIN_HISTORY, output } from './shared';
 import { fetchJson, HttpError, type HttpOptions } from './http';
 
+/** All monthly. FRED also carries series owned by others, such as Moody's, that may not be passed on: check the notes on a series page before adding it. */
 const SERIES = [
-  { id: 'INDPRO', type: 'industrial_output', title: 'Industrial production index', monthly: true },
-  { id: 'BAA10Y', type: 'credit_spread', title: 'Corporate bond spread over 10-year Treasuries', monthly: false },
-  { id: 'JTS540099JOL', type: 'services_job_openings', title: 'Job openings in professional and business services', monthly: true },
+  { id: 'INDPRO', type: 'industrial_output', title: 'Industrial production index' },
+  { id: 'JTS540099JOL', type: 'services_job_openings', title: 'Job openings in professional and business services' },
 ] as const;
 const HISTORY = 12;
 
@@ -55,27 +55,12 @@ export function monthlyMeasurement(type: string, obs: Observation[], url: string
   };
 }
 
-/** Windows end at the newest reading, because daily series arrive a day or more late. */
-export function dailyMeasurement(type: string, obs: Observation[], days: number, url: string): Measurement | null {
-  const newest = obs.at(-1)?.day;
-  if (newest === undefined) return null;
-  const points: Array<{ ts: string; value: number }> = [];
-  for (const w of trailingWindows(newest + DAY, days, HISTORY)) {
-    const inside = obs.filter((o) => o.day >= w.start && o.day < w.end);
-    if (inside.length === 0) break;
-    points.push({ ts: new Date(inside[inside.length - 1].day).toISOString(), value: inside.reduce((s, o) => s + o.value, 0) / inside.length });
-  }
-  if (points.length <= MIN_HISTORY) return null;
-  return { type, value: points[0].value, timestamp: points[0].ts, windowDays: days, url, history: points.slice(1).reverse() };
-}
-
 export const fred: Agent = async (ctx) => {
-  const days = windowDays(ctx.mission.horizon_days);
   const from = `${ctx.now.getUTCFullYear() - 2}-01-01`;
   const results = await Promise.allSettled(SERIES.map(async (s) => {
     const obs = (await fetchSeries(ctx, s.id, from)).filter((o) => o.day <= ctx.now.getTime());
     const url = `https://fred.stlouisfed.org/series/${s.id}`;
-    const m = s.monthly ? monthlyMeasurement(s.type, obs, url) : dailyMeasurement(s.type, obs, days, url);
+    const m = monthlyMeasurement(s.type, obs, url);
     return { s, m, url, examined: obs.length };
   }));
   const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));

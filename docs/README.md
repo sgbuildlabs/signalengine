@@ -1,3 +1,5 @@
+These documents describe the first design. The app has moved on: `README.md` and `PROGRESS.md` say how it works now. To run a pilot, use `pilot.md`.
+
 # Sprint 0 Deliverable Checklist
 
 - [x] docs/architecture.md
@@ -11,6 +13,6 @@
 
 ## Consistency checks
 - [x] Deterministic-number rule preserved
-- [x] Build order mapped to spec ง28
+- [x] Build order mapped to spec ยง28
 - [x] Stack substitutions called out as infra-only adaptations
 - [x] No app scaffolding or app code added

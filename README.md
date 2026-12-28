@@ -1,6 +1,6 @@
 # Signal Engine
 
-Type a name. Get one page: what changed, what it usually means and what to ask, with a link to every source.
+Type a name. Get one page: the point, what to do about it, and the facts behind it, with a link to every source.
 
 It works for a company, an industry or a topic, and for whoever is asking: someone selling, buying, competing, interviewing or just curious. Facts come from free public records. Headlines and figures are picked by fixed rules, never written by a language model.
 
@@ -21,16 +21,35 @@ Copy `.env.example` to `.env.local`. Every setting is optional and explained the
 | Company filings, the most useful source | `SEC_USER_AGENT` with a contact, as the SEC requires |
 | Economic data on a hosted site | `FRED_API_KEY`, [free](https://fred.stlouisfed.org/docs/api/api_key.html). Without it the public download is used, which does not answer every hosting provider (Vercel timed out) |
 | News headlines | `PARALLEL_API_KEY`, from [Parallel](https://platform.parallel.ai): $1 per 1,000 requests, with $5 free a month once a card is on file. Each opened brief uses one or two. Results are never stored on the server, because Parallel's terms do not allow one person's results to be shown to another. Headlines must be clearly about the name and worth knowing, so the list can be short or empty |
+| Web research | The same `PARALLEL_API_KEY`: $0.05 a brief, at most two requests. `RESEARCH_PER_DAY` limits how many a running copy of the server makes in a day (200). |
+| More room at two public records | `LDA_API_KEY` (lobbying) and `OPENFDA_API_KEY` (recalls), both free. Neither is needed |
 | Steadier innovation data | `GITHUB_TOKEN` with no permissions, for a higher limit |
 | Accounts, saved runs, background jobs | the Supabase values and `CRON_SECRET`, then apply `supabase/migrations` |
 | Reading unusual requests with a model instead of rules | `LLM_PROVIDER`, its key, and both model names |
 
-Other live sources (GDELT, Wikimedia, Hacker News, Federal Register, GitHub) need no key. GDELT often refuses hosted servers, so the reader's browser asks it again when nothing else gave headlines.
+All other sources need no key. GDELT often refuses hosted servers, so only the reader's browser asks it, when nothing else gave headlines.
+
+## Sources
+Each brief asks only the ones that fit the name. All are free apart from Parallel.
+
+| For | Asked |
+|---|---|
+| Listed companies | SEC filings, results releases and restructuring plans; how companies in the same field grew (`data/peers.json`) |
+| Any company or organization | US contracts and grants, lobbying reports, clinical trials, recalls (FDA, CPSC, NHTSA), software flaws under attack (CISA), IT firms on site (US Department of Labor), industry figures, Wikipedia |
+| Industries and topics | US contracts, open grants, rules with their dates, mentions in company filings, industry figures, GitHub |
+
+Two files are built ahead of time, so they cost nothing during a brief. Rebuild them each quarter: `scripts/import-peers.py` and `scripts/import-lca.py`.
 
 ## How it works
 `mission + memory -> sources in parallel -> model stack L1 to L6 -> saved run`, then `saved run -> brief` when the page is shown.
 
-`lib/readout/brief.ts` decides what leads the page: each fact gets points for how much it matters and how recent it is. The words are all in `lib/readout/brief-copy.ts`. The scores of the model stack are still worked out and saved, but the page does not show them.
+`lib/readout/brief.ts` turns a run into facts, each with points for how much it matters and how recent it is. `point.ts` joins them:
+
+1. Rival explanations first. Did the number move because of a deal, currency or an extra week? Is it the whole field?
+2. Then one diagnosis from a fixed order, such as "sales fall and it pays for a plan" or "sells more, keeps less".
+3. What is on record is kept apart from our reading, with how sure we are and what would change it.
+
+`steps.ts` says what to do about it for each kind of reader, `topic.ts` does the same for industries and topics, and `records.ts` ranks public records by commitment: money and rules, then work under way, then talk. The scores of the model stack are still worked out and saved, but the page does not show them.
 
 | Folder | Job |
 |---|---|
