@@ -30,8 +30,11 @@ export function partsLine(parts: Parts): string | null {
   const [lead, against] = change > 0 ? [top, low] : [low, top];
   // Something large went the other way, so the total hides two stories.
   if (against.by * change < 0 && Math.abs(against.by) >= 0.25 * Math.abs(change) && Math.abs(against.change) >= 1) return start(change > 0 ? `${lead.name} grew ${pct(lead.change)} while ${against.name} fell ${pct(against.change)}` : `${lead.name} fell ${pct(lead.change)} while ${against.name} grew ${pct(against.change)}`);
-  if (Math.abs(lead.by) >= 0.4 * Math.abs(change) && Math.abs(lead.by) <= 1.05 * Math.abs(change)) return start(change > 0 ? `${lead.name} brought in ${cash(lead.by)} of the ${cash(change)} growth` : `${lead.name} lost ${cash(lead.by)} of the ${cash(change)} that went missing`);
-  if (list.every((p) => p.by * change > 0)) return `${NUMBER[list.length]} parts ${change > 0 ? 'grew' : 'fell'}, ${lead.name} by the most: ${cash(lead.by)}`;
+  // When something else shrank, the gains add up to more than the total, and "of the growth" would mislead.
+  const sameWay = parts.list.map((p) => p.value - p.prior).filter((by) => by * change > 0).reduce((a, b) => a + b, 0);
+  const overshoots = Math.abs(sameWay) > 1.1 * Math.abs(change);
+  if (!overshoots && Math.abs(lead.by) >= 0.4 * Math.abs(change) && Math.abs(lead.by) <= 1.05 * Math.abs(change)) return start(change > 0 ? `${lead.name} brought in ${cash(lead.by)} of the ${cash(change)} growth` : `${lead.name} lost ${cash(lead.by)} of the ${cash(change)} that went missing`);
+  if (!overshoots && list.every((p) => p.by * change > 0)) return `${NUMBER[list.length]} parts ${change > 0 ? 'grew' : 'fell'}, ${lead.name} by the most: ${cash(lead.by)}`;
   return start(`${lead.name} ${change > 0 ? 'grew' : 'fell'} the most, by ${cash(lead.by)}`);
 }
 /** The part that fell most, when the total fell. */
