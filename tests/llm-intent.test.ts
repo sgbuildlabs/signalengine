@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { defaultDimensions, missionSchema, ROLES, TEMPLATES } from '@/lib/catalog/missions';
 import type { Mission, Role } from '@/lib/types/contracts';
 import { parseIntent, parseIntentRules } from '@/lib/llm/intent';
+import { LISTED } from './fixtures/listed-names';
 import type { LLMClient } from '@/lib/llm/llm-client';
 
 type Want = Partial<Omit<Mission, 'selected_dimensions'>>;
@@ -309,4 +310,24 @@ test('what stands around a name is not part of it', () => {
     ['meeting rooms', 'meeting rooms'], ['meeting software', 'meeting software'], ['Calling All Cars', 'Calling All Cars'], ['interview kaiser permanente nurse manager', 'kaiser permanente nurse manager'],
   ];
   for (const [text, target] of cases) assert.equal(parseIntentRules(text, 'client_partner').mission.target, target, text);
+});
+
+test('a full stop after a shortened word or an initial does not end a name', () => {
+  const cases: Array<[string, string]> = [
+    ['Harlow Bros. Media', 'Harlow Bros. Media'], ['harlow bros. media', 'harlow bros. media'], ['Meeting with Harlow Bros. Media tomorrow', 'Harlow Bros. Media'], ['Acme Intl. Foods earnings', 'Acme Intl. Foods'],
+    ['Meeting with St. Aldan Health tomorrow', 'St. Aldan Health'], ['Dr. Alder Labs', 'Dr. Alder Labs'], ['J. K. Alder', 'J. K. Alder'], ['A. K. Alder', 'A. K. Alder'], ['Acme Inc. earnings', 'Acme Inc.'], ['Acme Corp. of America', 'Acme Corp. of America'],
+    // It does end a sentence.
+    ['Meeting with Acme Inc. They are losing clients', 'Acme Inc'], ['Acme Inc. Results matter to us', 'Acme Inc'], ['Selling to Boeing. Sales are down', 'Boeing'], ['Acme Ltd. London', 'Acme Ltd'],
+  ];
+  for (const [text, target] of cases) assert.equal(parseIntentRules(text, 'client_partner').mission.target, target, text);
+});
+test('the everyday names of listed companies are read whole, alone and in a sentence', () => {
+  const bare = (s: string) => s.replace(/^the /i, '').replace(/\.$/, '');
+  for (const name of LISTED.flatMap((row) => row[3])) {
+    for (const text of [name, `Meeting with ${name} tomorrow`, `Interview at ${name}`, `${name} earnings`]) {
+      const { target, target_type } = parseIntentRules(text, 'client_partner').mission;
+      assert.equal(bare(target), bare(name), text);
+      assert.ok(target_type === 'client' || target_type === 'prospect', `${text}: ${target_type}`);
+    }
+  }
 });

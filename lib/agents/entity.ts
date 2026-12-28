@@ -5,6 +5,7 @@ import type { EvidenceMode, ResolvedEntity, TargetType } from '@/lib/types/contr
 import { sentences, shorten } from './filing-text';
 import { fetchJson, HttpError, type HttpClient, type HttpOptions, sleep } from './http';
 import { AgentIssue, coreName, nameTokens, phrase, startsWithTokens } from './shared';
+import { escaped } from './text';
 
 // ---------- SEC ----------
 export const SEC_LIMIT = { max: 5, windowSeconds: 1 };
@@ -26,7 +27,10 @@ const ALSO_KNOWN: Record<string, string> = {
   td: 'Toronto Dominion Bank', bmo: 'Bank of Montreal', aep: 'American Electric Power',
   honeywell: 'Honeywell International', 'ge aerospace': 'General Electric', grainger: 'W.W. Grainger', wabtec: 'Westinghouse Air Brake Technologies', "o'reilly auto parts": 'O Reilly Automotive', "o'reilly automotive": 'O Reilly Automotive',
   lululemon: 'Lululemon Athletica', supermicro: 'Super Micro Computer', instacart: 'Maplebear', spacex: 'Space Exploration Technologies', unity: 'Unity Software', smucker: 'J M Smucker', smuckers: 'J M Smucker', "smucker's": 'J M Smucker',
+  'us bank': 'US Bancorp', 'bny mellon': 'Bank of New York Mellon', 'john deere': 'Deere', "o'reilly": 'O Reilly Automotive', gallagher: 'Arthur J. Gallagher', "levi's": 'Levi Strauss', square: 'Block', raytheon: 'RTX', wtw: 'Willis Towers Watson',
 };
+/** "J.P. Morgan" and "U.S. Bank" are the same names with dots. */
+const alsoKnown = (typed: string): string | undefined => ALSO_KNOWN[typed.toLowerCase()] ?? ALSO_KNOWN[typed.toLowerCase().replace(/\./g, '')];
 /** Letters that mean someone else to almost everybody, although a listed company trades under them. */
 const NOT_THE_TICKER = new Set(['BCG', 'REI', 'LEGO', 'NHS', 'EDF', 'NASA', 'FIFA', 'BBC', 'KPMG', 'PWC', 'EY']);
 /** The file is ordered by company size; beyond this rank a one-word partial match is too likely to be someone else. */
@@ -35,9 +39,12 @@ const GIANT_RANK = 400;
 const farAhead = (rank: number, next: number) => next > rank * 4 + 400;
 /** Words that follow a company's name without being the name: "Ford Motor", "Meta Platforms", "Uber Technologies". */
 const CORPORATE = new Set(['motor', 'motors', 'platforms', 'technologies', 'technology', 'solutions', 'systems', 'international', 'global', 'worldwide', 'communications',
-  'pharmaceuticals', 'therapeutics', 'laboratories', 'industries', 'enterprises', 'brands', 'stores', 'wholesale', 'software', 'services', 'financial']);
+  'pharmaceuticals', 'therapeutics', 'laboratories', 'industries', 'enterprises', 'brands', 'stores', 'wholesale', 'software', 'services', 'financial',
+  // The country it files in: "T-Mobile US".
+  'us', 'usa', 'america', 'americas']);
 /** The same, for telling whether a single word can stand for the whole name. "Home" cannot stand for Home Depot. */
-const DESCRIBES = new Set([...CORPORATE, 'air', 'lines', 'airlines']);
+const DESCRIBES = new Set([...CORPORATE, 'air', 'lines', 'airlines', 'airways']);
+const describes = (rest: string[]) => rest.join(' ').replace(/\bnorth america$/, 'america').split(' ').every((t) => !t || DESCRIBES.has(t));
 
 /** "Emmerson plc", "Equinox Group": whoever writes the legal form names one firm in particular. A web address is not one. */
 const hasLegalForm = (s: string) => { const name = s.replace(/\.com$/i, ''); return nameTokens(`${name} x`).length - 1 > nameTokens(name).length; };
@@ -59,14 +66,14 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
   const marked = target.trim().startsWith('$');
   const ticker = (marked ? /^[A-Z][A-Z.-]{0,5}$/ : /^[A-Z][A-Z.-]{1,5}$/).test(typed) ? rows.find((r) => r.ticker.toUpperCase() === typed.replace('.', '-')) : undefined;
   if (marked) return ticker ? toCompany(ticker, true) : null;
-  const wanted = nameTokens(ALSO_KNOWN[typed.toLowerCase()] ?? target);
+  const wanted = nameTokens(alsoKnown(typed) ?? target);
   if (wanted.length === 0) return null;
   const named = rows.map((row, rank) => ({ row, rank, tokens: nameTokens(row.title) })).filter((r) => startsWithTokens(r.tokens, wanted) && !contradicts(typed, r.row.title));
   // Each company once, at its best rank: preferred shares and bonds are listed again further down.
   const distinct = (list: typeof named) => list.filter((r, i) => list.findIndex((o) => o.row.cik_str === r.row.cik_str) === i);
   const exact = distinct(named.filter((r) => r.tokens.length === wanted.length));
   // "Vertex" is the large Vertex Pharmaceuticals to almost everybody, not the small Vertex, Inc.
-  const giant = exact.length > 0 && !hasLegalForm(typed) ? distinct(named).find((r) => r.tokens.length > wanted.length && r.tokens.slice(wanted.length).every((t) => DESCRIBES.has(t))) : undefined;
+  const giant = exact.length > 0 && !hasLegalForm(typed) ? distinct(named).find((r) => r.tokens.length > wanted.length && describes(r.tokens.slice(wanted.length))) : undefined;
   if (giant && giant.rank < GIANT_RANK && farAhead(giant.rank, exact[0].rank)) return toCompany(firstShareClass(rows, giant.row));
   // Names win over tickers: "HP" is HP Inc, although Helmerich & Payne trades as HP.
   if (exact.length > 0) return toCompany(firstShareClass(rows, exact[0].row));
@@ -77,24 +84,32 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
     // "J.B. Hunt" is registered as "HUNT J B", "VF" as "V F" and "Gaming and Leisure" with an ampersand.
     const key = spelling(typed);
     const same = distinct(rows.map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => r.rank < LARGE_COMPANY_RANK && spelling(r.row.title) === key && !contradicts(typed, r.row.title)));
-    return key.length > 1 && same.length === 1 ? { ...toCompany(firstShareClass(rows, same[0].row)), title: typed } : null;
+    if (key.length > 1 && same.length === 1) return { ...toCompany(firstShareClass(rows, same[0].row)), title: typed };
+    // "Hershey's" is Hershey, if a large company has exactly that name.
+    const owner = /['’]s$/i.test(typed) ? matchCompany(typed.slice(0, -2), rows) : null;
+    return owner && nameTokens(owner.title).join() === nameTokens(typed.slice(0, -2)).join() && rows.findIndex((r) => r.ticker === owner.ticker) < LARGE_COMPANY_RANK ? owner : null;
   }
   // "Toyota" also starts smaller names. One giant far ahead of the rest is the one meant, if the plain name is known to be a company,
   // or if nothing but words like "Platforms" is missing from it.
-  const plain = wellKnown || partial[0].tokens.slice(wanted.length).every((t) => DESCRIBES.has(t));
+  const plain = wellKnown || describes(partial[0].tokens.slice(wanted.length));
   if (partial.length > 1 && !(plain && partial[0].rank < GIANT_RANK && farAhead(partial[0].rank, partial[1].rank))) return null;
   const only = firstShareClass(rows, partial[0].row);
   return wanted.length > 1 || rows.indexOf(only) < LARGE_COMPANY_RANK ? toCompany(only) : null;
 }
-/** The same words in any order, with initials joined. Words like "Transport Services" at the end do not count. */
-function spelling(name: string): string {
-  const words = nameTokens(name.replace(/\s*\/.*$/, '').replace(/&/g, ' ').replace(/\band\b/gi, ' ').replace(/['’]/g, '')).filter((w) => !DESCRIBES.has(w) && w !== 'transport');
+/** The same words in any order, with initials joined. */
+function anyOrder(words: string[]): string {
   const initials = words.filter((w) => w.length === 1).join('');
   return [...words.filter((w) => w.length > 1), ...(initials ? [initials] : [])].sort().join(' ');
 }
+/** Words like "Transport Services" do not count at the end. In front they are the name: "Global Payments" is not "Payments". */
+function spelling(name: string): string {
+  const words = nameTokens(name.replace(/\s*\/.*$/, '').replace(/&/g, ' ').replace(/\band\b/gi, ' ').replace(/['’]/g, ''));
+  while (words.length > 1 && (DESCRIBES.has(words.at(-1)!) || words.at(-1) === 'transport') && words.at(-2) !== 'of') words.pop();
+  return anyOrder(words);
+}
 /** Matched on the first words only, and what is missing says who it is: "Tencent" is not Tencent Music, "Equinox" not Equinox Gold. */
-const isGuess = (typed: string, company: Company) => !company.byTicker && !ALSO_KNOWN[typed.toLowerCase()] && spelling(typed) !== spelling(company.title)
-  && !nameTokens(company.title).slice(nameTokens(typed).length).every((t) => DESCRIBES.has(t));
+const isGuess = (typed: string, company: Company) => !company.byTicker && !alsoKnown(typed) && spelling(typed) !== spelling(company.title)
+  && !describes(nameTokens(company.title).slice(nameTokens(typed).length));
 /** Companies with several share classes appear once per ticker; the main one comes first. */
 const firstShareClass = <T extends { cik_str: number }>(rows: T[], row: T): T => rows.find((r) => r.cik_str === row.cik_str) ?? row;
 
@@ -159,6 +174,8 @@ const LEGAL_FORM = /\b(?:Inc|Incorporated|Ltd|Limited|LLC|LLP|plc|Corp|Corporati
  * Only the thing it is said to be counts, so "a European Union regulation" is not a union.
  */
 function isOrganisation(p: Page): boolean {
+  // "In a race, the peloton is the main group of riders": written small, it is a word and not a name.
+  if (new RegExp(`\\b(?:[Aa]n?|[Tt]he) ${escaped(plainTitle(p.title).toLowerCase())}(?![\\p{L}\\p{N}])`, 'u').test(p.extract ?? '')) return false;
   if (COMPANY_WORDS.test(p.pageprops?.['wikibase-shortdesc'] ?? '')) return true;
   const [, name = '', what = ''] = /^(.*?)\b(?:is|was) an? (.*?)(?=[,.;]|\s(?:that|which|who|of|for|in|on|by|to|from|with|at|based|headquartered|founded|owned|operated|run|established)\b|$)/.exec(summaryOf(p) ?? '') ?? [];
   const last = what.split(' ').slice(-2).join(' ');
@@ -200,7 +217,7 @@ const plainTitle = (title: string) => title.replace(/\s*\([^)]*\)$/, '');
 /** The page carries the registered name as its title or opens with it. "DELTA is a cable operator" is not Delta Air Lines. */
 function isAbout(p: Page, legalName: string): boolean {
   const legal = nameTokens(legalName);
-  if (nameTokens(plainTitle(p.title)).join(' ') === legal.join(' ')) return true;
+  if (anyOrder(nameTokens(plainTitle(p.title))) === anyOrder(legal)) return true;
   const opening = summaryOf(p) ?? '';
   if (!startsWithTokens(nameTokens(opening), legal)) return false;
   // One word is not enough when the name goes on: "Vertex Pharmaceuticals" is not Vertex, Inc., and "Premier Inn" is not Premier, Inc.
@@ -211,6 +228,16 @@ function isAbout(p: Page, legalName: string): boolean {
 const PART_OF = /\b(?:is|are) (?:[^.]{0,80}?\b)?(?:division|subsidiary|business unit|unit|arm|segment|brand) of (?:the )?((?:\p{Lu}[\p{L}\p{N}&'’-]*(?:\.com)?)(?: (?:(?:of|and|&) )?\p{Lu}[\p{L}\p{N}&'’-]*)*)/u;
 /** The company a page says its subject belongs to today. */
 const parentOf = (p: Page): string | null => PART_OF.exec(summaryOf(p) ?? '')?.[1] ?? null;
+/** A name on products, or part of the listed company itself, is no other organisation. */
+const BRAND = /\b(?:is|was|are) (?:an? |the )?(?:[^.,;]{0,40} )?(?:brand names?|trademarks?|trade names?|brands? (?:of|owned by|used by))\b/i;
+/** An organisation that goes by exactly this name, and is neither the listed company nor something of it. */
+function isRival(typed: string, page: FoundPage, legalName: string): boolean {
+  if (!page.title || !(page.direct || nameTokens(plainTitle(page.title)).join(' ') === nameTokens(typed).join(' '))) return false;
+  const [about, legal] = [{ title: page.title, extract: page.description ?? '' }, nameTokens(legalName)];
+  const parent = parentOf(about);
+  return !/\(brand\)$/i.test(page.title) && !BRAND.test(about.extract) && !isAbout(about, legalName)
+    && !` ${nameTokens(about.extract).join(' ')} `.includes(` ${legal.join(' ')} `) && !(parent && startsWithTokens(legal, nameTokens(parent)));
+}
 const isPast = (p: Page) => /\b(?:is|are|was|were)\b/.exec(summaryOf(p) ?? '')?.[0].startsWith('w') ?? false;
 
 /** | separates titles and #<>[]{} are illegal in them; / and : would reach other namespaces or subpages. */
@@ -367,8 +394,9 @@ function canonicalName(typed: string, company: Company, page: FoundPage | null, 
   const wanted = nameTokens(typed);
   const title = page?.title ? coreName(plainTitle(page.title)) : null;
   // "Amazon", but "Trip.com".
-  const plain = title && /\.com\b/i.test(page!.title!) ? coreName(typed) : coreName(typed).replace(/\.com$/i, '');
-  if (!company.byTicker && ALSO_KNOWN[typed.toLowerCase()]) {
+  const core = coreName(typed).replace(/ (?:and|&)$/i, '');
+  const plain = title && /\.com\b/i.test(page!.title!) ? core : core.replace(/\.com$/i, '');
+  if (!company.byTicker && alsoKnown(typed)) {
     const initials = plain.length <= 3 || nameTokens(company.title).map((w) => w[0]).join('').startsWith(plain.toLowerCase());
     return plain === plain.toLowerCase() && initials ? plain.toUpperCase() : cased(plain, [title]);
   }
@@ -379,14 +407,15 @@ function canonicalName(typed: string, company: Company, page: FoundPage | null, 
   if (isShared(legal, company, rows.filter((_, i) => !farAhead(rank, i)))) return written(company.title);
   // A small foreign share is easily mistaken for a private firm of that name.
   if (!company.byTicker && legal.length === 1 && rank >= LARGE_COMPANY_RANK && /^[A-Z]{4}[FY]$/.test(company.ticker) && !hasLegalForm(typed)) return written(company.title);
-  let name = title && startsWithTokens(legal, nameTokens(title)) ? title : full;
+  // Registered as "SCHWAB CHARLES", known as Charles Schwab.
+  let name = title && (startsWithTokens(legal, nameTokens(title)) || anyOrder(legal) === anyOrder(nameTokens(title))) ? title : full;
   if (!company.byTicker && startsWithTokens(legal, wanted)) {
     const own = cased(plain, [title, full]);
     const rest = legal.slice(wanted.length);
     // "Chipotle" is enough; "Delta" is a letter, a river mouth and an airline.
     if (rest.length > 0 && isShared(wanted, company, rows)) name = full;
     else if (page?.direct || rest.every((t) => CORPORATE.has(t))) name = own;
-    else if (!title) name = [own, ...full.split(' ').slice(wanted.length)].join(' ');
+    else if (!title) name = full.replace(/\./g, '').startsWith(own.replace(/\./g, '')) ? full : [own, ...full.split(' ').slice(wanted.length)].join(' ');
   }
   // Headlines say "Ford", not "Ford Motor". But "General" would not lead back to General Motors, and "Republic" is not what anyone calls Republic Services.
   for (let words = name.split(' '); words.length > 1 && /^(?:motors?|platforms)$/i.test(words.at(-1)!);) {
@@ -431,10 +460,16 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
     // Somebody else may go by exactly this name.
     let answered = true;
     const own = await findWikipediaPage(typed, targetType, http, signal).catch(() => { answered = false; return null; });
-    const theirs = own?.title && (own.direct || nameTokens(plainTitle(own.title)).join(' ') === nameTokens(typed).join(' ')) && !isAbout({ title: own.title, extract: own.description ?? '' }, company.title);
-    if (own?.topic || theirs) { company = null; page = own; }
+    const rank = rows.findIndex((r) => r.cik_str === Number(company!.cik));
+    // An everyday word or a subject is no rival for a large company: a company was asked for.
+    const subject = own?.topic && (rank >= LARGE_COMPANY_RANK || SUBJECT.test(typed));
+    if (own && (subject || isRival(typed, own, company.title))) {
+      if (!subject && rank < LARGE_COMPANY_RANK) entity.maybe = displayName(company.title);
+      company = null;
+      page = own;
+    }
     // Nobody could say. Another firm's figures are worse than none, unless it is large enough to be the one meant.
-    else if (!answered && rows.findIndex((r) => r.cik_str === Number(company!.cik)) >= GIANT_RANK) { entity.maybe = displayName(company.title); company = null; }
+    else if (!answered && rank >= GIANT_RANK) { entity.maybe = displayName(company.title); company = null; }
   }
   page ??= await lookUp();
   if (!company && page?.title) {
