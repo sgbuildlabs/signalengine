@@ -27,6 +27,8 @@ const QUARTERS = 6;
 const STILL = 0.5;
 const toneOf = (v: number): Tone => (Math.abs(v) < STILL ? 'ask' : v > 0 ? 'good' : 'hard');
 const change = (now: number, before: number) => (before > 0 ? (now / before - 1) * 100 : null);
+/** Room for a few letters only. The table has it in full. */
+const short = (v: number) => (v >= 1000 ? '>10×' : signed(v));
 const cash = (n: number, currency: string) => `${n < 0 ? '−' : '+'}${money(Math.abs(n), currency)}`;
 
 function byParts(k: Known, parent: string, id: Diagnosis | null, sales: Fact, summary: string): Exhibit | null {
@@ -63,7 +65,7 @@ function byQuarter(points: HistoryPoint[], opts: { title: string; note: string; 
   const when = (p: HistoryPoint) => new Date(p.ts).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
   return {
     form: 'time', title: opts.title, note: opts.note,
-    bars: points.map((p) => ({ label: when(p), value: p.value, text: [last, yearAgo, far].includes(p) ? opts.say(p.value) : null, tone: p === last ? opts.tone(p.value, yearAgo.value) : 'past', full: `Quarter to ${monthYear(p.ts)}: ${opts.say(p.value)}` })),
+    bars: points.map((p) => ({ label: when(p), value: p.value, text: [last, yearAgo, far].includes(p) ? (p.value >= 1000 ? short(p.value) : opts.say(p.value)) : null, tone: p === last ? opts.tone(p.value, yearAgo.value) : 'past', full: `Quarter to ${monthYear(p.ts)}: ${opts.say(p.value)}` })),
     table: { head: ['Quarter to', opts.unit], rows: points.map((p) => [monthYear(p.ts), opts.say(p.value)]) },
     source: { label: opts.source.source, url: opts.source.url, date: opts.source.published }, stands: opts.stands,
   };
@@ -71,6 +73,16 @@ function byQuarter(points: HistoryPoint[], opts: { title: string; note: string; 
 
 /** A point is worked out, so only its own page can have a chart. `summary` is the line above it, which it must not repeat. */
 export function exhibitOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string): Exhibit | null {
+  const x = chartOf(r, id, k, facts, summary);
+  const hidden = x && facts.find((f) => f.id === x.stands);
+  if (!x || !hidden) return x;
+  // The card it replaces may hold a warning. It moves under the title.
+  const middle = hidden.kind === 'peers' && k.peers ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
+  const slowing = / ((?:A year ago it was growing|The quarter before, it grew) .*)$/.exec(hidden.detail ?? '')?.[1];
+  const extra = [middle, slowing, hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t));
+  return { ...x, note: [x.note, ...extra].join(' ') };
+}
+function chartOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string): Exhibit | null {
   const sales = facts.find((f) => f.id === 'sales');
   if (!sales || !k.sales || id === 'trouble' || id === 'new_owner') return null;
   const split = byParts(k, r.entity.parent ?? 'the company', id, sales, summary);
@@ -99,7 +111,7 @@ export function exhibitOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: F
     const all = [{ name: k.name, value: own }, ...list.slice(0, 5)].sort((a, b) => b.value - a.value);
     return {
       form: 'rows', title: `${k.name} ${grew(own)}. ${rivalLine(k)!}`, note: 'Sales growth on a year earlier, in the last quarter most of them have reported. The largest in its field, then the fastest.',
-      bars: all.map((x) => ({ label: x.name, value: x.value, text: signed(x.value), tone: x.name === k.name ? toneOf(own) : 'past', full: `${x.name}: ${signed(x.value)}` })),
+      bars: all.map((x) => ({ label: x.name, value: x.value, text: short(x.value), tone: x.name === k.name ? toneOf(own) : 'past', full: `${x.name}: ${signed(x.value)}` })),
       table: { head: ['Company', 'Sales growth'], rows: all.map((x) => [x.name, signed(x.value)]) }, source: { label: field.source, url: field.url, date: field.published }, stands: field.id,
     };
   }
@@ -115,9 +127,11 @@ export function triggerOf(id: Diagnosis, k: Known): string | null {
   if (k.margins && k.margins[1] > 0 && (id === 'thin' || (id === 'grow' && k.kept === 'more' && s.change < 5)) && k.kept) return `${k.name} keeps ${id === 'thin' ? 'more' : 'less'} than ${k.margins[1].toFixed(1)} cents of each dollar again (now ${k.margins[0].toFixed(1)}).`;
   if (id === 'thin' && k.costs !== null) return `Sales grow faster than costs again (now ${pct(s.change)} against ${pct(k.costs)}).`;
   if (id === 'lag' && k.peers) return `Growth passes the ${pct(k.peers.median)} of the middle company in its field (now ${signed(k.peers.own)}).`;
-  if (['shrink', 'shrink_plan', 'steady', 'loss'].includes(id) && s.value && s.prior && s.change < 1) return `Sales for a quarter pass ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;
-  if (id === 'recount' && k.like) return `Growth ${midSentence(k.like.words)} falls below zero (now ${signed(k.like.change)}).`;
-  if (s.yearAgo !== null && Math.abs(s.yearAgo - s.change) >= 0.5 && s.yearAgo > 0) return `Growth ${s.change > s.yearAgo ? 'drops back below' : 'gets back above'} the ${pct(s.yearAgo)} of a year ago (now ${signed(s.change)}).`;
-  if (s.change >= 1 && s.value && s.prior) return `Sales for a quarter drop below ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;
+  const span = s.period === 'year' ? 'a year' : 'a quarter';
+  if (['shrink', 'shrink_plan', 'steady', 'loss'].includes(id) && s.value && s.prior && s.change < 0) return `Sales for ${span} pass ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;
+  if (id === 'recount' && k.like) return `Growth ${midSentence(k.like.words)} ${k.like.change < 0 ? 'rises above' : 'falls below'} zero (now ${signed(k.like.change)}).`;
+  // Growth that got better would only make the reading stronger.
+  if (s.yearAgo !== null && s.change - s.yearAgo >= 0.5 && s.yearAgo > 0) return `Growth drops back below the ${pct(s.yearAgo)} of a year ago (now ${signed(s.change)}).`;
+  if (s.change >= 0 && s.value && s.prior && s.value > s.prior) return `Sales for ${span} drop below ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;
   return null;
 }

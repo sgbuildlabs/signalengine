@@ -13,10 +13,13 @@ const NUMBER = ['', '', 'Both', 'All three', 'All four', 'All five', 'All six', 
 /** Where a change came from: "US down 14%, China down 7.9%, everywhere else up 32%". Null when no part stands out. */
 export function partsLine(parts: Parts): string | null {
   if (parts.own) return null;
-  const list = parts.list.filter((p) => p.name !== REST && p.prior > 0).map((p) => ({ name: said(parts, p.name), by: p.value - p.prior, change: (p.value / p.prior - 1) * 100 }));
-  if (list.length < 2) return null;
   const change = parts.total - parts.before;
   const cash = (n: number) => money(Math.abs(n), parts.currency);
+  // A part with no sales a year earlier has no percentage, but it can be most of the story.
+  const added = parts.list.filter((p) => p.name !== REST && p.prior <= 0 && p.value >= 0.1 * Math.abs(change)).sort((a, b) => b.value - a.value)[0];
+  if (added) return change > 0 && added.value >= 0.4 * change && added.value <= 1.05 * change ? `${start(said(parts, added.name))} brought in ${cash(added.value)} of the ${cash(change)} growth` : null;
+  const list = parts.list.filter((p) => p.name !== REST && p.prior > 0).map((p) => ({ name: said(parts, p.name), by: p.value - p.prior, change: (p.value / p.prior - 1) * 100 }));
+  if (list.length < 2) return null;
   const [top, low] = [list.reduce((a, b) => (b.by > a.by ? b : a)), list.reduce((a, b) => (b.by < a.by ? b : a))];
   const moved = (p: typeof top) => (Math.abs(p.change) < 0.5 ? 'flat' : `${p.change < 0 ? 'down' : 'up'} ${pct(p.change)}`);
   if (Math.abs(change) < 0.01 * parts.before) {
@@ -28,7 +31,7 @@ export function partsLine(parts: Parts): string | null {
   // Something large went the other way, so the total hides two stories.
   if (against.by * change < 0 && Math.abs(against.by) >= 0.25 * Math.abs(change) && Math.abs(against.change) >= 1) return start(change > 0 ? `${lead.name} grew ${pct(lead.change)} while ${against.name} fell ${pct(against.change)}` : `${lead.name} fell ${pct(lead.change)} while ${against.name} grew ${pct(against.change)}`);
   if (Math.abs(lead.by) >= 0.4 * Math.abs(change) && Math.abs(lead.by) <= 1.05 * Math.abs(change)) return start(change > 0 ? `${lead.name} brought in ${cash(lead.by)} of the ${cash(change)} growth` : `${lead.name} lost ${cash(lead.by)} of the ${cash(change)} that went missing`);
-  if (list.every((p) => p.by * change > 0)) return `${NUMBER[list.length]} parts ${change > 0 ? 'grew' : 'fell'}, ${lead.name} by the most: ${pct(lead.change)}`;
+  if (list.every((p) => p.by * change > 0)) return `${NUMBER[list.length]} parts ${change > 0 ? 'grew' : 'fell'}, ${lead.name} by the most: ${cash(lead.by)}`;
   return start(`${lead.name} ${change > 0 ? 'grew' : 'fell'} the most, by ${cash(lead.by)}`);
 }
 /** The part that fell most, when the total fell. */
@@ -48,16 +51,19 @@ export function onceLine(once: OneOff[], value: number, prior: number, currency:
   const others = once.filter((o) => o.what !== 'bought');
   const clean = grewText(withoutOnce(value, prior, once), 'sales');
   const lines: string[] = [];
-  if (bought.length) lines.push(`${bought.map((o) => o.name).join(' and ')}, which ${division ? 'its parent' : 'it'} bought, added ${money(bought.reduce((n, o) => n + o.amount, 0), currency)}.`);
+  if (bought.length) {
+    const [who, amount] = [`${bought.map((o) => o.name).join(' and ')}, which ${division ? 'its parent' : 'it'} bought,`, money(bought.reduce((n, o) => n + o.amount, 0), currency)];
+    lines.push(bought.some((o) => o.mainly) ? `${who} is the main reason for ${amount} of added sales.` : `${who} added ${amount}.`);
+  }
   if (others.length) {
     const amount = others.reduce((n, o) => n + o.amount, 0);
     const what = [others.some((o) => o.what === 'credits') && 'credits it took back', others.some((o) => o.what === 'refund') && (amount < 0 ? 'duty refunds owed to customers' : 'duty refunds')].filter(Boolean).join(' and ');
     lines.push(`${start(what)} ${amount < 0 ? 'cut' : 'added'} ${amount < 0 ? `sales by ${money(-amount, currency)}` : `${money(amount, currency)} to sales`}.`);
   }
-  return `${lines.join(' ')} Without ${once.length === 1 && bought.length ? 'it' : 'them'}, ${clean} (our arithmetic).`;
+  return `${lines.join(' ')} Without ${once.length > 1 || others.length ? 'them' : bought[0].mainly ? 'that amount' : 'it'}, ${clean} (our arithmetic).`;
 }
 
-export interface Deal { what: 'bought' | 'left'; name: string | null; /** The day it closed, as the filing gives it. */ date: string; url: string }
+export interface Deal { what: 'bought' | 'left'; name: string | null; /** The day it closed, as the filing gives it. */ date: string | null; url: string }
 const PROPER = String.raw`[A-Z][\w&’'-]*(?:\.(?=[A-Z]))?(?:,? (?:(?:and|&|of) )?[A-Z][\w&’'-]*){0,4}`;
 const NO_NAME = /^(?:The |Company|Merger|Separation|Spin-?Off|Distribution|Transaction|Agreement|Registrant|Closing|Parent|Business|Purchase|Securities|Common|Shares?)\b/i;
 /** Which business came or went, from the sentence that says the deal closed. */

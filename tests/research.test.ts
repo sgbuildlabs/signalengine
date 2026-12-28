@@ -32,6 +32,12 @@ test('a finding is kept only with the page that stands behind it', () => {
   assert.deepEqual(r.findings.map((f) => [f.title, f.sources[0].url]), [['Q3 revenue $7.023B, up 2.6%', 'https://www.example0.com/page'], ['FCC delays the “copper” shutdown', 'https://www.example1.com/page']]);
   assert.deepEqual(r.actions.map((x) => x.reader), ['anyone', 'sell']);
 });
+test('a step with a figure that no finding has is dropped, also when the headline or the reason gives it', () => {
+  const step = (text: string) => ({ reader: 'anyone', label: 'Ask', text });
+  const texts = ['Ask what drove the 2.6%.', 'Ask about the 2.9% card rate.', 'Ask about the 41 sites.', 'Ask again after January 29, 2027.'];
+  const r = readResearch(reply({ ...answer, why: 'It has 41 sites.', headline: 'It has 41 sites', actions: texts.map(step) }, [0, 1]), NOW)!;
+  assert.deepEqual(r.actions.map((x) => x.text), [texts[0], texts[3]]);
+});
 test('a citation that spans the whole reply does not put its page under every finding', () => {
   const r = reply(answer, [0, 1]);
   const { text, annotations } = r.output[1].content![0];

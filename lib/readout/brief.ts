@@ -694,10 +694,15 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   /** The SEC knows a registered company, even when it holds nothing we can use. */
   const knownThere = (id: SourceId) => id === 'EDGAR' && isRegistered(r);
   return {
-    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, steps, exhibit, stepsTitle: point && !leads && goal === 'general' ? 'Our read' : 'Do this', older: r.evidence_mode === 'live' && !person && !topic && (r.rules ?? 1) < RULES, sure: found?.sure ?? null, signs: found?.signs ?? [], study: study ? (leads ? 'leads' : 'adds') : null, web: leads ? [] : web, asked: r.mission.question && r.mission.question.toLowerCase() !== name.toLowerCase() ? r.mission.question : null, parent: r.entity.parent ?? null, outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
+    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, steps, exhibit, stepsTitle: point && !leads && goal === 'general' ? 'Our read' : 'Do this', older: r.evidence_mode === 'live' && !person && !topic && !!(r.entity.cik || r.entity.parent) && (r.rules ?? 1) < RULES, sure: found?.sure ?? null, signs: found?.signs ?? [], study: study ? (leads ? 'leads' : 'adds') : null, web: leads ? [] : web, asked: r.mission.question && r.mission.question.toLowerCase() !== name.toLowerCase() ? r.mission.question : null, parent: r.entity.parent ?? null, outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
     filing: noFigures && newest ? { ...line(newest), text: newest.title.replace(/^.*?: /, '') } : null,
     recheck: !notConnected(r) && ((coverage === 'unanswered' && !leads) || failed.some((id) => id === 'EDGAR' || (id === 'WIKIMEDIA' && !about?.text) || (id === 'USASPENDING' && !topic) || (topic && !leads && TOPIC_SOURCES.includes(id)))),
     sources: { tooShort, used: answered.filter(uses), other: [...answered.filter((id) => !uses(id)), ...nothing.filter(knownThere)], empty: nothing.filter((id) => !knownThere(id) && id !== 'SECTOR'), failed, noIndustry: nothing.includes('SECTOR') },
     newsUrl: `https://news.google.com/search?${new URLSearchParams({ q: `"${name}" when:30d` })}`,
   };
 }
+
+/** How many names a card lists. */
+export const MOST_NAMES = 5;
+/** The chart shows one of the facts, unless that would leave no card at all. The page and the copy show the same. */
+export const shownFacts = (b: Pick<Brief, 'changes' | 'exhibit'>): Fact[] => (b.changes.length < 2 ? b.changes : b.changes.filter((f) => f.id !== b.exhibit?.stands));

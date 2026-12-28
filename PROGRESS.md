@@ -123,6 +123,21 @@ Two searches by the owner came back empty: "Verizon Business" and "Safety and ri
 - Kept only in the reader's browser, because Parallel's terms do not allow one person's results to be stored and shown to another. With accounts on, a study lasts as long as the page is open.
 - This replaces the M19 decision that all wording comes from fixed rules.
 
+## M21: say why, and show it (releases 1 and 2 of the red-team plan)
+A review in the style of two consulting firms found causes nobody had stated, "we could not read why" next to a stored reason, and no chart. Nothing here adds to the cost of a run.
+- Causes come only from what a company wrote or filed. Gone: "what wins customers comes first" and "cost, not demand". A field without its size-weighted figure gives no verdict.
+- New from the filings (`lib/agents/report-facts.ts`, `edgar.ts`): the split by division, region or product; one-time amounts with a stated dollar size; signed work still to be delivered; visits and spend per visit; purchases and sales for a year instead of half. The report is read for at most 10 seconds. When it cannot be read, the page is simply without it.
+- A split is used only when it adds up to the sales on the page. A division (Verizon Business) gets its figures from its parent's report.
+- Study steps lose their place when a figure in them is in no finding. Amounts, percentages, dates and plain numbers only back their own kind, with rounding allowed. On the saved runs: 4 of 39 steps.
+- "How sure we are" is two grades: the facts, and our reading. A reading only we make is never better than Fair.
+- One chart under the headline (`lib/readout/exhibit.ts`): the split, else margin or growth over six quarters, else named rivals, else none. It takes the place of the card with the same fact, and its figures stand below as a table.
+- Page order: headline, chart, steps, up to three facts, how sure and when to look again, up to three web findings. The rest is folded.
+- Briefs saved before this say so (`lib/catalog/rules.ts`). Raise `RULES` when a run starts to collect something new.
+- A one-time amount counts only when its sentence names this quarter, and a purchase only when it closed in it. For a division, everything the bought business added counts, or nothing: Verizon Business is down about 2.3% without Frontier, not 1.3%.
+- Five reviewers read the change and confirmed about 30 defects. All fixed, with tests. Of 16 lines broken on purpose, the tests catch 16.
+- Still above the target of 330 words a page: 365 on average over 11 pages, 433 at most (Boeing).
+- Checked against the filed reports of Tesla, Boeing, SpaceX and Verizon. Not checked: splits for Honeywell, Pfizer, Target, Lockheed Martin and JPMorgan, because the SEC file server refuses this workspace.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.

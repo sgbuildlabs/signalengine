@@ -100,12 +100,36 @@ const clean = (v: string, most: number) => {
 };
 const dayOf = (v: string) => (/^\d{4}-\d\d-\d\d$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v) ? v : null);
 
-const NUMBER = /\$?\d[\d,]*(?:\.\d+)?%?/g;
-/** The figures in a step that no finding has. A date counts when its day and year do. */
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, billion: 1e9, t: 1e12, trillion: 1e12 };
+const DAY_OF = new RegExp(String.raw`\b(${MONTHS.map((m) => `${m.slice(0, 3)}(?:${m.slice(3)})?`).join('|')})\.? (\d{1,2})\b(?:,? (20\d\d))?`, 'gi');
+interface Told { kind: '$' | '%' | 'n' | 'day' | 'quarter'; value: number; /** Half of the last digit given: "$21 billion" stands for $20.5 to $21.5 billion. */ off: number; as: string }
+/** Every figure in a text with what it counts, so that 5% is not backed by $5 billion or by March 5. */
+function figuresIn(text: string): Told[] {
+  const out: Told[] = [];
+  let rest = text.replace(DAY_OF, (as, month: string, day: string, year?: string) => {
+    out.push({ kind: 'day', value: MONTHS.findIndex((m) => m.startsWith(month.slice(0, 3).toLowerCase())) * 100 + Number(day), off: 0, as });
+    return year ? ` ${year} ` : ' ';
+  });
+  rest = rest.replace(/\bQ([1-4])\b|\b(first|second|third|fourth)[- ]quarter\b/gi, (as, n?: string, word?: string) => { out.push({ kind: 'quarter', value: n ? Number(n) : ['first', 'second', 'third', 'fourth'].indexOf(word!.toLowerCase()) + 1, off: 0, as }); return ' '; });
+  // In "$3 to $5 billion" both are billions.
+  rest = rest.replace(/(\$?\d[\d,.]*)(\s?(?:to|and|-|–)\s?\$?\d[\d,.]*)\s?(thousand|million|billion|trillion|%|percent)\b/gi, (_, a: string, b: string, unit: string) => `${a} ${unit}${b} ${unit}`);
+  for (const m of rest.matchAll(/(\$\s?)?(\d[\d,]*(?:\.\d+)?)(?:\s?(%|percent\b)|\s?(thousand|million|billion|trillion)\b|([KMBT])\b)?/gi)) {
+    const digits = m[2].replace(/,/g, '');
+    const scale = SCALE[(m[4] ?? m[5] ?? '').toLowerCase()] ?? 1;
+    const loose = m[1] || m[3] || scale > 1;
+    out.push({ kind: m[1] ? '$' : m[3] ? '%' : 'n', value: Number(digits) * scale, off: loose ? 0.5 * scale * 10 ** -(digits.split('.')[1]?.length ?? 0) : 0, as: m[0].trim() });
+  }
+  for (const m of rest.matchAll(new RegExp(`\\b(${WORDS.join('|')})\\b`, 'gi'))) out.push({ kind: 'n', value: WORDS.indexOf(m[1].toLowerCase()), off: 0, as: '' });
+  return out;
+}
+/** Names of forms and grades and "the next 12 months" are not claims. */
+const NO_CLAIM = /\b(?:10-[KQ]|8-K|20-F|6-K|S-1)\b|\b(?:level|tier) \d\b|\b(?:next|last|past|coming) \d+ (?:days|weeks|months|quarters|years)\b/gi;
+/** The figures in a step that no finding has. */
 export function strangeFigures(step: string, known: string): string[] {
-  const plain = (v: string) => v.replace(/[$,%]/g, '');
-  const have = new Set((known.match(NUMBER) ?? []).map(plain));
-  return (step.match(NUMBER) ?? []).filter((n) => !have.has(plain(n)));
+  const have = figuresIn(known);
+  return figuresIn(step.replace(NO_CLAIM, ' ')).filter((f) => f.as && !have.some((h) => h.kind === f.kind && Math.abs(h.value - f.value) <= f.off * 1.000001)).map((f) => f.as);
 }
 
 /** Keeps what a page stands behind. A finding without a link, a date that has passed and a study of a private person are dropped. */
@@ -159,9 +183,11 @@ export function readResearch(reply: unknown, now: Date): Research | null {
     if (sources.length === 0 || !date || guessed || date <= today || Date.parse(date) - Number(now) > 730 * DAY) return [];
     return [{ text: clean(w.text, 200).replace(/\.$/, ''), date, url: sources[0].url }];
   }).sort((x, y) => x.date.localeCompare(y.date)).slice(0, 3);
-  const spelled = (iso: string) => `${iso} ${new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`;
+  const spelled = (iso: string) => `${new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`;
+  /** A docket or order number often stands only in the address of the page. */
+  const caseIn = (url: string) => (url.match(/(?<!\d)\d{4,}(?!\d)/g) ?? []).join(' . ');
   // The headline and the reason have no source of their own, so a figure only they give does not count.
-  const known = [...findings.flatMap((f) => [f.title, f.detail, f.date ? spelled(f.date) : '']), ...watch.flatMap((w) => [w.text, spelled(w.date)])].join(' ');
+  const known = [...findings.flatMap((f) => [f.title, f.detail, f.date ? spelled(f.date) : '']), ...watch.flatMap((w) => [w.text, spelled(w.date)]), ...[...findings.flatMap((f) => f.sources.map((x) => x.url)), ...watch.map((w) => w.url)].map(caseIn)].join(' . ');
   return {
     headline: clean(a.data.headline, 160).replace(/\.$/, ''), why: clean(a.data.why, 420), findings, watch, unknown: clean(a.data.unknown, 260), made_at: now.toISOString(),
     actions: a.data.actions.flatMap((x) => {

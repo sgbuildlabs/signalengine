@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isCompany } from '@/lib/catalog/sources';
-import type { EvidenceItem, Figure, HistoryPoint, OneOff } from '@/lib/types/contracts';
+import type { EvidenceItem, Figure, HistoryPoint } from '@/lib/types/contracts';
 import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
 import { htmlToText, itemQuote, pickRelease } from './filing-text';
 import { fetchJson, type HttpClient, HttpError, type HttpOptions } from './http';
@@ -346,7 +346,7 @@ async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boole
       // A total that cannot be this company's quarter means the release was misread, so none of it is used.
       if (sales && !plausible(sales.value ?? amountIn(sales.quote), quarters.at(-1)?.value ?? null)) return e;
       if (statement) onStatement?.(statement, published);
-      const [traffic, oneOffs, adjusted] = [trafficIn(words), oneOffsIn(words).filter((o) => o.on === 'profit'), profit ? adjustedProfit(words, profit.value, profit.prior) : null];
+      const [traffic, oneOffs, adjusted] = [trafficIn(words), oneOffsIn(words, null).filter((o) => o.on === 'profit'), profit ? adjustedProfit(words, profit.value, profit.prior) : null];
       if (!sales && said.length === 0 && !traffic) return e;
       const read = { ...e, url: folder + encodeURIComponent(file), ...(said.length > 0 && { said }), ...(traffic && { traffic }), ...(oneOffs.length > 0 && { one_offs: oneOffs }), ...(adjusted && { adjusted }) };
       if (!sales) return read;
@@ -474,22 +474,14 @@ type Report = ReturnType<typeof partsInReport> & { words: string };
 /** Reports run to megabytes. A brief stands without what is in them, so nobody waits long and nothing is reported as missing. */
 const readReport = (http: HttpClient, url: string, opts: HttpOptions): Promise<Report | null> => http.text(url, { ...opts, ttlSeconds: 0, timeoutMs: 10_000, retries: 0 })
   .then((html) => ({ ...partsInReport(html), words: htmlToText(html) })).catch(() => null);
-/** Only sentences about this quarter: a report also tells what came once a year ago. */
-function oneOffsOf(found: OneOff[], end: string): OneOff[] {
-  const written = new Date(`${end}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  return found.filter((o) => { const first = /(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, 20\d\d/.exec(o.text)?.[0]; return !first || first === written; });
-}
 /** Puts the split and the one-time amounts on the sales figure, when the report is about the same period. */
-function withReport(sales: EvidenceItem | undefined, report: Report | null, filings: EvidenceItem[]): void {
+function withReport(sales: EvidenceItem | undefined, report: Report | null): void {
   const f = sales?.figure;
   if (!sales || !f || !report || f.value === null || !f.end) return;
   const parts = chooseParts(report.sets.filter((p) => p.end === f.end && p.period === f.period && p.currency === f.currency && Math.abs(p.total / f.value! - 1) <= 0.01));
   if (parts) sales.parts = parts;
   if (f.period !== 'quarter') return;
-  const start = Date.parse(f.end) - 95 * DAY;
-  // A business bought before the quarter began was in it from the first day, and may have been in the year before too.
-  const boughtNow = filings.some((e) => e.event === '2.01' && Date.parse(e.published_at ?? '') >= start);
-  const once = oneOffsOf(oneOffsIn(report.words), f.end).filter((o) => o.on === 'sales' && (o.what !== 'bought' || boughtNow) && Math.abs(o.amount) < f.value!);
+  const once = oneOffsIn(report.words, f.end).filter((o) => o.on === 'sales' && Math.abs(o.amount) < f.value!);
   if (once.length > 0) sales.one_offs = once;
 }
 
@@ -505,8 +497,8 @@ async function divisionEvidence(ctx: Parameters<Agent>[0], parent: string, opts:
   if (!listed || !report || !parts || !own || days(Date.parse(parts.end), Number(ctx.now)) > (parts.period === 'year' ? MAX_YEAR_AGE_DAYS : MAX_FACT_AGE_DAYS)) return [];
   const pair = (p: { value: number; prior: number }) => ({ ...p, end: Date.parse(parts.end) });
   const [sales] = figureEvidence('sales', pair(own), parts.period, parts.currency, own.name, listed.url);
-  const bought = parts.period === 'quarter' ? oneOffsOf([boughtInDivision(report.words, own.name)].filter((o) => o !== null), parts.end) : [];
-  const profit = report.profits[own.name];
+  const bought = parts.period === 'quarter' ? [boughtInDivision(report.words, own.name, parts.end)].filter((o) => o !== null) : [];
+  const profit = parts.by === 'segment' ? report.profits[own.name] : undefined;
   return [{ ...sales, parts, ...(bought.length > 0 && { one_offs: bought }) }, ...(profit ? figureEvidence('operating_profit', pair(profit), parts.period, parts.currency, own.name, listed.url) : []), listed];
 }
 
@@ -652,7 +644,7 @@ export const edgar: Agent = async (ctx) => {
     withQuotes(listed, text, recentQuarters, name, (of, published) => { if (!statement || published > statement.published) statement = { of, published }; }, profitNow?.value != null && profitNow.prior !== null ? { value: profitNow.value, prior: profitNow.prior } : null),
     opened,
   ]);
-  withReport(amounts.find((e) => e.figure?.kind === 'sales'), inReport, read);
+  withReport(amounts.find((e) => e.figure?.kind === 'sales'), inReport);
   const checked = await againstStatement(amounts, statement, async () => {
     const pretax = await Promise.all(PRETAX_TAGS.map(facts)).catch(() => []);
     return figureEvidence('pretax_profit', recentEnough(pairOfQuarters(mergeTags(pretax.map(toQuarters))), MAX_FACT_AGE_DAYS), 'quarter', 'USD', name, report);

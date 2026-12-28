@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { SOURCES } from '@/lib/catalog/sources';
 import { shorten } from '@/lib/agents/filing-text';
-import { buildBrief, type Fact } from '@/lib/readout/brief';
+import { buildBrief, type Fact, MOST_NAMES, shownFacts } from '@/lib/readout/brief';
 import { type Goal, GOALS } from '@/lib/readout/brief-copy';
 import { briefToMarkdown } from '@/lib/readout/markdown';
 import type { RunRecord } from '@/lib/types/contracts';
@@ -32,7 +32,7 @@ function Quote({ text }: { text: string }) {
 }
 /** Who or what is behind a count, so it can be followed up. */
 function Names({ fact }: { fact: Fact }) {
-  return <ul className="names">{fact.names!.slice(0, 5).map((n) => <li key={n.name + n.note}>{n.url && /^https:/.test(n.url) ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.name}<span className="sr"> (opens in a new tab)</span></a> : n.name}{n.note && <span> {n.note}</span>}</li>)}</ul>;
+  return <ul className="names">{fact.names!.slice(0, MOST_NAMES).map((n) => <li key={n.name + n.note}>{n.url && /^https:/.test(n.url) ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.name}<span className="sr"> (opens in a new tab)</span></a> : n.name}{n.note && <span> {n.note}</span>}</li>)}</ul>;
 }
 
 /** Counts are the same news when only the day they were counted on has moved. */
@@ -67,8 +67,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   /** Nothing from the records to lead with, so the news does. */
   const newsLeads = brief.changes.length === 0;
   const live = record.evidence_mode === 'live';
-  /** The chart shows one of the facts, unless that would leave no card at all. */
-  const cards = brief.changes.filter((f) => f.id !== brief.exhibit?.stands || brief.changes.length < 2);
+  const cards = shownFacts(brief);
   const rest = [...cards.slice(SHOWN), ...brief.web.slice(SHOWN)];
   const more = brief.more.filter((f) => f.points > 0);
   async function copy() {
@@ -116,12 +115,13 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
       </header>
       {brief.exhibit && <ExhibitChart x={brief.exhibit} />}</div>
 
-      {brief.steps.length > 0 && <aside className="questions" aria-labelledby="steps">
+      {(brief.steps.length > 0 || brief.study === 'leads') && <aside className="questions" aria-labelledby="steps">
         <h2 id="steps">{brief.stepsTitle}</h2>
         {!topic && (
           <label className="goal no-print">I am <select value={goal} onChange={(e) => { onGoal(e.target.value as Goal); setChosen(true); }}>{(Object.keys(GOALS) as Goal[]).map((g) => <option key={g} value={g}>{GOALS[g].toLowerCase()}</option>)}</select></label>
         )}
         {!topic && <p className="print-only note">For somebody who is: {GOALS[goal].toLowerCase()}</p>}
+        {brief.steps.length === 0 && <p>{topic ? 'We found no step the sources back up.' : 'Choose who you are to see what to do.'}</p>}
         <dl>{brief.steps.map((x) => <div key={x.label}><dt>{x.label}</dt><dd>{x.text}</dd></div>)}</dl>
         <p className="sr" role="status">{chosen ? `Steps updated for: ${GOALS[goal].toLowerCase()}` : ''}</p>
       </aside>}

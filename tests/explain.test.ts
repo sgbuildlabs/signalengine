@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strangeFigures } from '@/lib/agents/research';
-import { buildBrief } from '@/lib/readout/brief';
+import { buildBrief, shownFacts } from '@/lib/readout/brief';
 import { dealOf, onceLine, partsLine } from '@/lib/readout/explain';
 import { briefToMarkdown } from '@/lib/readout/markdown';
 import type { EvidenceItem, Figure, OneOff, Parts, RunRecord } from '@/lib/types/contracts';
@@ -17,6 +17,8 @@ test('parts: one sentence says where the change came from', () => {
   assert.equal(partsLine(parts([['Commercial Airplanes', 10720, 11094], ['Defense', 7935, 6902], ['Global Services', 5574, 5370]])), 'Defense grew 15% while Commercial Airplanes fell 3.4%');
   assert.equal(partsLine(parts([['Super Intelligence', 7560, 813], ['Connectivity', 5248, 3097], ['Space', 1767, 1666]])), 'Super Intelligence brought in $6.75B of the $9B growth');
   assert.equal(partsLine(parts([['A', 100, 100], ['B', 101, 100]])), null, 'nothing moved');
+  assert.equal(partsLine(parts([['Airplanes', 11430, 11100], ['Defense', 2300, 2000], ['Services', 5250, 5000]])), 'All three parts grew, Airplanes by the most: $330M', 'dollars decide, so dollars are shown');
+  assert.equal(partsLine(parts([['Super Intelligence', 6000, 0], ['Connectivity', 3200, 3100], ['Space', 1700, 1660]])), 'Super Intelligence brought in $6B of the $6.14B growth', 'a new part is not left out');
 });
 
 test('one-time amounts: the growth without them is worked out and marked as ours', () => {
@@ -39,18 +41,23 @@ test('study steps: a figure that no finding has takes the step off the page', ()
   assert.deepEqual(strangeFigures('Ask what drove the 2.6% before January 8, 2027', known), []);
   assert.deepEqual(strangeFigures('Check the 2.9% card rate', known), ['2.9%']);
   assert.deepEqual(strangeFigures('Ask who decides', known), []);
+  const more = 'It paid $32,338,000, or $35.550 million with the option. Three lawsuits are open. Third quarter sales were $21.308 billion. It paid $5 billion on March 5, 2026. 59698';
+  for (const ok of ['Beat the $35.55 million ceiling', 'Beat the $32.3M award', 'Ask about the 3 lawsuits', 'Read the Q3 report', 'Compare with $21.3B', 'Read the 10-K', 'Ask what changes in the next 12 months', 'Check docket 59698']) assert.deepEqual(strangeFigures(ok, more), [], ok);
+  for (const [bad, figure] of [['Ask about the 5% growth', '5%'], ['Ask about the $35 billion option', '$35 billion'], ['Reply before March 6', 'March 6'], ['Reply within 30 days', '30'], ['Read the Q4 report', 'Q4']]) assert.deepEqual(strangeFigures(bad, more), [figure]);
 });
 
 const base = (saved as unknown as Record<string, RunRecord>).stripe;
 const figure = (kind: Figure['kind'], value: number, prior: number, more: Partial<EvidenceItem> = {}): EvidenceItem => ({
-  id: kind, source: 'EDGAR', title: 'x', url: 'https://www.sec.gov/q', published_at: '2026-09-30', highlight: null, signal_types: [],
+  id: kind, source: 'EDGAR', title: 'x', url: 'https://www.sec.gov/q', published_at: '2026-10-25', highlight: null, signal_types: [],
   figure: { kind, value: value * 1e6, prior: prior * 1e6, change: (value / prior - 1) * 100, end: '2026-09-30', period: 'quarter', currency: 'USD' }, ...more,
 } as unknown as EvidenceItem);
 const growth = (values: number[]) => ({
   raw_signals: [{ ...base.raw_signals[0], source: 'EDGAR', signal_type: 'revenue_growth', raw_value: values.at(-1)!, timestamp: '2026-09-30T00:00:00Z' }],
   series: [{ signal_type: 'revenue_growth', points: ['2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30'].map((ts, i) => ({ ts: `${ts}T00:00:00Z`, value: values[i] })) }],
 });
-const page = (evidence: EvidenceItem[], more: object = {}) => buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', legal_name: undefined, cik: '0000000001' }, evidence,
+/** The quarterly report itself, which follows the results release. */
+const filed = { id: 'q', source: 'EDGAR', title: 'Acme: Quarterly report (10-Q)', url: 'https://www.sec.gov/q', published_at: '2026-10-25', highlight: null, signal_types: [] } as unknown as EvidenceItem;
+const page = (evidence: EvidenceItem[], more: object = {}) => buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', legal_name: undefined, cik: '0000000001' }, evidence: [filed, ...evidence],
   sources: base.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'success' } : s)), raw_signals: [], series: [], ...more } as unknown as RunRecord);
 
 test('chart: the split comes first, and only when it adds up to the sales on the page', () => {
@@ -85,4 +92,98 @@ test('reading: orders explain growth, and the numbers and our reading are judged
 test('older briefs say so', () => {
   assert.equal(page([figure('sales', 110, 100)]).older, true);
   assert.equal(page([figure('sales', 110, 100)], { rules: 2 }).older, false);
+});
+
+const release = (more: Partial<EvidenceItem>, published = '2026-10-20') => ({ id: 'rel', source: 'EDGAR', title: 'Acme: Quarterly results (8-K item 2.02)', event: '2.02', url: 'https://www.sec.gov/r', published_at: published, highlight: null, signal_types: [], ...more }) as unknown as EvidenceItem;
+const says = (about: string, text: string) => ({ about, text }) as never;
+const announced = (event: string, quote: string, published: string) => release({ id: event + published, event, quote, title: 'Acme: Completed a big purchase or sale (8-K item 2.01)', url: `https://www.sec.gov/${published}` }, published);
+
+test('visits: more or fewer people, and the open question follows', () => {
+  const b = page([figure('sales', 110, 100), release({ traffic: { visits: 5, spend: 0.6 } })]);
+  assert.match(b.summary, /More people came to Acme: visits \+5\.0%, spend per visit \+0\.6%/);
+  assert.match(b.steps[0].text, /new visitors stay/);
+  const fewer = page([figure('sales', 110, 100), release({ traffic: { visits: -2.2, spend: 12 } })]);
+  assert.match(fewer.summary, /Fewer people came to Acme: visits −2\.2%/);
+  assert.doesNotMatch(`${fewer.sure!.unknown} ${fewer.steps[0].text}`, /new visitors/);
+});
+
+test('costs that grow faster than sales are the headline, without a fall in profit nobody reported', () => {
+  const said = [says('overheads', 'Noninterest expense was up 12%, driven by higher compensation')];
+  assert.match(page([figure('sales', 108, 100), release({ said })]).headline, /costs grew 12% while its revenue grew 8%/);
+  const flat = buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', cik: '0000000001' }, evidence: [filed, figure('sales', 1006, 1000), release({ said })], raw_signals: [], series: [], rules: 2 } as unknown as RunRecord, 'sell');
+  assert.equal(flat.stepsTitle, 'Do this');
+  assert.ok(flat.steps.some((s) => /Sales are flat and costs are up 12%/.test(s.text)));
+});
+
+test('refunds in profit are taken out, on the same footing a year ago', () => {
+  const b = page([figure('sales', 1000, 960), figure('operating_profit', 170, 95), release({ one_offs: [{ what: 'refund', on: 'profit', amount: 30e6, text: '' }], adjusted: { value: 170e6, prior: 111e6 } as never })]);
+  assert.match(b.changes.find((f) => f.id === 'profit')!.soWhat!, /Without \$30M of duty refunds and last year’s one-time costs, profit rose about 26%/);
+});
+
+test('our reading is solid only when the page quotes the company, on fresh figures', () => {
+  const list = 'driven by continued growth in our munitions programs at Missiles and Fire Control, higher volume on classified contracts at our Aeronautics segment, additional deliveries of training systems to several customers, and more work for the fleet in our Rotary segment';
+  const long = page([figure('sales', 110, 100), release({ said: [says('sales_reason', `Sales increased 10%, ${list}.`)] })]);
+  assert.match(long.summary, /It says where it changed: “continued growth in our munitions programs/);
+  assert.doesNotMatch(long.summary, /no reason/);
+  assert.equal(long.sure!.ours.word, 'Solid');
+  const old = page([figure('sales', 110, 100), release({ said: [says('sales_reason', 'Sales increased 10%, driven by higher volume.')] })], { created_at: '2027-06-20T00:00:00Z' });
+  assert.notEqual(old.sure?.ours.word, 'Solid');
+});
+
+test('what would change our view is never already true', () => {
+  const view = (evidence: EvidenceItem[], more = {}) => page(evidence, more).steps.at(-1)?.text ?? '';
+  assert.match(view([figure('sales', 94, 100)]), /Sales for a quarter pass \$100M/);
+  assert.match(view([figure('sales', 100.5, 100)]), /Sales for a quarter drop below \$100M/);
+  assert.doesNotMatch(view([figure('sales', 111, 100)], growth([15, 14, 14, 13, 12, 11])), /gets back above/);
+  const excluding = (n: number, total: number) => page([figure('sales', total, 100), release({ said: [says('comparable', `Excluding contributions from Comirnaty and Paxlovid, revenues for the third quarter ${n < 0 ? 'declined' : 'grew'} ${Math.abs(n)}% operationally.`)] })]);
+  assert.match(excluding(-6, 101).steps.at(-1)!.text, /rises above zero/);
+  assert.match(excluding(7, 97).steps.at(-1)!.text, /falls below zero/);
+});
+
+test('steps follow which side is weaker', () => {
+  const r = (goal: 'sell' | 'buy') => buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', cik: '0000000001' }, raw_signals: [], series: [], rules: 2,
+    evidence: [filed, figure('sales', 101, 100), release({ said: [says('comparable', 'Excluding contributions from Comirnaty and Paxlovid, revenues for the third quarter declined 6% operationally.')] })] } as unknown as RunRecord, goal);
+  const text = [...r('sell').steps, ...r('buy').steps].map((s) => s.text).join(' ');
+  assert.match(text, /looks better than the business did/);
+  assert.doesNotMatch(text, /side that grows|The rest is growing|Money is tighter/);
+});
+
+test('deals: one that closed later explains nothing, and two are not mixed up', () => {
+  const sold = page([figure('sales', 94, 100), announced('2.01', 'On December 1, 2026, the Company completed the sale of its Sikorsky business.', '2026-12-02')]);
+  assert.doesNotMatch(sold.summary, /Sikorsky/);
+  const once: OneOff[] = [{ what: 'bought', on: 'sales', amount: 5e6, name: 'Cursor', text: '' }];
+  const two = page([figure('sales', 130, 100, { one_offs: once }), announced('2.01', 'On November 19, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-11-20'), announced('2.01', 'On August 14, 2026, Merger Sub merged with and into Cursor, which completed the merger.', '2026-08-14')]);
+  const titles = [...two.changes, ...two.more].filter((f) => f.kind === 'deal').map((f) => [f.url.slice(-10), f.title]);
+  assert.equal(titles.find((t) => t[1] === 'Bought Cursor')?.[0] ?? '2026-08-14', '2026-08-14');
+});
+
+test('chart: what the replaced card warned about moves into the note', () => {
+  const split = parts([['Air', 70, 50], ['Land', 40, 45]]);
+  const b = page([figure('sales', 110, 95, { parts: split })], growth([45, 44, 42, 40, 30, 15.8]));
+  assert.equal(b.exhibit!.stands, 'sales');
+  assert.match(b.exhibit!.note, /A year ago it was growing 44%/);
+  assert.equal(shownFacts(b).some((f) => f.id === 'sales'), b.changes.length < 2);
+  assert.equal(page([figure('sales', 110, 100)], growth([1850, 4, 7, 6, 5, 10])).exhibit!.bars[0].text, '>10×');
+});
+
+test('chart: margins, rivals, and none where a chart would mislead', () => {
+  const thin = page([figure('sales', 102, 100), figure('operating_profit', 8, 12)], { ...growth([3, 3, 3, 3, 3, 2]), raw_signals: [{ ...base.raw_signals[0], source: 'EDGAR', signal_type: 'operating_margin', raw_value: 7.8, timestamp: '2026-09-30T00:00:00Z' }],
+    series: [{ signal_type: 'operating_margin', points: ['2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30'].map((ts, i) => ({ ts: `${ts}T00:00:00Z`, value: [12, 12, 11, 10, 9][i] })) }] });
+  assert.match(thin.exhibit!.title, /keeps 7\.8 cents of each dollar it sells, against 12\.0 a year ago/);
+  assert.equal(thin.exhibit!.stands, 'profit');
+  const field = { id: 'peers', source: 'PEERS', title: 'Sales grew 10%, the middle one of 24 other drug makers grew 8%', url: 'https://www.sec.gov/p', published_at: '2026-09-30', highlight: null, signal_types: [],
+    record: { kind: 'peers', value: 10, prior: 8, weighted: 8, of: 24, until: '2026-09-30', names: [['Lilly', 39], ['Merck', 4], ['AbbVie', 9], ['Amgen', 11], ['Gilead', 2]].map(([name, value]) => ({ name, value, url: null, note: '' })) } } as unknown as EvidenceItem;
+  const rivals = page([figure('sales', 110, 100), field]);
+  assert.equal(rivals.exhibit?.form, 'rows');
+  assert.equal(rivals.exhibit!.bars.filter((x) => x.tone !== 'past').map((x) => x.label).join(), 'Acme');
+  assert.match(rivals.exhibit!.note, /The middle one of 24 other .* grew 8%/);
+  assert.equal(page([figure('sales', 110, 100), announced('1.03', 'Acme filed for bankruptcy.', '2026-12-10')], growth([9, 8, 7, 6, 5, 10])).exhibit, null);
+});
+
+test('three facts at most, however many there are', () => {
+  const plan = announced('2.05', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.', '2026-10-22');
+  const boss = announced('5.02', 'On December 1, 2026, the Chief Executive Officer resigned, effective December 31, 2026.', '2026-12-01');
+  const b = page([figure('sales', 80, 100), figure('operating_profit', 5, 15), plan, boss, announced('2.01', 'On December 2, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-12-03')]);
+  assert.equal(b.changes.length, 3);
+  assert.ok(b.more.length >= 1, 'the rest stays on the page, further down');
 });

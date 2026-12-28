@@ -73,13 +73,17 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
     // Nothing was sold or bought. The company only shows a figure that leaves something out.
     if (!k.counted) {
       const out = k.like!.how === 'without' ? k.like!.words.replace(/^without /, '') : null;
+      const better = k.like!.change > k.sales!.change;
+      const rest = k.like!.change >= 1 ? 'grows' : null;
+      // The total hides a weaker business.
+      const beware = better ? careful : `Do not read the total as strength. It ${grew(k.like!.change)} ${k.like!.words}.`;
       return {
-        who: out ? `Somebody on the side that grows, not the one that sells ${out}.` : 'The head of the area you serve. The reported number will not tell you how that area does.',
-        say, stop: out ? `your contact works on ${out}. Money is tighter there.` : 'their own area is not one that grows.',
-        buy: out ? `Ask if you depend on ${out}. The rest is growing.` : 'Do not expect a better price because the reported number looks weak.', write: 'Nothing new.',
-        find: `Which parts grow ${k.like!.words}. The reported number will mislead you.`, careful,
-        ask: out ? `“Does this team work on ${out}, or on the products that grow?”` : '“How is this team’s part of the business doing?”', avoid: `Do not lead with the reported ${reported}.`,
-        wonder: out ? `How long will ${out} keep pulling the total down?` : 'Which number does the company steer by?',
+        who: out && better && rest ? `Somebody on the side that grows, not the one that sells ${out}.` : out && !better ? `Somebody who answers for more than ${out}. The rest is where the trouble is.` : 'The head of the area you serve. The reported number will not tell you how that area does.',
+        say, stop: out && better && rest ? `your contact works on ${out}. Money is tighter there.` : out && !better ? `your contact works on ${out}. That part holds the total up.` : 'their own area is not one that grows.',
+        buy: !better ? `The reported number looks better than the business did${out ? ` without ${out}` : ''}. Ask about service levels.` : out ? `Ask if you depend on ${out}. ${rest ? 'The rest is growing.' : 'That is where sales fell most.'}` : 'Do not expect a better price because the reported number looks weak.', write: 'Nothing new.',
+        find: `Which parts ${rest ? 'grow' : 'do better'} ${k.like!.words}. The reported number will mislead you.`, careful: beware,
+        ask: out ? `“Does this team work on ${out}, or on ${rest ? 'the products that grow' : 'the rest'}?”` : '“How is this team’s part of the business doing?”', avoid: `Do not lead with the reported ${reported}.`,
+        wonder: out ? `How long will ${out} keep ${better ? 'pulling the total down' : 'holding the total up'}?` : 'Which number does the company steer by?',
       };
     }
     if (k.counted === 'week') return {
@@ -107,7 +111,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
   }),
   thin: (k) => ({
     who: 'Operations or finance. They see which costs grew.',
-    say: `“Sales are ${k.sales!.change < 1 ? 'flat and profit is down' : `${k.sales!.change < 0 ? 'down' : 'up'} ${pct(k.sales!.change)}, ${k.kept === 'less' ? 'but profit is not keeping up' : `and costs are up ${pct(k.costs!)}`}`}. Which cost in ${AREA} would you most like to stop growing?”`,
+    say: `“Sales are ${k.sales!.change < 1 ? 'flat' : `up ${pct(k.sales!.change)}`}${k.kept !== 'less' ? `${k.sales!.change < 1 ? ' and' : ', and'} costs are up ${pct(k.costs!)}` : k.sales!.change < 1 ? ' and profit is down' : ', but profit is not keeping up'}. Which cost in ${AREA} would you most like to stop growing?”`,
     stop: 'your offer adds cost before it saves any.',
     buy: 'Ask now what it plans to charge at your next renewal.', write: 'A cap on increases before the current term ends.',
     find: 'Whether it is giving up margin to win customers, or just paying more for supplies.', careful: 'Do not start a price fight before you know which one it is.',
@@ -127,9 +131,9 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
     say: `“Sales are up ${pct(k.sales!.change)}${ahead(k) ? ', ahead of your field' : ''}${k.cause ? `, and you credit ${k.cause}` : ''}. What is that making harder in ${AREA}?”`,
     stop: 'the answer is “nothing”. There is no problem to solve yet.',
     buy: 'Ask if you will still get the same attention as it takes on more customers.', write: 'Response times and a named contact.',
-    find: k.cause ? `Whether you see the same: it credits ${k.cause}.` : 'Which customers the growth comes from, and whether any of them were yours.', careful: against(k) === 'field' ? 'Its field is growing as fast, so it may not be taking anyone’s customers.' : 'Do not copy it before you know if growth comes from price or from new customers.',
+    find: k.cause ? `Whether you see the same: it credits ${k.cause}.` : 'Which customers the growth comes from, and whether any of them were yours.', careful: against(k) === 'field' ? 'Its field is growing as fast, so it may not be taking anyone’s customers.' : k.traffic ? 'Do not copy it before you know what brings people in.' : 'Do not copy it before you know if growth comes from price or from new customers.',
     ask: '“Which part of the growth does this team have to deliver?”', avoid: 'Do not just praise the numbers. Ask what they make harder.',
-    wonder: k.cause ? `How long can ${k.cause} carry the growth?` : 'More customers, or higher prices?',
+    wonder: k.cause ? `How long can ${k.cause} carry the growth?` : k.traffic ? (k.traffic.visits >= 0.5 ? 'Will the new visitors stay when offers end?' : 'Do people buy more, or only pay more?') : 'More customers, or higher prices?',
   }),
   lag: (k) => ({
     who: 'Whoever is responsible for sales in the part of the business you serve.',

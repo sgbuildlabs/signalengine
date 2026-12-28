@@ -1,3 +1,4 @@
+import { RULES } from '@/lib/catalog/rules';
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { defaultDimensions, TEMPLATES } from '../lib/catalog/missions';
@@ -32,6 +33,7 @@ test('every template yields a complete, jargon-free readout', async () => {
     const { record } = await run(missionOf(i));
     const lines = prose(record);
     for (const l of lines) { assert.ok(l.trim().length > 0); assert.doesNotMatch(l, JARGON, l); }
+    assert.equal(record.rules, RULES, 'or every new brief would say it is out of date');
     assert.ok(record.readout.next_checks.length >= 3);
     assert.ok(record.readout.would_change.length >= 1);
     assert.ok(record.readout.headline.includes(TEMPLATES[i].sample));

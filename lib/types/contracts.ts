@@ -99,6 +99,8 @@ export interface OneOff {
   amount: number;
   /** The business that was bought. */
   name?: string;
+  /** The company calls it the main reason for this amount, not all of it. */
+  mainly?: boolean;
   /** The sentence that says so. */
   text: string;
 }

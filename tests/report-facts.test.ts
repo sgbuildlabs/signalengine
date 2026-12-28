@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { edgar } from '@/lib/agents/edgar';
-import { chooseParts, oneOffsIn, partNamed, partsInReport, trafficIn } from '@/lib/agents/report-facts';
+import { adjustedProfit, boughtInDivision, chooseParts, oneOffsIn, partNamed, partsInReport, trafficIn } from '@/lib/agents/report-facts';
+import type { Parts } from '@/lib/types/contracts';
 import { concept, entity, fakeHttp, mission, submissions } from './fixtures/builders';
 
+const END = '2026-09-30';
 /** A small inline XBRL report: one context per member and period, one figure per context. */
 function report(rows: Array<[member: string | null, now: number, before: number]>, axis = 'us-gaap:StatementBusinessSegmentsAxis', tag = 'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax'): string {
   const periods = [['n', '2026-07-01', '2026-09-30'], ['b', '2025-07-01', '2025-09-30']];
@@ -27,14 +29,74 @@ test('report: a division is found by its own name in its parent’s report', () 
   assert.equal(partNamed(sets, 'Acme Rockets', 'Acme'), null);
 });
 
-test('report: one-time amounts need a sentence with dollars', () => {
-  assert.deepEqual(oneOffsIn('Sales rose on strong demand for our products and services.'), []);
-  const found = oneOffsIn('During the three months ended September 30, 2026, we reversed $475 million of regulatory credits revenue recognized in earlier periods.');
-  assert.deepEqual(found.map((o) => [o.what, o.on, o.amount]), [['credits', 'sales', -475e6]]);
+test('report: a division comes before a product line of the same name', () => {
+  const product = partsInReport(report([[null, 100, 90], ['AcmeBusinessMember', 60, 65], ['OtherMember', 40, 25]], 'srt:ProductOrServiceAxis')).sets;
+  const segment = partsInReport(report([[null, 100, 90], ['AcmeConsumerMember', 30, 30], ['AcmeBusinessMember', 70, 60]])).sets;
+  assert.equal(product[0].by, 'product');
+  assert.equal(partNamed([...product, ...segment], 'Acme Business', 'Acme')?.by, 'segment');
+});
+
+test('report: parts that do not add up to both years are left out', () => {
+  assert.equal(chooseParts(partsInReport(report([[null, 100, 90], ['AirMember', 60, 45], ['LandMember', 40, 30]])).sets), null, 'a year ago a part is missing');
+  assert.equal(chooseParts(partsInReport(report([[null, 100, 90], ['AirMember', 50, 45], ['LandMember', 40, 36]])).sets), null, 'a tenth is missing and nothing says why');
+  const withTotals = chooseParts(partsInReport(report([[null, 100, 90], ['AirMember', 60, 50], ['LandMember', 40, 40], ['AirAndLandMember', 100, 90]])).sets)!;
+  assert.deepEqual(withTotals.list.map((p) => p.name), ['Air', 'Land'], 'a subtotal is no part');
+});
+
+test('report: another split is used only when it shows twice as much', () => {
+  const set = (by: 'segment' | 'region', a: number): Parts => ({ by, period: 'quarter', end: END, currency: 'USD', total: 200, before: 200, list: [{ name: 'A', value: 100 + a, prior: 100 }, { name: 'B', value: 100 - a, prior: 100 }] });
+  assert.equal(chooseParts([set('segment', 5), set('region', 10)])!.by, 'region');
+  assert.equal(chooseParts([set('segment', 5), set('region', 9)])!.by, 'segment');
+});
+
+test('report: one-time amounts need a sentence with dollars for this quarter', () => {
+  const found = (text: string, end: string | null = END) => oneOffsIn(text, end).map((o) => [o.what, o.on, o.amount, ...(o.name ? [o.name] : [])]);
+  const tariffs = 'A court ruling on tariffs made us eligible for refunds. ';
+  for (const [text, expected] of [
+    ['Sales rose on strong demand for our products and services.', []],
+    ['During the three months ended September 30, 2026, we reversed $475 million of regulatory credits revenue recognized in earlier periods.', [['credits', 'sales', -475e6]]],
+    ['During the three and nine months ended September 30, 2026, we reversed $475 million of regulatory credits revenue.', [['credits', 'sales', -475e6]]],
+    ['During the nine months ended September 30, 2026, we reversed $475 million of regulatory credits revenue.', []],
+    ['During the three months ended September 30, 2025, we reversed $475 million of regulatory credits revenue.', []],
+    ['In the second quarter of 2026, we reversed $20 million of regulatory credits revenue for returned credits.', []],
+    [`${tariffs}We also recognized $339 million for the three months ended September 30, 2026, as a reduction to energy storage revenue for the refunds owed to customers.`, [['refund', 'sales', -339e6]]],
+    [`${tariffs}Revenue increased $1.2 billion in the three months ended September 30, 2026, partially offset by a $339 million reduction to energy revenue for refunds owed to customers.`, [['refund', 'sales', -339e6]]],
+    [`${tariffs}During the three months ended September 30, 2026, we recognized tariff refunds of $526 million as reductions to energy storage cost of revenues.`, []],
+    ['In the three months ended September 30, 2026, we recorded a $15 million reduction to passenger revenue for refunds to customers of canceled flights.', []],
+  ] as const) assert.deepEqual(found(text), expected, text);
+  const profit = 'Third quarter operating income, which included a $301 million benefit from tariff refunds, was $1.7 billion.';
+  assert.deepEqual(found(profit, null), [['refund', 'profit', 301e6]]);
+  assert.deepEqual(found('Third quarter operating income was $1.9 billion, compared with prior-year operating income, which included a $301 million benefit from tariff refunds, of $1.7 billion.', null), []);
+});
+
+test('report: what a bought business added counts only when it was bought in this quarter', () => {
+  const text = (closed: string) => `On ${closed} (the "Closing Date"), the Company completed the merger with Brightline.\nThe results included $30 million of revenue attributable to Brightline from the Closing Date through September 30, 2026.`;
+  assert.deepEqual(oneOffsIn(text('August 14, 2026'), END).map((o) => [o.what, o.amount, o.name]), [['bought', 30e6, 'Brightline']]);
+  assert.deepEqual(oneOffsIn(text('April 2, 2026'), END), []);
+  assert.deepEqual(oneOffsIn(text('August 14, 2026').split('\n')[1], END), [], 'the day is not given');
+});
+
+test('report: a division counts everything a bought business added, or nothing', () => {
+  const section = (...lines: string[]) => ['Acme Business', 'Operating Revenues', ...lines, 'Operating Expenses', 'The increase was due to an increase of $9 million related to the inclusion of Frontier results.'].join('\n');
+  const other = 'Other revenue increased during both the three and nine months ended September 30, 2026 primarily due to an increase of $272 million and $766 million, respectively, in legacy revenue related to the inclusion of Frontier results.';
+  const [quarter, longer] = ['Service revenue increased during the three months ended September 30, 2026 primarily due to:', 'Service revenue increased during the nine months ended September 30, 2026 primarily due to:'];
+  const bullet = (n: number) => `•an increase of $${n} million in fiber revenue primarily due to the inclusion of Frontier results.`;
+  const got = (...lines: string[]) => { const o = boughtInDivision(section(...lines), 'Acme Business', END); return o && [o.amount, o.name, !!o.mainly]; };
+  assert.deepEqual(got(other), [272e6, 'Frontier', false]);
+  assert.deepEqual(got(quarter, bullet(65), longer, bullet(170), other), [337e6, 'Frontier', true]);
+  assert.equal(got('Service revenue changed as follows:', bullet(65), other), null, 'the period of one amount is not known');
+  assert.equal(got('Nothing was bought.'), null);
 });
 
 test('release: visits and spend per visit are read together or not at all', () => {
   assert.equal(trafficIn('Comparable sales grew 5.6 percent.'), null);
+  assert.deepEqual(trafficIn('x\nNumber of transactions (traffic) (2.2) % 5.0 %\nAverage transaction amount 0.6 (0.5)'), { visits: -2.2, spend: 0.6 });
+  assert.equal(trafficIn('x\nNumber of transactions (traffic) 5.0 (2.2)'), null);
+});
+
+test('release: adjusted profit needs the reported one to match', () => {
+  assert.deepEqual(adjustedProfit('x\nAdjusted operating income $ 1,672 6.2 % $ 1,109 4.4 %', 1672e6, 948e6), { value: 1672e6, prior: 1109e6 });
+  assert.equal(adjustedProfit('x\nAdjusted operating income $ 1,900 6.2 % $ 1,109 4.4 %', 1672e6, 948e6), null);
 });
 
 const TODAY = new Date('2026-12-01T12:00:00Z');
@@ -74,4 +136,12 @@ test('EDGAR: a division gets its own figures from its parent’s report', async 
   const sales = r.evidence.find((e) => e.figure?.kind === 'sales')!;
   assert.deepEqual([sales.figure!.value, sales.figure!.prior, sales.parts!.own], [30e6, 25e6, 'Acme Business Group']);
   await assert.rejects(read(SPLIT, ['Acme Rockets', { cik: null, parent: 'Acme Communications' }]), (e: { code?: string }) => e.code === 'not_listed');
+});
+
+test('EDGAR: one-time amounts reach the sales figure, and only those of its quarter', async () => {
+  const said = (year: number) => `<p>During the three months ended September 30, ${year}, we reversed $20 million of regulatory credits revenue.</p>`;
+  const sales = async (html: string) => (await read(html, ['Acme', { cik: '0000000001' }])).evidence.find((e) => e.figure?.kind === 'sales')!;
+  assert.deepEqual((await sales(SPLIT.replace('</html>', `${said(2026)}${said(2025)}</html>`))).one_offs?.map((o) => o.amount), [-20e6]);
+  assert.equal((await sales(SPLIT.replace('</html>', `${said(2025)}</html>`))).one_offs, undefined);
+  assert.equal((await sales(report([[null, 80, 70], ['AcmeConsumerGroupMember', 50, 45], ['AcmeBusinessGroupMember', 30, 25]]))).parts, undefined, 'a split of another total');
 });
