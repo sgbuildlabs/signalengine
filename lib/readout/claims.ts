@@ -2,7 +2,7 @@ import { isHypothetical } from '@/lib/agents/text';
 import type { Fact } from './brief';
 import type { Step } from './steps';
 import type { Exhibit } from './exhibit';
-import { allParts, isAll, isShare, partWords } from './explain';
+import { allParts, isAll, isShare, leadPart, OPEN_END, partWords } from './explain';
 import { CONDUCT, surname } from './leadership';
 import type { Diagnosis, Known, Sign, Sure } from './point';
 import { DAY, money, wordCount } from './words';
@@ -52,7 +52,7 @@ export const ordersMatter = (k: Known) => !!k.backlog && !!k.sales?.value && Mat
 /** It lost at least a quarter of what it sold. */
 export const heavyLoss = (k: Known) => !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
 /** No figure moved by a tenth or crossed zero, and there was a profit figure to look at. */
-export const quiet = (k: Known) => !!k.sales && Math.abs(k.sales.change) < 5 && !!(k.profit ?? k.net) && [k.profit, k.net].every((p) => !p || (p.change !== null && Math.abs(p.change) < 10));
+export const quiet = (k: Known) => !!k.sales && Math.abs(k.sales.change) < 5 && !!(k.profit ?? k.net) && [k.profit, k.net].every((p) => !p || (p.change !== null && Math.abs(p.change) < 10)) && !k.cutting;
 /** How the result after everything stands to the profit above it: a loss under a profit, a move the other way, or a profit that moved at least twice as much. */
 export function beside(above: { value: number; prior: number } | null, net: { value: number; prior: number } | null): 'loss' | 'against' | 'further' | null {
   if (!above || !net) return null;
@@ -74,6 +74,8 @@ export const leapt = (k: Known): boolean => {
 /** Advice about customers needs customers in the evidence. */
 export const moreVisits = (k: Known) => (k.traffic?.visits ?? 0) >= 0.5;
 export const priceOrVolumeKnown = (k: Known) => k.drivers.price || k.drivers.volume || !!k.traffic;
+/** At least a quarter of the growth came with a business it bought, and how much is on record. */
+export const mostlyBought = (k: Known) => !!k.sales?.value && !!k.sales.prior && k.sales.change >= 1 && !k.counted && k.once.filter((o) => o.what === 'bought').reduce((n, o) => n + o.amount, 0) >= 0.25 * (k.sales.value - k.sales.prior);
 /** The company names the cause of the move itself, and the page quotes it. */
 export const toldWhy = (k: Known, text: string) => [k.reason, k.profitWhy].some((x) => !!x && !x.where && text.includes(x.text));
 
@@ -130,10 +132,20 @@ export const CLAIMS: Claim[] = [
   { id: 'less each year', says: /\beach year since \d{4}, it has kept less/i, holds: (k) => k.fallingSince !== null },
   { id: 'growth is slowing', says: /\bgrowth (?:is slowing|(?:at .+? )?slowed)\b/i, holds: (k) => !!k.slowing },
   { id: 'growth picked up', says: /\bgrowth picked up\b/i, holds: (k) => !!k.sales && k.sales.yearAgo !== null && k.sales.change > k.sales.yearAgo && (k.sales.before === null || k.sales.change >= k.sales.before - 0.5) },
-  { id: 'it says why', says: /\bIt (?:puts [^“]*down[^“]*|says (?:why|where)[^“]*|says costs [^“]*)“([^”]+)”/i, holds: (k, _c, m) => [k.reason?.text, k.profitWhy?.text, k.costWhy?.text].includes(m[1]) },
+  { id: 'it says why', says: /\bIt (?:puts [^“]*down[^“]*|says (?:why|where|what)[^“]*|says costs [^“]*)“([^”]+)”/i, holds: (k, _c, m) => [k.reason?.text, k.profitWhy?.text, k.costWhy?.text].includes(m[1]) },
   { id: 'where, not why', says: /\bIt puts [^“]*down[^“]*“([^”]+)”|you credit/i, holds: (k, _c, m) => !(m[1] ? [k.reason, k.profitWhy].some((x) => x?.where && x.text === m[1]) : k.credit === null) },
-  { id: 'the company says so', says: /\bcompany says so itself/i, holds: (k, c) => !!k.like || c.facts.some((f) => CONDUCT.test(f.quote ?? '')) || !!(k.reason && !k.reason.where) || !!(k.profitWhy && !k.profitWhy.where) || k.costs !== null || k.costWhy !== null },
-  { id: 'we do not know prices', says: /customers or higher prices|comes from higher prices|only pay more|More customers, or/i, holds: (k) => !priceOrVolumeKnown(k) || (!!k.traffic && k.traffic.visits < 0.5 && !k.drivers.price) },
+  { id: 'a whole phrase', says: /“([^”]+)”/, holds: (_k, c, m) => c.at.startsWith('step') || !OPEN_END.test(m[1]) || !/\s/.test(m[1]) },
+  { id: 'the company says so', says: /\bcompany says so itself/i, holds: (k, c) => c.id !== 'lag' && (!!k.like || c.facts.some((f) => CONDUCT.test(f.quote ?? '')) || !!(k.reason && !k.reason.where) || !!(k.profitWhy && !k.profitWhy.where) || k.costs !== null || k.costWhy !== null) },
+  { id: 'the company does not say it', says: /\bcompany does not say it/i, holds: (k, c) => !(c.id === 'new_sites' && k.opened) && !(['grow', 'slow', 'shrink'].includes(c.id) && k.reason && !k.reason.where) },
+  { id: 'we do not know prices', says: /customers or higher prices|comes from higher prices|only pay more|More customers, or/i, holds: (k) => (k.trade === 'goods' || k.trade === 'other') && (!priceOrVolumeKnown(k) || (!!k.traffic && k.traffic.visits < 0.5 && !k.drivers.price)) },
+  { id: 'higher volume', says: /\bhigher volume will\b|\bprice and volume will\b/i, holds: (k) => k.drivers.volume },
+  { id: 'higher visits', says: /\bhigher number of visits\b/i, holds: moreVisits },
+  { id: 'delivers something', says: /\bdelivery (?:times?|dates?)\b|^Price, delivery/i, holds: (k) => k.trade === 'goods' },
+  { id: 'reasons it gives', says: /\breasons? it gives\b|\bgrowth it names\b/i, holds: (k) => !!(k.reason || k.profitWhy || k.costWhy) },
+  { id: 'most of it from one part', says: /\bMost of the total came from there\b|\bgrowth everywhere\b|\bIt is mostly (.+?)\.$/, holds: (k, _c, m) => { const p = splitFits(k) ? leadPart(k.parts) : null; return p !== null && (!m[1] || m[1] === p); } },
+  { id: 'a business it bought', says: /^It bought (.+), and that is part of these figures/, holds: (k, _c, m) => k.joined === m[1] },
+  { id: 'a team being cut', says: /\bteam is being cut\b|\blosing people\b|\bteams lose people\b/i, holds: (k) => !!k.cutting || !!k.plan },
+  { id: 'old figures as if new', says: /\b[Ss]ales are (?:up|down|flat)\b/, holds: (k) => k.sales?.when === 'last quarter' },
   { id: 'no release found', says: /found no results release/i, holds: never },
   { id: 'release gives no reason', says: /results release gives no reason/i, holds: (k, c) => k.release.state === 'read' && unexplained(k, c) },
   { id: 'release not read', says: /results came out on .* could not read/i, holds: (k) => k.release.state === 'unread' },
@@ -200,7 +212,7 @@ export interface Violation { rule: string; at: string; text: string }
 export const sentencesOf = (text: string) => text.split(/(?<=[.?!][”"]?)(?<!(?<![\p{L}\d])(?:(?:\p{Lu}\.)*\p{Lu}|Bros|St|Dr|Mr|Ms|Mrs|Jr|Sr|vs|No)\.)\s+(?=[\p{Lu}“])/u);
 /** What the company said is its own, except in the steps, where the quotation is what we tell the reader to say. */
 const ours = (text: string, at: string) => (at.startsWith('step') ? text : text.replace(/“[^”]*”/g, '“…”'));
-const QUOTES = new Set(['it says why', 'where, not why']);
+const QUOTES = new Set(['it says why', 'where, not why', 'a whole phrase']);
 export function broken(sentence: string, k: Known, c: Ctx): string[] {
   return CLAIMS.flatMap((r) => { const text = QUOTES.has(r.id) ? sentence : ours(sentence, c.at); const m = r.says.exec(text); return m && !r.holds(k, c, m, text) ? [r.id] : []; });
 }
@@ -228,9 +240,11 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
   const all = texts.map(([, t]) => t ?? '').join('\n');
   const both = (rule: string, a: RegExp, b: RegExp) => { if (a.test(all) && b.test(all)) add(rule, 'page', `${a.exec(all)![0]} / ${b.exec(all)![0]}`); };
   if (!ABOUT_PROFIT.has(id)) both('no reason, and a reason', /gives no reason|could not read a reason|do not know why sales/i, /It puts [^“]*down/);
+  // The steps lean only on reasons a reader can see.
+  if (/\breasons? it gives\b|\bgrowth it names\b/.test(all) && ![k.reason?.text, k.profitWhy?.text, k.costWhy?.text].some((t) => t && all.includes(`“${t}”`))) add('a reason nobody sees', 'page', /[^\n]*(?:reasons? it gives|growth it names)[^\n]*/.exec(all)![0]);
   both('slowed, and picked up', /growth (?:is slowing|slowed)/i, /growth picked up/i);
   both('keeps more, and keeps less', /keeps more of/i, /keeps less of/i);
-  both('nothing new, and a big move', /nothing (?:here|new)|moved little/i, /more than (?:doubled|tripled)|losing money|turned into a loss/i);
+  both('nothing new, and a big move', /nothing (?:here|new)|moved little/i, /more than (?:doubled|tripled)|times as much|losing money|turned into a loss/i);
   if (/It puts [^“]*down/.test(all) && /The company does not say it/.test(all) && page.sure?.ours.word === 'Solid') add('solid, but ours', 'sure', page.sure.ours.why);
   if (x?.form === 'rows' && k.parts && /^Change in/.test(x.note)) {
     const [sum, change] = [x.bars.reduce((n, b) => n + b.value, 0), k.parts.total - k.parts.before];

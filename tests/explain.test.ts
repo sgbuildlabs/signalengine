@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strangeFigures } from '@/lib/agents/research';
 import { buildBrief, shownFacts } from '@/lib/readout/brief';
-import { dealOf, mergerWith, onceLine, partsLine } from '@/lib/readout/explain';
+import { dealOf, mergerWith, onceLine, partsLine, reasonIn } from '@/lib/readout/explain';
 import { briefToMarkdown } from '@/lib/readout/markdown';
+import { rise } from '@/lib/readout/words';
 import type { EvidenceItem, Figure, OneOff, Parts, RunRecord } from '@/lib/types/contracts';
 import saved from './fixtures/briefs.json';
 
@@ -13,7 +14,7 @@ const parts = (list: Array<[string, number, number]>, over: Partial<Parts> = {})
 });
 
 test('parts: one sentence says where the change came from', () => {
-  assert.equal(partsLine(parts([['US', 12495, 14598], ['Other international', 10342, 7844], ['China', 5209, 5653]], { by: 'region' })), 'US down 14%, everywhere else up 32%, China down 7.9%');
+  assert.equal(partsLine(parts([['US', 12495, 14598], ['Other international', 10342, 7844], ['China', 5209, 5653]], { by: 'region' })), 'US down 14%, China down 7.9%, everywhere else up 32%', 'everywhere else comes after every place that is named');
   assert.equal(partsLine(parts([['Commercial Airplanes', 10720, 11094], ['Defense', 7935, 6902], ['Global Services', 5574, 5370]])), 'Defense grew 15% while Commercial Airplanes fell 3.4%');
   assert.equal(partsLine(parts([['Super Intelligence', 7560, 813], ['Connectivity', 5248, 3097], ['Space', 1767, 1666]])), 'Super Intelligence brought in $6.75B of the $9B growth');
   assert.equal(partsLine(parts([['A', 100, 100], ['B', 101, 100]])), null, 'nothing moved');
@@ -102,10 +103,10 @@ const announced = (event: string, quote: string, published: string) => release({
 test('visits: more or fewer people, and the open question follows', () => {
   const b = page([figure('sales', 110, 100), release({ traffic: { visits: 5, spend: 0.6 } })]);
   assert.match(b.summary, /More people came to Acme: visits \+5\.0%, spend per visit \+0\.6%/);
-  assert.match(b.steps[0].text, /new visitors stay/);
+  assert.match(b.steps[0].text, /higher number of visits last/, 'nobody said there were offers');
   const fewer = page([figure('sales', 110, 100), release({ traffic: { visits: -2.2, spend: 12 } })]);
   assert.match(fewer.summary, /Fewer people came to Acme: visits −2\.2%/);
-  assert.doesNotMatch(`${fewer.sure!.unknown} ${fewer.steps[0].text}`, /new visitors/);
+  assert.doesNotMatch(`${fewer.sure!.unknown} ${fewer.steps[0].text}`, /higher number of visits/);
 });
 
 test('costs that grow faster than sales are the headline, without a fall in profit nobody reported', () => {
@@ -124,7 +125,7 @@ test('refunds in profit are taken out, on the same footing a year ago', () => {
 test('our reading is solid only when the page quotes the company, on fresh figures', () => {
   const list = 'driven by continued growth in our munitions programs at Missiles and Fire Control, higher volume on classified contracts at our Aeronautics segment, additional deliveries of training systems to several customers, and more work for the fleet in our Rotary segment';
   const long = page([figure('sales', 110, 100), release({ said: [says('sales_reason', `Sales increased 10%, ${list}.`)] })]);
-  assert.match(long.summary, /It says where it changed: “continued growth in our munitions programs/);
+  assert.match(long.summary, /It says where it changed, among other things: “continued growth in our munitions programs/);
   assert.doesNotMatch(long.summary, /no reason/);
   assert.notEqual(long.sure!.ours.word, 'Solid', 'where sales grew is not why');
   assert.equal(page([figure('sales', 110, 100), release({ said: [says('sales_reason', 'Sales increased 10%, driven by higher volume.')] })]).sure!.ours.word, 'Solid');
@@ -287,4 +288,46 @@ test('a deal is read the way filings word it', () => {
   assert.equal(of('Acme became a wholly owned subsidiary of Parent when the merger closed.'), null);
   assert.equal(mergerWith('entered into an Agreement and Plan of Merger by and among the Company, Birch Energy, Inc., a Delaware corporation, and Cedar Merger Sub, LLC', ['Acme']), 'Birch Energy');
   assert.equal(mergerWith('entered into an Agreement and Plan of Merger with Parent and Merger Sub', ['Acme']), null);
+});
+
+test('a quoted reason is made of whole items that push the way the figure went', () => {
+  const said = (text: string, on: 'sales' | 'profit' | 'costs', up: boolean) => reasonIn(text, { on, up });
+  assert.equal(said('Gross margin rose, driven by net price realization, tariff refunds and lower commodity costs, which more than offset higher wages.', 'profit', true)?.text, 'net price realization, tariff refunds and lower commodity costs');
+  const mix = said('Revenue increased to $19 billion, primarily reflecting higher defense volume and less favorable delivery mix.', 'sales', true);
+  assert.equal(mix?.text, 'higher defense volume');
+  assert.equal(mix?.whole, false, 'what is left out is owned up to');
+  assert.equal(said('Revenues decreased 2%, reflecting an operational decrease of $57 million and an unfavorable impact of foreign exchange of $15 million.', 'sales', false), null, 'a sum is no reason');
+  const pension = said('Operating margin fell to 10.2%, due to the decrease in the pension adjustment.', 'profit', false);
+  assert.equal(pension?.where, false, 'a small letter after "in" names no place');
+  const long = said(`Costs increased 16%, driven by higher provisions for credit losses as the loan book grows, expenses related to Northern Accounts and Rothley, and marketing and growth investments in several of the markets it entered.`, 'costs', true);
+  assert.doesNotMatch(long!.text, /and marketing$/, 'an item is quoted whole or not at all');
+});
+
+test('a business named as bought in any sentence of the release is on the page', () => {
+  const b = page([figure('sales', 110, 100), release({ said: [says('overheads', 'Operating expense increased 7.1 percent primarily due to the impact of the BRX acquisition, as well as higher compensation.')] })]);
+  assert.match(b.summary, /It bought BRX, and that is part of these figures\. We do not know how much of the growth it brought\./);
+  assert.match(b.sure!.unknown, /how much of the growth BRX brought/);
+  const fell = page([figure('sales', 110, 100), release({ said: [says('overheads', 'Operating expense decreased 2 percent due to the BRX acquisition last year.')] })]);
+  assert.doesNotMatch(fell.summary, /BRX/);
+});
+
+test('job cuts are told, and the steps follow', () => {
+  const b = page([figure('sales', 101, 100), release({ said: [says('overheads', 'Noninterest expense was down 1%, reflecting an 8% reduction in headcount.')] })]);
+  assert.match(b.summary, /Its results speak of “an 8% reduction in headcount”/);
+  assert.ok(b.steps.some((s) => /which teams lose people/i.test(s.text)));
+});
+
+test('the words of a step fit the trade, and are neutral when the trade is not on record', () => {
+  const steps = (title: string | null, goal: 'buy' | 'general') => buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', cik: '0000000001' }, evidence: [filed, figure('sales', 110, 100), ...(title ? [{ ...filed, id: 'field', source: 'SECTOR', title, url: 'https://www.census.gov/x' }] : [])], raw_signals: [], series: [], rules: 2 } as unknown as RunRecord, goal).steps.map((s) => s.text).join('\n');
+  assert.match(steps('20% of US firms in finance and insurance use AI', 'buy'), /fees, rates or terms/);
+  assert.match(steps('20% of US firms in utilities use AI', 'buy'), /rate change has been filed/);
+  assert.match(steps('20% of US firms in manufacturing use AI', 'buy'), /prices or delivery times/);
+  assert.match(steps(null, 'buy'), /prices or terms/);
+  assert.doesNotMatch(steps(null, 'general'), /More customers/);
+});
+
+test('a very large rise says how large', () => {
+  assert.equal(rise(817), 'rose to about 9 times as much');
+  assert.equal(rise(983), 'rose to more than 10 times as much');
+  assert.equal(rise(220), 'more than tripled');
 });

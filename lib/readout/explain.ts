@@ -57,7 +57,8 @@ export function partsLine(parts: Parts): string | null {
   const [top, low] = [list.reduce((a, b) => (by(b) > by(a) ? b : a)), list.reduce((a, b) => (by(b) < by(a) ? b : a))];
   if (Math.abs(change) < 0.01 * parts.before) {
     if (Math.max(...list.map((p) => Math.abs(moved(p)))) < 3) return null;
-    return start((list.length <= 3 ? list : [low, top]).map((p) => `${word(p)} ${Math.abs(moved(p)) < 0.5 ? 'flat' : `${moved(p) < 0 ? 'down' : 'up'} ${pct(moved(p))}`}`).join(', '));
+    // "Everywhere else" is what the names before it leave over.
+    return start((list.length <= 3 ? [...list].sort((a, b) => Number(word(a) === 'everywhere else') - Number(word(b) === 'everywhere else')) : [low, top]).map((p) => `${word(p)} ${Math.abs(moved(p)) < 0.5 ? 'flat' : `${moved(p) < 0 ? 'down' : 'up'} ${pct(moved(p))}`}`).join(', '));
   }
   const [lead, against] = change > 0 ? [top, low] : [low, top];
   if (by(lead) * change <= 0) return null;
@@ -86,6 +87,15 @@ export function partsSaid(text: string | null): string | null {
   const say = (at: number) => `${m![at].toLowerCase()} ${m![at + 1].toLowerCase()} ${m![at + 2].toLowerCase() === 'up' ? 'grew' : 'fell'} ${pct(Number(m![at + 3]))}`;
   return m && `${start(say(1))} and ${say(5)}.`;
 }
+/** The part that brought most of the growth, by a name that says something, when the sentence above points at it. */
+export function leadPart(parts: Parts | null): string | null {
+  const change = parts && !parts.own ? parts.total - parts.before : 0;
+  if (!parts || change < 0.01 * parts.before) return null;
+  // "Revenue By Client Type" is the heading of a table, no part of a business.
+  if (parts.list.some((p) => /\b(?:by|total) /i.test(p.name))) return null;
+  const top = parts.list.filter((p) => p.name !== REST).reduce((a, b) => (by(b) > by(a) ? b : a));
+  return (isAll(parts, top) || (isShare(parts, top) && by(top) >= 0.6 * change)) && partWords(parts, top.name) === top.name && partsLine(parts)?.includes(top.name) ? top.name : null;
+}
 /** The part that fell most, when the total fell. A part that is nearly the whole company is no place to point at. */
 export function weakestPart(parts: Parts | null): string | null {
   if (!parts || parts.own || parts.total >= parts.before) return null;
@@ -95,7 +105,8 @@ export function weakestPart(parts: Parts | null): string | null {
 
 // ---------- What the company itself gives as a reason ----------
 const CAUSE = /(?:due to|driven (?:primarily |mainly |largely )?by|fuell?ed by|supported by|helped by|thanks to|reflect(?:s|ed|ing)|as a result of|because of|attributable to|led by)\s+(.*)/i;
-const OFFSET = /;|,? (?:partially|partly) |,? offset /i;
+/** Where the reasons end and what worked against them begins: "partially offset by", "which more than offset". */
+const OFFSET = /;|,? (?:(?:which|that|and) )?(?:(?:more than|partially|partly|largely|mostly|fully|only) )*offset\b|,? (?:partially|partly) /i;
 /** Only the first reason. What comes after "partially offset by" points the other way. */
 export const firstCause = (text: string | null) => CAUSE.exec(text ?? '')?.[1]?.split(/,|;| partially | partly | offset | and /i)[0] ?? '';
 /** All the reasons up to what points the other way. */
@@ -104,32 +115,62 @@ export const allCauses = (text: string | null) => (CAUSE.exec(text ?? '')?.[1]?.
 export const beforeCause = (text: string) => text.slice(0, CAUSE.exec(text)?.index ?? text.length);
 /** Praise, or a sum of what the total is made of. Neither is a reason. */
 const PRAISE = /\b(?:execution|momentum|performance|broad-based (?:strength|growth|demand))\b|^(?:continued )?(?:strong|solid) (?:growth|results|quarter)$/i;
-const SUM = /\borganic\b|percentage[- ]point|\bunderlying (?:sales|revenue|growth)/i;
-/** Growth because sales grew somewhere says where, not why. */
-const WHERE = /segments?\b|division|across|region|sectors\b|internationally|\b(?:our|its|both|all|the) (?:[\w&-]+ ){1,5}(?:business|programs?|segments?|services|solutions|network)\b|(?:growth|increases?|decreases?|declines?) in (?:both|all|our|its|\p{Lu})|(?:higher|lower|increased|decreased|growth in|increase in|decrease in|decline in) (?:[\w-]+ ){0,4}(?:sales|revenues?)\b/iu;
+const SUM = /\borganic\b|percentage[- ]point|\bunderlying (?:sales|revenue|growth)|\boperational(?:ly)? (?:increase|decrease|growth|decline)|\badjusted (?:operating|gross|net)\b/i;
+/** Growth because sales grew somewhere says where, not why. Names are told by their capitals, so that part must not ignore case. */
+const WHERE = /segments?\b|division|across|region|sectors\b|internationally|\b(?:our|its|both|all|the) (?:[\w&-]+ ){1,5}(?:business|programs?|segments?|services|solutions|network)\b|(?:growth|increases?|decreases?|declines?) in (?:both|all|our|its)\b|(?:higher|lower|increased|decreased|growth in|increase in|decrease in|decline in) (?:[\w-]+ ){0,4}(?:sales|revenues?)\b/i;
+const IN_PLACE = /(?:[Gg]rowth|[Ii]ncreases?|[Dd]ecreases?|[Dd]eclines?) in \p{Lu}/u;
+/** "double-digit growth in cloud applications", said about sales. */
+const GREW_IN = /^(?:[\w%.-]+ ){0,4}(?:growth|increases?|decreases?|declines?|strength) in /i;
 /** A comparison with the quarter before says nothing about a year. */
 const SEQUENTIAL = /sequential|quarter[- ]over[- ]quarter|(?:from|than|compared (?:to|with)) the (?:prior|previous|preceding) quarter/i;
 const YEARLY = /year[- ]over[- ]year|year[- ]ago|prior[- ]year|(?:same|comparable) (?:quarter|period)|quarter of (?:fiscal )?20\d\d/i;
-/** The start of a long list of reasons, cut where one of them ends. Empty when even the first is too long. */
-function shorten(text: string, words: number): string {
-  let t = text;
-  while (wordCount(t) > words) { const at = Math.max(t.lastIndexOf(','), t.lastIndexOf(' and ')); if (at <= 0) return ''; t = t.slice(0, at); }
-  return t.replace(/,$/, '');
+
+const MORE = 'higher|increas\\w+|growth (?:in|of)|more|greater|additional|rising';
+const LESS = 'lower|less|decreas\\w+|declin\\w+|reduc\\w+|fewer|falling|weaker|softer';
+const GOOD = 'favorable|improved|stronger';
+const BAD = 'less favorable|unfavorable|adverse|weaker|softer';
+/** The next item of a list. A bare "and" often joins two words of one name, so it needs a word that opens a new item. */
+const NEXT_ITEM = new RegExp(`,? and,? to a lesser (?:extent|degree),? |, (?:and |as well as )?| (?:and|as well as) (?=(?:(?:an?|the|its|our|continued) |[$€£\\d]|(?:${MORE}|${LESS}|${GOOD}|${BAD})\\b))`, 'gi');
+/** These go on with the item before them. */
+const GOES_ON = /^(?:with|including|reflecting|which|that|supported|helped|such|net of|led|driven|primarily|mainly|particularly|especially|where|despite|compared|excluding|related|in|on|for|by|from|of|to)\b/i;
+const COST = /\b(?:costs?|expenses?|charges?|tariffs?|tax(?:es)?|freight|wages?|compensation|inflation\w*|provisions?|amortization|depreciation|impairments?|discounts?|loss(?:es)?|advertising)\b/i;
+const NO_COST = /\b(?:savings|refunds?|income|profit|gains?)\b/i;
+/** Which way a reason pushes the figure. Null when its own words do not say. */
+function pushes(item: string, on: Figured): 1 | -1 | null {
+  const judged = new RegExp(`\\b(?:(${BAD})|(${GOOD}))\\b`, 'i').exec(item);
+  if (judged && on !== 'costs') return judged[1] ? -1 : 1;
+  const moved = new RegExp(`\\b(?:(${MORE})|(${LESS}))\\b`, 'i').exec(item);
+  if (!moved || (on === 'sales' && COST.test(item))) return null;
+  return (moved[1] ? 1 : -1) * (on === 'profit' && COST.test(item) && !NO_COST.test(item) ? -1 : 1) as 1 | -1;
 }
+type Figured = 'sales' | 'profit' | 'costs';
+/** The end of a clause that goes on, so no end of a quotation. */
+export const OPEN_END = /\b(?:and|or|which|that|than|by|of|in|the|an?|to|with|for|from|as|more|partially)$/i;
 /** `text` is word for word. `whole`: nothing the company listed was left out. */
 export interface Reason { text: string; where: boolean; whole: boolean }
-export function reasonIn(sentence: string | null, names: string[] = [], most = 24): Reason | null {
+/** The items of a list that are reasons for a move this way, as one piece of the sentence. `up`: whether the figure rose. */
+export function reasonIn(sentence: string | null, about: { on?: Figured; up?: boolean | null; names?: string[] } = {}, most = 24): Reason | null {
   if (!sentence || (SEQUENTIAL.test(sentence) && !YEARLY.test(sentence))) return null;
-  const [all, first] = [allCauses(sentence), firstCause(sentence).trim().replace(/[.,]$/, '')];
-  if (first.length < 4 || PRAISE.test(first) || SUM.test(first)) return null;
-  const text = shorten(all, most);
-  if (!text) return null;
+  const { on = 'sales', up = null, names = [] } = about;
+  const all = allCauses(sentence);
+  const cuts = [...all.matchAll(NEXT_ITEM)].filter((m) => !GOES_ON.test(all.slice(m.index + m[0].length)));
+  const items = [0, ...cuts.map((m) => m.index + m[0].length)].map((from, i) => ({ from, to: cuts[i]?.index ?? all.length }));
+  const head = (x: { from: number; to: number }) => all.slice(x.from, x.to).split(',')[0];
+  const fits = (x: { from: number; to: number }) => !PRAISE.test(head(x)) && !SUM.test(head(x)) && (up === null || pushes(head(x), on) !== (up ? -1 : 1));
+  const start = items.findIndex(fits);
+  // A total that is only split up has no reason further down the list either.
+  if (start < 0 || items.slice(0, start).some((x) => SUM.test(head(x)))) return null;
+  let end = start;
+  const upTo = (i: number) => all.slice(items[start].from, items[i].to);
+  while (end + 1 < items.length && fits(items[end + 1]) && wordCount(upTo(end + 1)) <= most) end++;
+  const [text, first] = [upTo(end), head(items[start])];
+  if (text.length < 4 || wordCount(text) > most || OPEN_END.test(text)) return null;
   // "Mounjaro and Zepbound" are products, and a phrase with the name of a part in it is about that part.
   const places = /^(?:\p{Lu}[\w®™’-]*(?: |$)|(?:and|the|of) )+$/u.test(first) || names.some((n) => first.toLowerCase().includes(n.toLowerCase().split(/ and | & /)[0]));
-  return { text, where: places || (WHERE.test(first) && !PRICE.test(first) && !VOLUME.test(first)), whole: text === all };
+  return { text, where: places || ((WHERE.test(first) || IN_PLACE.test(first) || (on === 'sales' && GREW_IN.test(first))) && !PRICE.test(first) && !VOLUME.test(first)), whole: text === all };
 }
 export const PRICE = /\bpric(?:e|es|ing)\b|\byields?\b|surcharge|average (?:ticket|transaction|check)|rate increases/i;
-export const VOLUME = /\bvolumes?\b|\bcustomers?\b(?! (?:traffic )?(?:refund|credit))|\btraffic\b|\btransactions\b|memberships?\b|\bsubscribers?\b|concentrate sales|\bunits\b/i;
+export const VOLUME = /\bvolumes?\b|\b(?:more|new|additional|number of|growth in|increase in) (?:[\w-]+ )?customers?\b|\bcustomer (?:growth|additions|gains)\b|\btraffic\b|\btransactions\b|memberships?\b|\bsubscribers?\b|concentrate sales|\bunits\b/i;
 
 /** Growth without the amounts that came once. A bought business counts only once it is known what it brought. */
 export const withoutOnce = (value: number, prior: number, once: OneOff[]) => ((value - once.reduce((n, o) => n + o.amount, 0)) / prior - 1) * 100;

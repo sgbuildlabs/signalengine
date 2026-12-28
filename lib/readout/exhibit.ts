@@ -47,7 +47,7 @@ function byParts(k: Known, id: Diagnosis | null, sales: Fact, summary: string): 
   const what = { segment: 'division', region: 'region', product: 'product' }[p.by];
   return {
     form: 'rows', title: own ? `${own.name} ${grew(change(own.value, own.prior) ?? 0)}. All of ${k.parent ?? 'the company'} ${grew(change(p.total, p.before) ?? 0)}` : summary.includes(line!) ? `Where the change came from, by ${what}` : line!,
-    note: [`Change in ${p.period === 'year' ? 'yearly' : 'quarterly'} sales on a year earlier, by ${what}.`, k.days && `This one had ${k.days[0]} days, against ${k.days[1]}.`, once].filter(Boolean).join(' '),
+    note: [`Change in ${p.period === 'year' ? 'yearly' : 'quarterly'} sales on a year earlier, by ${what}.`, k.days && `This one had ${k.days[0]} days, against ${k.days[1]}.`, id === 'recount' && k.like?.words === 'without deals and currency' && 'These are reported figures. Deals and currency are still in them.', once && !summary.includes(once) && once].filter(Boolean).join(' '),
     bars: list.map((x) => ({ label: x.name, value: x.value - x.prior, text: `${cash(x.value - x.prior, p.currency)} (${moved(x)})`, tone: own && x !== own ? 'past' : toneOf(change(x.value, x.prior) ?? x.value - x.prior), full: `${x.name}: ${money(x.value, p.currency)}, against ${money(x.prior, p.currency)} a year earlier` })),
     table: { head: [what[0].toUpperCase() + what.slice(1), 'Sales', 'A year earlier', 'Change'], rows: [...list.map((x) => [x.name, money(x.value, p.currency), money(x.prior, p.currency), moved(x)]), ['Total', money(p.total, p.currency), money(p.before, p.currency), moved({ value: p.total, prior: p.before })]] },
     source: { label: sales.source, url: sales.url, date: sales.published },

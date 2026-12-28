@@ -21,8 +21,12 @@ const ENDS = ['2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-3
 const doc = (more: Partial<EvidenceItem>): EvidenceItem => ({ id: JSON.stringify(more).slice(0, 60), source: 'EDGAR', title: 'Acme: Quarterly report (10-Q)', url: 'https://www.sec.gov/q', published_at: '2026-10-25', ...more });
 const figure = (kind: Figure['kind'], value: number, prior: number, more: Partial<Figure> = {}): Figure => ({ kind, value, prior, change: prior > 0 && value > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', period: 'quarter', end: '2026-09-30', ...more });
 const REASONS = ['Sales changed, driven by higher prices.', 'Sales changed, driven by higher volume and higher prices, partially offset by currency.', 'Sales changed, driven by growth in our North segment.', 'Sales changed, reflecting strong execution.', 'Sales changed, due to the sale of the Lakes business.', 'Sales changed, due to store closures.',
-  'Sales changed, driven by the acquisition of Brightline.', 'Sales changed 3% from the prior quarter, driven by higher rates.', 'Sales changed, driven by 3.1% organic growth and a 1.7-percentage-point benefit from acquisitions.', 'Sales changed, driven by higher surcharges, 6% volume growth, core pricing gains and increased other revenue.', 'Sales changed, driven by new restaurant openings and higher comparable sales.'];
-const PROFIT = ['Operating profit fell, due to higher wages.', 'Operating profit rose, driven by a goodwill impairment a year ago.', 'Operating profit rose, driven by lower freight costs.', 'Operating profit fell, due to a restructuring charge.'];
+  'Sales changed, driven by the acquisition of Brightline.', 'Sales changed 3% from the prior quarter, driven by higher rates.', 'Sales changed, driven by 3.1% organic growth and a 1.7-percentage-point benefit from acquisitions.', 'Sales changed, driven by higher surcharges, 6% volume growth, core pricing gains and increased other revenue.', 'Sales changed, driven by new restaurant openings and higher comparable sales.',
+  'Sales changed, reflecting an operational decrease of $57 million and an unfavorable impact of foreign exchange of $15 million.', 'Sales changed, primarily reflecting higher defense volume and less favorable delivery mix.', 'Sales changed, driven by double-digit growth in cloud applications from new and existing customers, which more than offset lower license sales.',
+  'Sales changed, driven by new restaurant openings and higher prices.', 'Sales changed, driven by growth in equipment revenues, which include the impact of the Company’s first-quarter acquisition of Brightline’s fiber business.'];
+const OVERHEADS = ['Operating expenses increased 14%, driven by higher compensation.', 'Operating expenses increased 7.1 percent primarily due to the impact of the Brightline acquisition, as well as higher compensation.', 'Operating expenses decreased 2%, reflecting an 8% reduction in headcount.'];
+const TRADES = ['US firms in finance and insurance rate their outlook 60 of 100', '20% of US firms in utilities use AI', '20% of US firms in manufacturing use AI', '20% of US firms in retail trade use AI'];
+const PROFIT = ['Operating profit fell, due to higher wages.', 'Operating profit rose, driven by a goodwill impairment a year ago.', 'Operating profit rose, driven by lower freight costs.', 'Operating profit fell, driven by the decrease in the pension adjustment.', 'Operating profit rose, driven by higher prices, tariff refunds and lower commodity costs, which more than offset higher wages.', 'Operating profit fell, due to a restructuring charge.'];
 const COMPARABLE = ['Comparable sales increased 2.1%.', 'Comparable sales decreased 4%.', 'Organic sales grew 3%.', 'Excluding fuel, sales increased 0.5%.', 'On a pro forma basis, revenue was consistent with the prior year.', 'Comparable restaurant sales increased 1.1%.', 'Identical sales without fuel increased 0.1%.',
   'Organic growth of 13-15%.', 'Reported sales growth of 14.5 percent; comparable sales growth of 7.0 percent', 'Sales increased 5.6% due to 3.1% organic growth and a 1.7-percentage-point benefit from acquisitions.', 'Revenue increased 4% in U.S. dollars and 5% in local currency.'];
 const BOSSES = ['On December 1, 2026, the Board appointed Jane Roe as Chief Executive Officer, effective January 1, 2027.', 'On December 1, 2026, John Doe, Chief Executive Officer, resigned due to violations of the Code of Conduct.', 'On December 1, 2026, John Doe notified the Company that he will retire as Chief Financial Officer, effective March 31, 2027.',
@@ -60,7 +64,9 @@ function made(seed: number): RunRecord {
   if (d.chance(0.6)) said.push({ about: 'sales_reason', text: d.pick(REASONS) });
   if (d.chance(0.3)) said.push({ about: d.pick(['profit_reason', 'margin_reason']), text: d.pick(PROFIT) });
   if (d.chance(0.25)) said.push({ about: 'comparable', text: d.pick(COMPARABLE) });
-  if (d.chance(0.15)) said.push({ about: 'overheads', text: 'Operating expenses increased 14%, driven by higher compensation.' });
+  if (d.chance(0.25)) said.push({ about: 'overheads', text: d.pick(OVERHEADS) });
+  if (d.chance(0.2)) said.push({ about: 'regions', text: 'The increase was driven by growth in the North and several other places.' });
+  if (d.chance(0.6)) evidence.push(doc({ id: 'field', source: 'SECTOR', title: d.pick(TRADES), url: 'https://www.census.gov/x' }));
   if (d.chance(0.15)) said.push({ about: 'outlook', text: d.pick(['For the fourth quarter, we expect revenue of $2 billion.', 'We expect operating margin of 20 percent of revenue.', 'We expect more headcount reductions.', 'We expect Sales & Marketing expenses of $300 million.', 'We raised our outlook for comparable sales growth to 1.2% - 1.6%.']) });
   if (d.chance(0.85)) evidence.push(doc({ id: 'release', event: '2.02', title: 'Acme: Quarterly results (8-K item 2.02)', url: 'https://www.sec.gov/r', published_at: '2026-10-20', ...(d.chance(0.7) && { opened: d.chance(0.7) }), said, ...(d.chance(0.15) && { traffic: { visits: d.between(-5, 5), spend: d.between(-3, 6) } }),
     ...(d.chance(0.7) && { results_dates: ['2026-10-20', '2026-07-21', '2026-04-21', d.pick(['2026-01-20', '2025-12-10']), '2025-10-21'] }) }));
@@ -75,7 +81,7 @@ function made(seed: number): RunRecord {
   if (d.chance(0.05)) evidence.splice(evidence.findIndex((e) => e.id === 'profit'), evidence.some((e) => e.id === 'profit') ? 1 : 0, doc({ id: 'profit', figure: figure('operating_profit', value * 1.1, prior * 0.3) }));
   if (d.chance(0.1)) said.push({ about: 'margin_reason', text: 'Operating margin of 19.7% expanded from 10.8% in the prior year, driven by the sale of the Lakes business.' });
   const own = change * 100 + d.pick([0, 0, 0, 8]);
-  if (d.chance(0.6)) evidence.push(doc({ id: 'peers', source: 'PEERS', title: `Acme ${own}%, the middle one of 24 other ${d.pick(['oil and gas producers', 'software makers', 'restaurant chains'])} grew 8%`, url: 'https://www.sec.gov/f', published_at: '2026-09-30', record: { kind: 'peers', unit: 'percent', value: own, ...(d.chance(0.8) ? { prior: d.between(-10, 30), weighted: d.between(-10, 30) } : { prior: null }), of: 24, until: d.pick(['2026-09-30', '2026-03-31']),
+  if (d.chance(0.6)) evidence.push(doc({ id: 'peers', source: 'PEERS', title: `Acme ${own}%, the middle one of 24 other ${d.pick(['oil and gas producers', 'software makers', 'restaurant chains', 'electric and gas utilities', 'real estate investment trusts', 'payments companies'])} grew 8%`, url: 'https://www.sec.gov/f', published_at: '2026-09-30', record: { kind: 'peers', unit: 'percent', value: own, ...(d.chance(0.8) ? { prior: d.between(-10, 30), weighted: d.between(-10, 30) } : { prior: null }), of: 24, until: d.pick(['2026-09-30', '2026-03-31']),
     names: ((near) => ['Birch', 'Cedar', 'Dale', 'Elm', 'Fern'].map((name) => ({ name, value: near ? own + d.between(-1, 1) : d.between(-10, 40) })))(d.chance(0.4)) } }));
   const history = (last: number, spread: number) => { const points = ENDS.map((ts) => ({ ts, value: last + d.between(-spread, spread) })); points[5].value = last; return points; };
   const [growth, margins] = [history(change * 100, d.pick([2, 20])), history((now / value) * 100, 6)];
@@ -117,7 +123,7 @@ test('no sentence without its support, whatever the figures are', () => {
 const nothing: Known = {
   name: 'Acme', parent: null, sales: { change: 10, when: 'last quarter', date: '2026-09-30', end: '2026-09-30', value: 110e6, prior: 100e6, currency: 'USD', yearAgo: null, before: null, period: 'quarter' }, history: { growth: [], margin: [] }, slowing: null, profit: null, net: null, lastProfit: null, fallingSince: null, collapsed: false, everProfit: false, oddYearAgo: false,
   margins: null, parts: null, once: [], cleanProfit: null, backlog: null, cost: null, cleared: [], costs: null, costWhy: null, traffic: null, reason: null, profitWhy: null, credit: null, drivers: { price: false, volume: false }, release: { state: 'unknown', date: null }, deal: null, rivals: null, like: null, basis: null, opened: false, halves: null, forecastMoved: null, counted: null, days: null, smaller: false, where: null, whereSaid: false,
-  plan: null, earlierPlan: false, cutting: null, kept: null, peers: null, compared: null, commodity: false, boss: null, next: null, nextAbout: null, refund: false, forecast: false, publicMove: null,
+  plan: null, earlierPlan: false, cutting: null, joined: null, trade: 'goods', kept: null, peers: null, compared: null, commodity: false, boss: null, next: null, nextAbout: null, refund: false, forecast: false, publicMove: null,
 };
 const PLAN = { cost: null, savings: null, until: null, site: null, act: 'closing' };
 const sales = (change: number, more: object = {}) => ({ sales: { ...nothing.sales!, change, ...more } });
@@ -204,6 +210,16 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'one-time charge': ['Without a one-time gain, operating profit fell 20%.', { profit: profit(8, 10) }, { profit: profit(8, 10, { clean: true }) }],
   'government work': ['It was awarded less government work than the year before.', {}, {}, {}, { facts: [fact('contracts_down')] }],
   'a sales level tests it': ['Sales for a quarter drop below $100M, the level of a year ago (now $110M).', sales(10), sales(2), { id: 'steady' }, { id: 'steady' }],
+  'a whole phrase': ['It puts the growth down to “higher prices, which more than”.', { reason: why }, { reason: why }, { at: 'summary' }, { at: 'step' }],
+  'the company does not say it': ['The company does not say it', { reason: why }, {}],
+  'higher volume': ['We do not know whether the higher volume will last.', {}, { drivers: { price: false, volume: true } }],
+  'higher visits': ['Will the higher number of visits last?', { traffic: { visits: -2, spend: 4 } }, { traffic: { visits: 5, spend: 1 } }],
+  'delivers something': ['Prices, delivery dates and a named contact.', { trade: 'money' }, {}],
+  'reasons it gives': ['Will the reasons it gives last another year?', {}, { reason: why }],
+  'most of it from one part': ['Do not read it as growth everywhere. It is mostly Air.', split(['Air', 60, 50], ['Land', 60, 50]), split(['Air', 70, 50], ['Land', 45, 40])],
+  'a business it bought': ['It bought Brightline, and that is part of these figures.', {}, { joined: 'Brightline' }],
+  'a team being cut': ['Ask first if that team is being cut.', {}, { cutting: 'headcount reductions' }],
+  'old figures as if new': ['Sales are up 10%.', { sales: { ...nothing.sales!, when: 'in 2025' } }, {}],
   'guesses at what is usual': ['A new owner usually changes suppliers.', {}, null],
 };
 
@@ -225,6 +241,9 @@ test('the whole page: pairs that cannot both be true, and what must not be missi
   assert.ok(rules(page({ headline: 'Growth picked up from 4% a year ago to 10%', summary: 'Growth slowed to 10%, from 20% the quarter before.' })).includes('slowed, and picked up'));
   assert.ok(rules(page({ steps: [{ label: 'Talk to', text: 'Nobody yet.' }, { label: 'When', text: 'The first full week of January.' }] })).includes('nobody, and when'));
   assert.ok(rules(page({ summary: 'This is a sentence that goes on and on, with one thing after another, until nobody who reads it can remember how it began.' })).includes('at most 20 words'));
+  const leans = { steps: [{ label: 'The open question', text: 'Will the reasons it gives last another year?' }] };
+  assert.ok(rules(page(leans), { reason: why }).includes('a reason nobody sees'));
+  assert.ok(!rules(page({ ...leans, summary: 'It puts the growth down to “higher prices”.' }), { reason: why }).includes('a reason nobody sees'));
   for (const kind of ['ceo', 'cfo', 'loss', 'late'] as const) assert.ok(rules(page({}), {}, [fact(kind)]).includes('always visible'), kind);
   assert.ok(rules(page({}), { profit: profit(5, 10) }, [fact('profit_down', { id: 'profit' })]).includes('always visible'), 'a profit that halved');
   const parts = split(['Air', 70, 50], ['Land', 40, 40]);

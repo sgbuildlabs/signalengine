@@ -359,7 +359,7 @@ function freshResults(r: RunRecord): EvidenceItem | null {
 
 /** When the report at this address came out, if it is about the period that ended on this day. */
 const publishedOn = (r: RunRecord, url: string, end: string | null, period: 'quarter' | 'year') => {
-  const report = r.evidence.find((e) => e.url === url && !e.figure && e.published_at);
+  const report = r.evidence.find((e) => e.url === url && !e.figure?.end && e.published_at);
   return !report || (end && isLater(report, end, period)) ? null : report.published_at;
 };
 
