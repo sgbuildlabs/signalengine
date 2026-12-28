@@ -7,9 +7,7 @@ export const metadata: Metadata = { title: 'Terms and privacy - Signal Engine' }
 export const dynamic = 'force-dynamic';
 
 const UPDATED = '28 December 2026';
-/** Who runs the site and how to reach them. While either is null the page shows a gap to fill in, and should not go live. */
-const OPERATOR: string | null = null;
-const CONTACT: string | null = null;
+const CONTACT = 'dxlinnovationlab@gmail.com';
 
 const Out = ({ href, children }: { href: string; children: string }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}<span className="sr"> (opens in a new tab)</span></a>;
 
@@ -23,7 +21,7 @@ export default function TermsPage() {
       <main className="terms">
         <h1>Terms and privacy</h1>
         <p className="note">Last updated {UPDATED}</p>
-        <p>Signal Engine is run by {OPERATOR ?? <mark>[name of the person or company]</mark>} (“we”). By looking up a name here you agree to these terms. If you do not agree, please do not use it.</p>
+        <p>These are the terms between you and Signal Engine (“we”). By looking up a name here you agree to these terms. If you do not agree, please do not use it.</p>
 
         <h2>What you get</h2>
         <p>You type a name and get one page built from public records and news headlines, with links to the sources. Fixed rules choose the facts. The lines on what they usually mean, and the questions, are general guidance. Nothing here is financial, legal, employment or other professional advice.</p>
@@ -66,7 +64,7 @@ export default function TermsPage() {
         </ul>
 
         <h2>Changes and contact</h2>
-        <p>We may update these terms. The date at the top shows the latest version, and it applies to searches made after that date. Questions, or a request about your data: {CONTACT ? <a href={`mailto:${CONTACT}`}>{CONTACT}</a> : <mark>[contact email]</mark>}.</p>
+        <p>We may update these terms. The date at the top shows the latest version, and it applies to searches made after that date. Questions, or a request about your data: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>
       </main>
     </>
   );

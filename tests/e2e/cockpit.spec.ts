@@ -224,6 +224,7 @@ test('the terms are one step from the search, and every page carries the notices
   await expect(h1(page)).toHaveText('Terms and privacy');
   await expect(page.getByText('you also agree to be bound by the FRED® API Terms of Use')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your privacy' })).toBeVisible();
+  await expect(page.locator('main a[href^="mailto:"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('link', { name: 'Signal Engine' }).click();
   await expect(box(page)).toBeVisible();
