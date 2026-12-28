@@ -2,8 +2,8 @@ import type { HistoryPoint, RunRecord } from '@/lib/types/contracts';
 import type { Fact } from './brief';
 import type { Tone } from './brief-copy';
 import { ahead, behind, keep, splitFits } from './claims';
-import { allParts, onceLine, partsLine, restOf } from './explain';
-import { dealLine, type Diagnosis, type Known, mover, oddLine, slowLine } from './point';
+import { allParts, onceLine, partsLine, restName, restOf } from './explain';
+import { dealLine, type Diagnosis, elsewhere, even, type Known, mover, oddLine, slowLine } from './point';
 import { DAY, grew, midSentence, money, monthYear, pct, signed } from './words';
 
 /** The one chart of a page: the numbers behind the headline, picked by what explains most. */
@@ -40,8 +40,8 @@ function byParts(k: Known, id: Diagnosis | null, sales: Fact, summary: string): 
   if (!own && !line) return null;
   // The largest move first. What is left over goes last, because nobody buys from it.
   const rest = restOf(p)?.name;
-  const last = (x: { name: string }) => Number(x.name === rest || /^Head office/.test(x.name));
-  const list = allParts(p).sort((a, b) => last(a) - last(b) || Math.abs(b.value - b.prior) - Math.abs(a.value - a.prior));
+  const last = (x: { name: string }) => Number(x.name === rest || /^(?:Head office|Outside the)/.test(x.name));
+  const list = allParts(p).map((x) => (x.name === rest ? { ...x, name: restName(p, x) } : x)).sort((a, b) => last(a) - last(b) || Math.abs(b.value - b.prior) - Math.abs(a.value - a.prior));
   const moved = (x: { value: number; prior: number }) => { const c = change(x.value, x.prior); return c === null ? 'no comparison' : signed(c); };
   const once = k.sales?.value && k.sales.prior ? onceLine(k.once, k.sales.value, k.sales.prior, p.currency, !!own) : null;
   const what = { segment: 'division', region: 'region', product: 'product' }[p.by];
@@ -77,8 +77,8 @@ export function exhibitOf(_r: RunRecord, id: Diagnosis | null, k: Known, facts: 
   if (!x) return null;
   // The card it replaces may hold a warning. It moves under the title.
   const middle = hidden?.kind === 'peers' && k.peers ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
-  const twice = hidden?.kind === 'peers' && /market does not explain|this is the market/.test(summary);
-  const extra = hidden && !alone ? [middle, k.deal?.what === 'left' && dealLine(k), x.form === 'rows' && slowLine(k), oddLine(k), !twice && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t)) : [];
+  const twice = hidden?.kind === 'peers' && /market does not explain|is the market/.test(summary);
+  const extra = hidden && !alone ? [middle, k.deal?.what === 'left' && dealLine(k), x.form === 'rows' && id !== 'slow' && slowLine(k), oddLine(k), !twice && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t)) : [];
   const c = { id: id ?? 'steady', facts, at: 'chart' };
   return { ...x, title: keep(x.title, k, c) ?? 'The figures behind the headline', note: keep([x.note, ...new Set(extra)].join(' '), k, c) ?? '' };
 }
@@ -99,7 +99,7 @@ export function chartOf(id: Diagnosis | null, k: Known, facts: Fact[], summary: 
   const at = (all: HistoryPoint[]) => { const points = all.slice(-QUARTERS); return k.sales!.date && points.length > 0 && Math.abs(Date.parse(points.at(-1)!.ts) - Date.parse(k.sales!.date)) <= 5 * DAY ? points : []; };
   const profit = facts.find((f) => f.id === 'profit');
   const share = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
-  const settled = k.once.length === 0 && id !== 'recount' && !k.counted && k.deal?.what !== 'left';
+  const settled = k.once.length === 0 && (id !== 'recount' || elsewhere(k)) && !k.counted && k.deal?.what !== 'left';
   if (profit?.margins && k.margins && !k.cleanProfit && settled && k.kept && (id === 'thin' || id === 'profit')) {
     const [now, before] = k.margins;
     const chart = byQuarter(at(k.history.margin), { title: k.sales.currency === 'USD' ? `${k.name} keeps ${now.toFixed(1)} cents of each dollar it sells, against ${before.toFixed(1)} a year ago` : `${k.name} keeps ${now.toFixed(1)}% of its sales, against ${before.toFixed(1)}% a year ago`, note: 'Operating profit as a share of sales, by quarter.', unit: 'Share of sales kept', say: share, tone: (v, y) => toneOf(v - y), source: profit, stands: 'profit' });
@@ -107,10 +107,11 @@ export function chartOf(id: Diagnosis | null, k: Known, facts: Fact[], summary: 
   }
   // Growth of a company that was put together differently a year ago is no comparison.
   if (settled && k.sales.yearAgo !== null) {
-    const points = at(k.history.growth);
+    const [points, paced] = [at(k.history.growth), even(k.history.growth)];
+    const yearAgo = points.find((p) => Math.abs((Date.parse(points.at(-1)!.ts) - Date.parse(p.ts)) / DAY - 365) <= 25);
     const title = growthTitle(k, k.sales.change, k.sales.yearAgo, points.at(-2)?.value ?? k.sales.yearAgo);
-    const chart = byQuarter(points, { title: summary.includes(title) ? `Sales growth over the last ${points.length} quarters` : title,
-      note: 'Sales growth on a year earlier, by quarter.', unit: 'Sales growth', say: signed, tone: toneOf, source: sales, stands: 'sales' });
+    const chart = byQuarter(points, { title: summary.includes(title) || (!k.slowing && [yearAgo, points.at(-2)].some((p) => p && !paced.includes(p))) ? `Sales growth over the last ${points.length} quarters` : title,
+      note: `Sales growth on a year earlier, by quarter.${points.some((p) => !paced.includes(p)) ? ' Not all of them had as many weeks as a year earlier.' : ''}`, unit: 'Sales growth', say: signed, tone: toneOf, source: sales, stands: id === 'recount' ? null : 'sales' });
     if (chart) return chart;
   }
   const field = facts.find((f) => f.kind === 'peers');
@@ -118,7 +119,7 @@ export function chartOf(id: Diagnosis | null, k: Known, facts: Fact[], summary: 
     const { own, list } = k.rivals;
     const all = [{ name: k.name, value: own }, ...list.slice(0, 5)].sort((a, b) => b.value - a.value);
     return {
-      form: 'rows', title: `${k.name} ${grew(own)}. ${rivalLine(k)!}`, note: 'Sales growth on a year earlier, in the last quarter most of them have reported. The largest in its field, then the fastest.',
+      form: 'rows', title: `${k.name} ${grew(own)}. ${rivalLine(k)!}`, note: 'Sales growth on a year earlier, in the last quarter we can compare them in. The largest in its field, then the fastest.',
       bars: all.map((x) => ({ label: x.name, value: x.value, text: short(x.value), tone: x.name === k.name ? toneOf(own) : 'past', full: `${x.name}: ${signed(x.value)}` })),
       table: { head: ['Company', 'Sales growth'], rows: all.map((x) => [x.name, signed(x.value)]) }, source: { label: field.source, url: field.url, date: field.published }, stands: field.id,
     };
@@ -144,6 +145,7 @@ export function triggerOf(id: Diagnosis, k: Known): string | null {
     if (r && r.value > 0 && r.prior > 0) return `${{ operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', net_result: 'Net profit' }[r.kind]} for a ${s.period} ${r.value < r.prior ? 'passes' : 'drops below'} ${money(r.prior, r.currency)}, the level of a year ago (now ${money(r.value, r.currency)}${r.clean ? ' without the gain' : ''}).`;
   }
   if ((id === 'lag' || (id === 'grow' && ahead(k) && !k.slowing)) && k.peers) return `Growth ${behind(k) ? 'passes' : 'falls below'} the ${pct(k.peers.median)} of the middle company in its field (now ${signed(s.change)}).`;
+  if (id === 'recount' && k.like?.how === 'week') return k.like.change >= 1 ? `Growth in the next quarter falls below ${pct(k.like.change / 2)}, half of this quarter’s rate per day (now ${signed(k.like.change)}).` : null;
   if (id === 'recount' && k.like) return `Growth ${midSentence(k.like.words)} ${k.like.change < 0 ? 'rises above' : 'falls below'} zero (now ${signed(k.like.change)}).`;
   if (id === 'slow' || (id === 'grow' && k.slowing)) return `Growth is back above ${pct(s.before ?? k.slowing!.from)}, its rate the quarter before (now ${signed(s.change)}).`;
   if (id === 'grow') {

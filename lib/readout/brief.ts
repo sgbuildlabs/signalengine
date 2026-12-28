@@ -5,9 +5,9 @@ import { pickHeadlines } from '@/lib/agents/headlines';
 import { NO_PART } from '@/lib/agents/report-facts';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
-import { DAY, day, midSentence, money, monthYear, pct, possessive, rise, signed } from './words';
+import { DAY, day, grew, midSentence, money, monthYear, pct, possessive, rise, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
-import { fiscalIn, learn, planOf, pointOf, said, type Sign, type Sure } from './point';
+import { even, fiscalIn, learn, planOf, pointOf, said, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
 import { dealOf, mergerWith, partsLine } from './explain';
 import { leadershipKind, type Leadership, readLeadership, surname } from './leadership';
@@ -58,7 +58,7 @@ export interface Fact {
   /** The title leaves out a one-time gain that the record names. */
   clean?: boolean;
   /** Growth is slowing, and from what. Decided once, here, for the whole page. */
-  slowing?: { from: number; when: 'a year ago' | 'the quarter before' };
+  slowing?: { from: number; when: 'a year ago' | 'the quarter before' | 'two quarters before' };
   /** For a change at the top, from the filing's own words: made to go, gone at once, or arranged ahead. null: it does not say. */
   how?: 'forced' | 'sudden' | 'planned' | null;
   /** Who takes over, when the filing names one. `interim`: only for now. */
@@ -373,20 +373,24 @@ function daysNote(f: Figure, noun: string): string | null {
 
 /**
  * Growth is called slowing when it is below a year ago, below the quarter before and below the average between, or when it
- * lost more than a third in one quarter. Growth that a purchase added for a year and that now ends is no slowdown.
+ * lost more than a third in one quarter, or half in two. Growth that a purchase added for a year and that now ends is no slowdown.
  */
-function slowdown(points: HistoryPoint[], end: number, change: number): NonNullable<Fact['slowing']> | null {
+function slowdown(all: HistoryPoint[], end: number, change: number): NonNullable<Fact['slowing']> | null {
+  const points = even(all);
   const [before, yearAgo] = [quarterBack(points, end, 1), quarterBack(points, end, 4)];
   if (change < 0 || !before) return null;
-  const step = [5, 6, 7].some((n) => { const base = quarterBack(points, end, n); return base && change >= base.value - 5 && [1, 2, 3, 4, 5].filter((k) => k < n && (quarterBack(points, end, k)?.value ?? -Infinity) >= base.value + 20).length >= 3; });
+  const step = [5, 6, 7].some((n) => { const base = quarterBack(all, end, n); return base && change >= base.value - 5 && [1, 2, 3, 4, 5].filter((k) => k < n && (quarterBack(all, end, k)?.value ?? -Infinity) >= base.value + 20).length >= 3; });
   if (step) return null;
   // One strong quarter is no pace that was lost.
   const two = quarterBack(points, end, 2);
   if (before.value - change >= 5 && change < before.value * (2 / 3) && (!two || (two.value - change > 4.5 && change <= two.value * 0.8))) return { from: before.value, when: 'the quarter before' };
-  if (!yearAgo) return null;
   const between = [1, 2, 3].flatMap((n) => quarterBack(points, end, n)?.value ?? []);
-  const slower = yearAgo.value - change >= 5 && change < yearAgo.value * 0.8 && change < before.value && change < between.reduce((a, b) => a + b, 0) / between.length;
-  return slower ? { from: yearAgo.value, when: 'a year ago' } : null;
+  const slower = yearAgo && yearAgo.value - change >= 5 && change < yearAgo.value * 0.8 && change < before.value && change < between.reduce((a, b) => a + b, 0) / between.length;
+  if (slower) return { from: yearAgo.value, when: 'a year ago' };
+  // The pace two quarters ago was one it had held, and it has lost more each time since.
+  const three = quarterBack(points, end, 3);
+  if (two && three && two.value - change >= 5 && three.value - change >= 5 && change < before.value && before.value < two.value && change < two.value / 2) return { from: two.value, when: 'two quarters before' };
+  return null;
 }
 /** A year ago one bad quarter stood out from those around it, so growth on it says little. */
 function oddYearAgo(r: RunRecord, end: string | null): boolean {
@@ -446,7 +450,7 @@ function salesFact(r: RunRecord, name: string, now: number): Fact[] {
   const days = figure ? daysNote(figure, 'revenue') : null;
   // Growth rates of a company put together differently, of a longer quarter or of an old one say nothing about its pace.
   const slowing = turned || stale || days || period === 'year' || reported?.figure?.restated ? null : slowdown(points, end, change);
-  const pace = fresh && change <= -1 && before !== null && before <= -1 ? `The quarter before, it fell ${share(before)}.` : turned ? `The quarter before, it grew ${share(before!)}.` : slowing && (slowing.when === 'a year ago' ? `A year ago it was growing ${share(slowing.from)}, so growth is slowing.` : `The quarter before, it grew ${share(slowing.from)}, so growth slowed sharply.`);
+  const pace = fresh && change <= -1 && before !== null && before <= -1 ? `The quarter before, it fell ${share(before)}.` : turned ? `The quarter before, it grew ${share(before!)}.` : slowing && (slowing.when === 'a year ago' ? `A year ago it was growing ${share(slowing.from)}, so growth is slowing.` : slowing.when === 'two quarters before' ? `Two quarters before, it grew ${share(slowing.from)}, so growth is slowing.` : `The quarter before, it grew ${share(slowing.from)}, so growth slowed sharply.`);
   const odd = !fresh && period === 'quarter' && oddYearAgo(r, at.date);
   const words = flat ? 'revenue was flat' : `revenue ${change < 0 ? 'fell' : 'grew'} ${share(change)}`;
   return [{ id: 'sales', kind, points: stale ? weight - 2 : weight, tone: change < 0 && !flat ? 'hard' : kind === 'sales_flat' ? 'ask' : 'good', title: `${words[0].toUpperCase()}${words.slice(1)} ${span}`, ...at, detail: [at.detail, days, pace].filter(Boolean).join(' ') || null,
@@ -814,7 +818,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const topic = !isCompany(r.mission.target_type);
   const name = nameOf(r);
   const person = !!r.entity.is_person;
-  const facts = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...partsBefore(r), ...profitFact(r, name, now), ...netFact(r, name, now), ...eventFacts(r, name, now), ...leavingFact(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
+  const rough = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...partsBefore(r), ...profitFact(r, name, now), ...netFact(r, name, now), ...eventFacts(r, name, now), ...leavingFact(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
     .sort((a, b) => b.points - a.points || (b.date ?? '').localeCompare(a.date ?? ''));
 
   const status = (list: string[]) => r.sources.filter((s) => list.includes(s.status)).map((s) => s.source);
@@ -823,7 +827,9 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const coverage = coverageOf(r, topic, answered, failed);
 
   const figures = !!figureOf(r, 'sales') || !!profitOf(r) || !!freshResults(r)?.figure || !!signalOf(r, 'revenue_growth');
-  const reader = learn(r, name, facts, now);
+  const reader = learn(r, name, rough, now);
+  // The comparison holds its own growth to one decimal. Rounded once more it would differ from the headline.
+  const facts = rough.map((f) => (f.kind === 'peers' && reader.sales && reader.compared && Math.abs(reader.compared.own - reader.sales.change) <= 0.1 ? { ...f, title: [grew(reader.compared.own), 'stood still'].reduce((t, w) => t.replace(`${name} ${w}`, `${name} ${grew(reader.sales!.change)}`), f.title) } : f));
   const point = topic ? null : pointOf(reader, facts, now);
   const subject = topic ? topicPoint(name, facts, now) : null;
   // Figures a company has filed come before anything an AI read. Everywhere else the web study knows more than a contract or a staffing count.

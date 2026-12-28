@@ -2,7 +2,7 @@ import type { Fact } from './brief';
 import type { Goal } from './brief-copy';
 import { ahead, behind, broken, type Ctx, market, moreVisits, quiet } from './claims';
 import { triggerOf } from './exhibit';
-import { type Boss, type Diagnosis, type Known, mover, type Point, type Result } from './point';
+import { type Boss, type Diagnosis, elsewhere, type Known, mover, type Point, type Result } from './point';
 import { DAY, grew, list, money, pct, rise, shortDay } from './words';
 
 /** What to do with the page. The facts are the same for every reader; only this part changes with why they are looking. */
@@ -104,12 +104,22 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     };
   },
   recount: (k) => {
-    const say = `“${k.like ? `${k.like.how === 'existing' ? 'At locations open a year or more' : k.like.words.replace(/^w/, 'W')}, your sales ${did(k.like.change)}` : 'Your reported sales changed because the business did'}. What does that ${k.like && k.like.change < 1 ? 'mean for' : 'make possible in'} ${AREA} this year?”`;
+    const say = `“${k.like ? `${k.like.how === 'existing' ? k.like.words.replace('at existing locations', 'At locations open a year or more') : k.like.words[0].toUpperCase() + k.like.words.slice(1)}, your sales ${did(k.like.change)}` : 'Your reported sales changed because the business did'}. What does that ${k.like && k.like.change < 1 ? 'mean for' : 'make possible in'} ${AREA} this year?”`;
     const reported = Math.abs(k.sales!.change) < 1 ? 'flat total' : k.sales!.change < 0 ? 'fall' : 'rise';
     const careful = k.like && k.like.change < 0 && k.sales!.change < 0 ? 'It is shrinking either way. Compare the figure that leaves the change out.' : k.sales!.change < 1 ? 'Do not tell customers it is shrinking on the total alone.' : 'Do not read the growth as customers won from you.';
     const common = { say, careful, ask: '“How is this team’s part of the business doing?”', avoid: `Do not quote the reported ${reported} on its own.` };
-    if (k.counted === 'week') return { ...common, find: 'How it did in weeks that can be compared.', careful: 'Do not compare the two totals. The quarters had different lengths.', wonder: 'How did it do in weeks that can be compared?' };
+    if (k.counted === 'week') {
+      const move = k.like && (Math.abs(k.like.change) < 1 ? 'sales that stood still per day' : `the ${pct(k.like.change)} ${k.like.change < 0 ? 'fall' : 'growth'} per day`);
+      return { ...common, find: move ? `What is behind ${move}.` : 'How sales did per day.', careful: 'Do not compare the two totals. The quarters had different lengths.', wonder: move ? `What is behind ${move}?` : 'How did sales do per day?' };
+    }
     // Nothing was sold or bought. The company only shows a figure that leaves something out.
+    if (k.like?.words.startsWith('counting') && !k.counted) return { ...common, find: 'What its other revenue was a year ago, and whether it comes back.', wonder: 'What was its other revenue a year ago, and does it come back?' };
+    if (elsewhere(k)) return {
+      ...common, careful: `Do not take the total at face value. It ${k.like!.change >= 1 ? `grew only ${pct(k.like!.change)}` : grew(k.like!.change)} ${k.like!.words}.`,
+      who: 'The head of the area you serve. The reported number will not tell you how that area does.', stop: 'their own area is not one that grows.',
+      buy: 'Ask if service will stay the same where you use it today.', write: ANY.write,
+      find: 'Where the rest of the growth comes from.', wonder: 'Where does the rest of the growth come from?',
+    };
     if (!k.counted) {
       const out = k.like!.how === 'without' ? k.like!.words.replace(/^without | and other items$/g, '') : null;
       const better = k.like!.change > k.sales!.change;
@@ -186,7 +196,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       say: `“Sales are up ${pct(k.sales!.change)}${ahead(k) ? ', ahead of your field' : ''}${k.credit ? `, and you credit ${k.credit}` : ''}. What does that change for ${AREA}?”`,
       stop: 'the answer is “nothing”. There is no problem to solve yet.',
       buy: asks.price ? 'Ask what it plans to do with prices. It names them as a reason for its growth.' : k.traffic && !asks.volume ? 'Ask what it plans to do with prices. People come no more often than before.' : 'Ask if prices or delivery times will change while sales grow.', write: 'Prices, response times and a named contact.',
-      find: k.credit ? `Whether you see the same: it credits ${k.credit}.` : market(k) ? 'Whether it did better than its field, or only as well.' : 'Which products and customers the growth comes from.',
+      find: k.credit ? `Whether you see the same: it credits ${k.credit}.` : market(k) ? 'Whether it did better than its field, or only as well.' : k.halves || k.reason?.where ? 'Why the parts it names grew, and whether you sell against them.' : 'Which products and customers the growth comes from.',
       careful: market(k) ? 'Its field is growing as well, so it may not be taking anyone’s customers.' : asks.volume ? 'Do not copy it before you know what brings people in.' : 'Do not copy it before you know what the growth comes from.',
       ask: '“Which part of the growth does this team have to deliver?”', avoid: 'Do not just praise the numbers. Ask what they change for the team.',
       wonder: k.commodity && market(k) ? 'What happens when the market price turns?' : market(k) ? 'How would it do if its field stopped growing?' : asks.volume ? 'Will the new visitors stay when offers end?' : k.traffic ? 'Do people buy more, or only pay more?' : k.drivers.price || k.drivers.volume || (k.reason && !k.reason.where) ? 'Will the reasons it gives last another year?' : 'More customers, or higher prices?',

@@ -1,8 +1,8 @@
 import type { EvidenceItem, Figure, HistoryPoint, OneOff, Parts, PublicRecord, RecordKind, RunRecord, Said } from '@/lib/types/contracts';
 import type { Fact } from './brief';
 import type { FactKind } from './brief-copy';
-import { behind, ahead, broken, CONDUCT, type Ctx, heavyLoss, keep, market, moreVisits, mustShow, netAgainst, ordersMatter, otherQuarter, quiet, slower, splitFits, toldWhy, topJob } from './claims';
-import { allCauses, beforeCause, brief, type Deal, dealOf, firstCause, mergerWith, onceLine, partsLine, plus, PRICE, type Reason, reasonIn, risingCost, VOLUME, weakestPart } from './explain';
+import { behind, ahead, broken, CONDUCT, type Ctx, farBehind, heavyLoss, keep, lags, market, moreVisits, mustShow, netAgainst, ordersMatter, otherQuarter, quiet, slower, splitFits, toldWhy, topJob } from './claims';
+import { allCauses, beforeCause, brief, type Deal, dealOf, firstCause, mergerWith, onceLine, partsLine, partsSaid, plus, PRICE, type Reason, reasonIn, risingCost, VOLUME, weakestPart } from './explain';
 import { chartOf } from './exhibit';
 import { NO_PART } from '@/lib/agents/report-facts';
 import type { Leadership } from './leadership';
@@ -20,7 +20,7 @@ export type Diagnosis =
   | 'trouble' | 'new_owner'
   /** The change comes from deals, currency or an extra week, not from customers. */
   | 'recount'
-  /** Growth comes from new locations, not from the ones it has. */
+  /** Its release names openings, and they are most of the growth. */
   | 'new_sites'
   | 'shrink_plan' | 'shrink'
   /** It has a plan to cut while sales hold up or grow. */
@@ -88,7 +88,7 @@ export interface Known {
   /** By quarter, the newest last. */
   history: { growth: HistoryPoint[]; margin: HistoryPoint[] };
   /** Growth is below the quarters before it and well below this earlier one. */
-  slowing: { from: number; when: 'a year ago' | 'the quarter before' } | null;
+  slowing: { from: number; when: 'a year ago' | 'the quarter before' | 'two quarters before' } | null;
   profit: Result | null; net: Result | null;
   /** More than half of the profit is gone while sales held up. No cost creeps up like that. */
   collapsed: boolean;
@@ -127,6 +127,10 @@ export interface Known {
   rivals: { own: number; list: Array<{ name: string; value: number }> } | null;
   /** The same change without deals and currency, per week, or at locations open a year or more. */
   like: { change: number; how: 'underlying' | 'existing' | 'without' | 'week'; /** "at existing locations" */ words: string } | null;
+  /** Its release names new locations as a source of the growth, and nothing it bought. */
+  opened: boolean;
+  /** What it says about two halves of its sales: "product revenue grew 32% and services revenue grew 1%". */
+  halves: string | null;
   /** The company's own sentence behind `like`, and where it stands. */
   basis: { quote: string; url: string; date: string | null } | null;
   /** The first reason given is a change in what is counted, or the quarter had another length. */
@@ -166,6 +170,8 @@ export interface Known {
   refund: boolean;
   /** It has printed a forecast for sales. */
   forecast: boolean;
+  /** It says it raised or lowered that forecast. */
+  forecastMoved: 'raised' | 'lowered' | null;
   /** How its public money moved on the year before, in percent. */
   publicMove: number | null;
 }
@@ -177,10 +183,12 @@ export const recordsOf = (r: RunRecord, kind: RecordKind): Array<EvidenceItem & 
 
 const UP = 'increas\\w*|up|grew|grow\\w*|rose|ris\\w*|higher|gain\\w*|improv\\w*|expand\\w*';
 const DOWN = 'decreas\\w*|down|declin\\w*|fell|fall\\w*|lower|drop\\w*|contract\\w*';
+/** "13-15%", "1.2% to 1.6%", "at least 2%": what somebody aims at. A finished quarter has one figure. */
+const aimed = (text: string, from: number, to: number) => /(?:\d(?:\.\d+)?\s?(?:%|percent)?\s?(?:-|–|—|to)|\bbetween [^.;]{1,20} and|\bat least|\bmore than|[~<>≥])\s?[+-]?$/i.test(text.slice(0, from)) || /^\s?(?:-|–|—|to)\s?[+-]?\d+(?:\.\d+)?\s?(?:%|percent)/i.test(text.slice(to));
 /** The first percentage in a sentence and its direction, or null when the words around it do not say. */
 export function changeIn(text: string): number | null {
   const m = /(-|−|\()?(\d+(?:\.\d+)?)\s?(?:%|percent\b)/.exec(text);
-  if (!m) return null;
+  if (!m || aimed(text, m.index + (m[1]?.length ?? 0), m.index + m[0].length)) return null;
   const value = Number(m[2]);
   const before = text.slice(Math.max(0, m.index - 60), m.index);
   const after = text.slice(m.index + m[0].length, m.index + m[0].length + 25);
@@ -241,34 +249,61 @@ export function planOf(e: EvidenceItem, now: number, fiscal: Fiscal | null = nul
   };
 }
 export const fiscalIn = (r: RunRecord): Fiscal | null => r.evidence.find((e) => e.fiscal)?.fiscal ?? null;
-/** The growth figure a company gives next to the reported one, and in its own terms what is left out. */
-export function likeOf(comparable: string | null, reason: string | null): Known['like'] {
-  const of = (change: number | null, how: 'underlying' | 'existing' | 'without', words: string) => (change === null ? null : { change, how, words });
-  // "14.5 percent on a reported basis and 7.0 percent on a comparable basis": the number next to the word counts.
-  const basis = (t: string | null) => { const m = new RegExp(`([^.;]*?)(\\d+(?:\\.\\d+)?)\\s?(?:%|percent) (?:on an? )?(?:organic|comparable|constant[- ]currency|pro forma|underlying) basis`, 'i').exec(t ?? ''); return m && of(new RegExp(`\\b(?:${DOWN})\\b`, 'i').test(m[1]) ? -Number(m[2]) : Number(m[2]), 'underlying', 'without deals and currency'); };
-  if (basis(comparable) ?? basis(reason)) return basis(comparable) ?? basis(reason);
-  if (comparable) {
-    // Revenue per visit or per patient is not sales.
-    if (/\bper [a-z]+ (?:admission|visit|day)|\bper equivalent/i.test(comparable)) return null;
-    if (/pro forma|as if /i.test(comparable)) return of(/consistent with|in line with|\bflat\b|unchanged/i.test(comparable) ? 0 : changeIn(comparable.replace(/20\d\d/g, '')), 'underlying', 'without the parts that left');
-    const except = /^excluding (?:the )?(.+?), (?:[\w-]+ ){0,4}(?:sales|revenues?) (.*)/i.exec(comparable);
-    if (except && /foreign exchange|currenc/i.test(except[1])) return of(changeIn(except[2]), 'underlying', 'without currency');
-    if (except && /^\p{Ll}/u.test(except[1])) { const items = except[1].replace(/^contributions? from /, '').split(/, (?:and )?| and /); return of(changeIn(except[2]), 'without', `without ${items.length > 2 ? `${items[0]} and other items` : items.join(' and ')}`); }
-    if (/organic|constant.currenc/i.test(comparable)) {
-      const at = /(?:organic|constant.currenc)[^.;]{0,40}?\d+(?:\.\d+)?\s?(?:%|percent)/i.exec(comparable)?.[0];
-      return of(changeIn(at ?? '') ?? changeIn(comparable), 'underlying', 'without deals and currency');
-    }
-    if (!/^excluding/i.test(comparable) && /\bcomparable|\bcomp (?:sales|store)|same[- ](?:store|restaurant|property)|identical|like-for-like|existing/i.test(comparable)) return of(changeIn(comparable), 'existing', 'at existing locations');
-    const left = /^excluding (?:contributions? from |sales of |the impact of )?((?:[A-Z][\w®™-]*|and|,|the)(?:\s(?:[A-Z][\w®™-]*|and))*)(?=,)/i.exec(comparable)?.[1];
-    return left && left.split(' ').length <= 5 && /[A-Z]/.test(left) ? of(changeIn(comparable.slice(comparable.indexOf(left) + left.length)), 'without', `without ${left}`) : null;
+const BASIS = {
+  organic: String.raw`organic(?:ally)?\b|like-for-like|underlying (?=sales|revenue|growth|basis)`,
+  comparable: String.raw`(?:comparable|pro forma) basis|comparable (?:[\w-]+ ){0,2}(?:sales|revenues?|growth)\b|comp sales|same[- ][a-z]+ (?:sales|revenues?|NOI)\b|identical (?:[\w-]+ ){0,2}sales`,
+  currency: String.raw`constant[- ](?:currenc(?:y|ies)|dollars?)|local currenc(?:y|ies)|currency[- ]neutral|F\/?X[- ]neutral|cc\b`,
+};
+/** The figure that stands next to these words, "10% in constant currency" or "organic sales up 0.2%". Any other figure in the sentence is about something else. */
+export function besideOf(text: string, basis: keyof typeof BASIS): number | null {
+  const RATE = String.raw`((?<![\d%])[+−-])?(\d+(?:\.\d+)?)\s?(?:%|percent\b)`;
+  const words = [...text.matchAll(new RegExp(`${RATE}\\)?(?: (?:growth|increase|decrease|decline|higher|lower)(?! in))? \\(?(?:(?:on an?${basis === 'currency' ? '|on|in|at' : ''}) )?(?:${BASIS[basis]})(?<tail>[^.;,\\d]{0,40})`, 'gi')), ...text.matchAll(new RegExp(`\\b(?:${BASIS[basis]})(?<tail>(?:(?!percent)[^.;%]){0,70}?)${RATE}`, 'gi'))].sort((a, b) => a.index - b.index);
+  const way = (t: string, at: 0 | -1) => { const w = [...t.matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, 'gi'))].at(at); return w ? (w[2] ? -1 : 1) : null; };
+  for (const m of words) {
+    const first = /^[+−\d-]/.test(m[0]);
+    const [sign, n] = first ? [m[1], m[2]] : [m[2], m[3]];
+    const at = m.index + (first ? 0 : m[0].search(new RegExp(`${RATE}$`, 'i')));
+    if (aimed(text, at, at + /^[+−-]?[\d.]+\s?(?:%|percent)/i.exec(text.slice(at))![0].length)) continue;
+    const tail = m.groups!.tail;
+    const side = sign ? (sign === '+' ? 1 : -1) : first ? (/^ (?:[\w-]+ ){0,3}(?:growth|increase|decrease|decline)\b/i.test(tail) ? way(tail, 0) : null) ?? way(text.slice(0, at), -1) : way(tail, -1) ?? way(m[0], -1) ?? way(text.slice(m.index + m[0].length, m.index + m[0].length + 20), 0);
+    if (side !== null) return side * Number(n);
   }
-  const grown = /organic (?:[\w-]+ ){0,3}growth of (\d+(?:\.\d+)?)\s?(?:%|percent)/i.exec(reason ?? '');
-  if (grown) return of(Number(grown[1]), 'underlying', 'without deals and currency');
-  const organic = /((?:up|down|grew|rose|fell|increased|decreased|declined)\b[^.;]{0,60}?)(\d+(?:\.\d+)?)\s?(?:%|percent)\s+(?:on an )?organic/i.exec(reason ?? '');
-  const within = /(?:due to|driven by|reflect(?:s|ing)|includ(?:es|ing))[^.;]{0,40}?(\d+(?:\.\d+)?)\s?(?:%|percent)\s+(?:in |of )?organic/i.exec(reason ?? '');
-  if (!organic && within) return of(Number(within[1]) * (/(?:declin|decreas)/i.test(within[0]) ? -1 : 1), 'underlying', 'without deals and currency');
-  return organic ? of(changeIn(`${/(?:down|fell|decreased|declined)[^\d]*$/i.test(organic[1]) ? 'down' : 'up'} ${organic[2]}%`), 'underlying', 'without deals and currency') : null;
+  return null;
 }
+const SHOPS = /\b(?:stores?|restaurants?|coffeehouses?|same[- ](?:property|club)|identical|retailers?|retail (?:operations|locations))\b/i;
+/** The growth figure a company gives next to the reported one, and in its own terms what is left out. `own`: the sentence was picked for such a figure. `shops`: its sales are made at places that open and close. */
+export function likeOf(text: string | null, own = true, shops = false): Known['like'] {
+  if (!text) return null;
+  const of = (change: number | null, how: 'underlying' | 'existing' | 'without', words: string) => (change === null ? null : { change, how, words });
+  // Revenue per visit or per patient is not sales.
+  if (/\bper [a-z]+ (?:admission|visit|day)|\bper equivalent/i.test(text)) return null;
+  const places = own && (SHOPS.test(text) || shops) && !/(?:comparable|pro forma) basis/i.test(text);
+  if (own) {
+    if (/pro forma|as if /i.test(text) && !/pro forma basis\W*$/i.test(text)) return of(/consistent with|in line with|\bflat\b|unchanged/i.test(text) ? 0 : changeIn(text.replace(/20\d\d/g, '')), 'underlying', 'without the parts that left');
+    const except = /^excluding (?:the )?(.+?), (?:[\w-]+ ){0,4}(?:sales|revenues?) (.*)/i.exec(text);
+    if (except && /foreign exchange|currenc/i.test(except[1])) return of(changeIn(except[2]), 'underlying', 'without currency');
+    if (except && /^\p{Ll}/u.test(except[1]) && !SHOPS.test(text)) { const items = except[1].replace(/^contributions? from /, '').split(/, (?:and )?| and /); return of(changeIn(except[2]), 'without', `without ${items.length > 2 ? `${items[0]} and other items` : items.join(' and ')}`); }
+    const left = /^excluding (?:contributions? from |sales of |the impact of )?((?:[A-Z][\w®™-]*|and|,|the)(?:\s(?:[A-Z][\w®™-]*|and))*)(?=,)/i.exec(text)?.[1];
+    if (left && left.split(' ').length <= 5 && /[A-Z]/.test(left)) return of(changeIn(text.slice(text.indexOf(left) + left.length)), 'without', `without ${left}`);
+  }
+  const organic = of(besideOf(text, 'organic'), 'underlying', 'without deals and currency');
+  if (organic) return organic;
+  // In a sentence about something else, only "7% on a comparable basis" is about all sales.
+  const same = own || /(?:comparable|pro forma) basis/i.test(text) ? besideOf(text, 'comparable') : null;
+  const out = /\b(?:without|excluding) (?:the impact of )?([a-z]+)(?= (?:increas|decreas|declin|grew|rose|fell|were|was|up|down)|,)/i.exec(text)?.[1];
+  return of(same, places ? 'existing' : 'underlying', `${places ? 'at existing locations' : 'on a comparable basis'}${out ? ` and without ${out}` : ''}`) ?? of(besideOf(text, 'currency'), 'underlying', 'without currency');
+}
+/** "Product sales increased 13% to $8.3 billion" on the very amount the report has as its total: a year ago that total held more than these sales. */
+export function countedOf(text: string | null, value: number, change: number): Known['like'] {
+  const m = /\b(product|service|merchandise|subscription|passenger) (?:sales|revenues?) (?:increased|grew|rose) (\d+(?:\.\d+)?)(?:%| percent) to \$([\d.]+) (million|billion)\b/i.exec(text ?? '');
+  return m && Math.abs((Number(m[3]) * (m[4].toLowerCase() === 'billion' ? 1e9 : 1e6)) / value - 1) <= 0.01 && Number(m[2]) - change >= 3 ? { change: Number(m[2]), how: 'without', words: `counting ${m[1].toLowerCase()} sales only` } : null;
+}
+/** The company's forecast for its own sales: sales first, then the figure, and no cost or profit between them. */
+const FORECAST = /(?<!(?:cost|costs|percentage|percent|%) of (?:\w+ )?|(?:less|&|and) (?:\w+ )?(?:lease )?)\b(?:revenues?|sales)\b(?! (?:&|and) (?:marketing|cost)| related)(?:(?!margin|income|expense|cost|EBITDA|earnings|\bEPS\b|cash flow|compared (?:to|with))[^;]){0,90}?(?:\$\s?\d|\d\s?(?:%|percent)|\b(?:high|mid|low)-(?:single|double)[- ]digit|\bflat\b)|\d\s?(?:%|percent) (?:(?:organic|total|net|comparable|consolidated) )+(?:revenues?|sales) growth/i;
+export const salesForecast = (text: string) => FORECAST.test(text);
+const forecastMove = (text: string): Known['forecastMoved'] => (!salesForecast(text) ? null : /\b(?:raise[sd]?|raising)\b[^.;]{0,60}\b(?:outlook|guidance|forecast)\b|\b(?:outlook|guidance|forecast) (?:was |is )?raised\b/i.test(text) ? 'raised' : /\b(?:lower(?:s|ed|ing)|cuts?|reduce[sd])\b[^.;]{0,60}\b(?:outlook|guidance|forecast)\b/i.test(text) ? 'lowered' : null);
+/** New places among what it says sales grew by, and no purchase next to them. */
+const OPENED = /\bnew (?:[\w-]+ ){0,2}(?:stores?|restaurants?|coffeehouses?|locations?|clubs?|shops?|branches|openings?)\b|\b(?:store|restaurant|location) openings?\b/i;
 const ONE_OFF = /impairment|FAS\/CAS|pension|goodwill|restructuring|mark-to-market|litigation|settlement|divest|gain (?:on|from)|loss on|(?:prior|last|previous)[- ]year[^.]{0,60}includ[^.]{0,80}(?:expense|charge)|charge|write-?down/i;
 
 /** Part of it left or came, said about a business. "Homes sold" and "new customer acquisition" are ordinary trade. */
@@ -335,6 +370,11 @@ function lengths(f: Figure | undefined, growth: HistoryPoint[]): [number, number
   const days: [number, number] = [Math.round(daysBetween(f.end, last.ts)), Math.round(daysBetween(yearAgo.ts, before.ts))];
   return Math.abs(days[0] - days[1]) >= 5 && Math.abs(days[0] - days[1]) <= 9 ? days : null;
 }
+/** A quarter with an extra week grew by that week too. Those points say nothing about pace. */
+export function even(growth: HistoryPoint[]): HistoryPoint[] {
+  const span = (p?: HistoryPoint) => { const before = p && about(growth, p.ts, 91, 12); return before ? daysBetween(p.ts, before.ts) : null; };
+  return growth.filter((p) => { const [now, then] = [span(p), span(about(growth, p.ts, 365, 12))]; return now === null || then === null || Math.abs(now - then) < 5 || Math.abs(now - then) > 9; });
+}
 /** Growth that jumps for four quarters and falls back is a business that was bought, coming into the comparison and leaving it. */
 function stepped(growth: number[]): boolean {
   const up = growth.findIndex((v, i) => i > 0 && v - growth[i - 1] >= 20);
@@ -378,7 +418,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   const net = resultOf(same('net_result'));
   // A split with a name nobody can read says nothing about the change.
   const readableParts = (p?: Parts) => (p && !p.list.some((x) => NO_PART.test(x.name)) ? p : null);
-  const parts = readableParts(item?.parts);
+  const split = readableParts(item?.parts);
 
   const growth = pointsOf(r, 'revenue_growth');
   const margin = pointsOf(r, 'operating_margin');
@@ -389,11 +429,19 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   const before = fresh ? r.raw_signals.find((s) => s.signal_type === 'revenue_growth')?.raw_value ?? null : end ? about(growth, end, 91, 21)?.value ?? null : null;
   const lossThen = end ? [about(margin, end, 456, 25), about(margin, end, 365, 25), about(margin, end, 274, 25)] : [];
 
-  const reason = reasonIn(salesWords, parts?.list.map((p) => p.name));
-  const like0 = change === null ? null : days && f?.value && f.prior ? { change: (f.value / days[0] / (f.prior / days[1]) - 1) * 100, how: 'week' as const, words: days[0] > days[1] ? 'without the extra week' : 'with weeks compared one to one' } : covered ? likeOf(said(r, 'comparable'), salesWords) ?? likeOf(null, release?.quote ?? null) : null;
-  // Equal to the reported figure, it adds nothing.
-  const like = like0 && change !== null && Math.abs(like0.change - change) >= 0.05 ? like0 : null;
-  const basis = like && like.how !== 'week' && (said(r, 'comparable') ?? salesWords ?? release?.quote);
+  // Where sales grew or fell can stand in a sentence of its own.
+  const where_ = told('regions');
+  const agrees = (t: string | null) => { const w = t && [...beforeCause(t).matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, 'gi'))].at(-1); return !w || (change ?? 0) * (w[2] ? -1 : 1) > 0; };
+  // "Growth in all segments" names none, and a list that was cut off leaves some out.
+  const placed = agrees(where_) ? reasonIn(where_, split?.list.map((p) => p.name)) : null;
+  const reason = reasonIn(salesWords, split?.list.map((p) => p.name)) ?? (placed?.whole && !/\b(?:all|each|every)\b/i.test(placed.text) ? placed : null);
+  const shops = SHOPS.test([salesWords, release?.quote].join(' ')) || r.evidence.some((e) => (e.source === 'SECTOR' && /firms in (?:retail|hotels and restaurants)\b/.test(e.title)) || (e.record?.kind === 'peers' && /\b(?:stores?|chains?|retailers)\b/.test(e.title)));
+  const week = change !== null && days && f?.value && f.prior ? { change: (f.value / days[0] / (f.prior / days[1]) - 1) * 100, how: 'week' as const, words: days[0] > days[1] ? 'without the extra week' : 'with weeks compared one to one' } : null;
+  // The first sentence with a figure of its own. Equal to the reported one, it adds nothing.
+  const sentences: Array<[string | null, Known['like']]> = change === null || !covered || week ? [] : [[told('comparable'), likeOf(told('comparable'), true, shops)], [salesWords, likeOf(salesWords, false)], [release?.quote ?? null, likeOf(release?.quote ?? null, false)],
+    ...(f?.value ? [where_, salesWords, release?.quote ?? null].map((t): [string | null, Known['like']] => [t, countedOf(t, f.value!, change)]) : [])];
+  const [basis, like] = sentences.find(([, l]) => l && Math.abs(l.change - change!) >= 0.05) ?? [null, week];
+  const parts = like?.words.startsWith('counting') ? null : split;
   const cause = covered ? firstCause(salesWords) : '';
   const left = change !== null && change < 0 && (LEFT.test(cause) || (like?.words === 'without the parts that left' && LEFT.test(said(r, 'comparable') ?? '')));
   const counted: Known['counted'] = change === null ? null : days || WEEK.test(cause) ? 'week' : left ? 'left' : change > 0 && !LEFT.test(cause) && JOINED.test(cause) ? 'joined' : null;
@@ -458,6 +506,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   const named = placesOf(told('regions')) ?? placesOf(salesWords);
   const driverText = [reason && !reason.where ? reason.text : allCauses(salesWords), covered && like?.how === 'existing' ? said(r, 'comparable') : ''].join(' ');
   const cutting = covered ? /\b(?:headcount reductions?|job cuts|layoffs?|workforce reductions?|reduction in (?:headcount|force|workforce))\b/i.exec((release?.said ?? []).map((x) => x.text).join(' '))?.[0] ?? null : null;
+  const outlooks = (release?.said ?? []).flatMap((x) => (x.about === 'outlook' ? [x.text] : []));
   const publicMoney = facts.filter((x) => x.rung === 3 && ['grants', 'contracts_up', 'contracts_down', 'agencies'].includes(x.kind)).sort((a, b) => b.points - a.points)[0];
   return {
     name, parent: r.entity.parent ?? null,
@@ -474,8 +523,9 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     release: { state: !release || !covered || release.opened === undefined ? 'unknown' : release.opened ? 'read' : 'unread', date: release?.published_at ?? null },
     // The newest that took part of the company away says most about its totals. Of the bought ones, the amount names the one that counts.
     deal: deals.find((d) => d.what === 'left') ?? (sold ? { what: 'left', name: sold[1] ?? sold[2], date: null, url: '' } : joined ? { what: 'bought', name: joined.name!, date: null, url: '', ...closedFor(joined.name!) } : deals[0] ?? finished.map((e): Deal => ({ what: 'closed', name: null, date: e.published_at!, url: e.url }))[0] ?? null),
-    rivals: peers?.value != null && change !== null && Math.abs(peers.value - change) < 1.5 ? { own: peers.value, list: (peers.names ?? []).flatMap((n) => (typeof n.value === 'number' ? [{ name: n.name, value: n.value }] : [])) } : null,
-    like, basis: basis && release ? { quote: basis, url: release.url, date: release.published_at } : null, counted, days,
+    rivals: peers?.value != null && change !== null && !like?.words.startsWith('counting') && Math.abs(peers.value - change) < 1.5 ? { own: Math.abs(peers.value - change) <= 0.1 ? change : peers.value, list: (peers.names ?? []).flatMap((n) => (typeof n.value === 'number' ? [{ name: n.name, value: n.value }] : [])) } : null,
+    like, opened: covered && (change ?? 0) > 0 && OPENED.test(allCauses(salesWords)) && !JOINED.test(allCauses(salesWords)), halves: covered ? partsSaid(release?.quote ?? null) ?? partsSaid(where_) ?? partsSaid(salesWords) : null,
+    basis: basis && release ? { quote: basis, url: release.url, date: release.published_at } : null, counted, days,
     smaller: covered && (LEFT.test(allCauses(salesWords)) || /\bclosures?\b/i.test(allCauses(salesWords))),
     where: change !== null && change < 0 ? named ?? weakestPart(parts) : null, whereSaid: named !== null,
     plan: planned ?? null, merger: signed ? { name: mergerWith(signed.quote ?? '', [name, r.entity.legal_name ?? '']), signed: true } : planned?.joins && !planned.over ? { name: planned.joins.name, signed: false } : null, restated: !!f?.restated,
@@ -484,7 +534,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     compared: peers?.value != null ? { own: peers.value, until: peers.until ?? null } : null, commodity: MARKET_PRICED.test(field) && !/utilit/i.test(field),
     boss: bossOf(facts, now),
     next, nextAbout: next ? shortDay(next) : byQuarter && byQuarter > now ? third(byQuarter) : null,
-    refund, forecast: (release?.said ?? []).some((x) => x.about === 'outlook' && /(?:revenues?|sales)\b/i.test(x.text) && /\$|\d\s?(?:%|percent)/.test(x.text) && !/(?:%|percent) of (?:\w+ )?(?:revenues?|sales)|margin|operating income/i.test(x.text)), publicMove: publicMoney?.move ?? null,
+    refund, forecast: outlooks.some(salesForecast), forecastMoved: covered ? outlooks.map(forecastMove).find((x) => x) ?? null : null, publicMove: publicMoney?.move ?? null,
   };
 }
 
@@ -514,7 +564,7 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
   if (s) {
     const apart = k.like && Math.abs(k.like.change - s.change) >= Math.max(1.5, Math.abs(s.change) / 2);
     const worse = apart && k.like!.how === 'existing' && s.change > k.like!.change && !k.counted;
-    if (worse && s.change >= 1) return 'new_sites';
+    if (worse && s.change >= 1) return k.opened ? 'new_sites' : 'recount';
     if (k.counted || (apart && !worse)) return 'recount';
     if (b?.near && b.how === 'sudden' && b.role === 'chief executive') return 'new_boss';
     if (plan && k.merger) return 'merger';
@@ -531,7 +581,7 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
   if (s) {
     if (squeezed(k)) return 'thin';
     // Next to a field that grew twice as much, growth is not the story.
-    if (behind(k) && k.kept !== 'more' && (s.change < 5 ? !has('profit_up') : k.peers!.median >= 2 * s.change)) return 'lag';
+    if (lags(k) && k.kept !== 'more' && (s.change < 5 ? !has('profit_up') : k.peers!.median >= 2 * s.change)) return 'lag';
     // Growth before and after a part was sold does not compare, so the sale is the news and not the pace.
     if (halved(k)) return leftLately(k) ? 'deal' : 'slow';
     if (s.change >= 5) return 'grow';
@@ -628,7 +678,12 @@ function headline(id: Diagnosis, k: Known): string | null {
 const reasonLine = (k: Known) => (!k.reason ? null : k.reason.where ? `It says where it changed: “${k.reason.text}”.` : `It puts the ${k.sales && k.sales.change < 0 ? 'fall' : 'growth'} down${k.reason.whole ? '' : ', among other things,'} to “${k.reason.text}”.`);
 const profitReason = (k: Known) => { const w = k.profitWhy; return w ? `It puts the ${w.down ? 'lower' : 'higher'} ${w.what} down${w.whole ? '' : ', among other things,'} to “${w.text}”.` : null; };
 /** What the company calls its own growth, when it is not the reported one. */
-const likeLine = (k: Known) => (k.like && k.sales && Math.abs(k.like.change - k.sales.change) >= 1 ? `${cap(k.like.words)} it ${grew(k.like.change)}.` : null);
+const likeLine = (k: Known) => { const gap = k.like && k.sales ? Math.abs(k.like.change - k.sales.change) : 0; return gap >= 1 || (gap >= 0.5 && Math.abs(k.like!.change) < Math.abs(k.sales!.change) / 2) ? `${cap(k.like!.words)} it ${grew(k.like!.change)}.` : null; };
+/** Total growth that the locations it already had do not explain, and no word on where the rest came from. */
+export const elsewhere = (k: Known) => k.like?.how === 'existing' && !!k.sales && !k.counted && !k.opened && k.sales.change > k.like.change;
+/** Its field moved the same way by about as much. The words are about sales, because we know nothing of its field's profits. */
+const marketLine = (k: Known) => (!market(k) ? null : k.sales!.change < 0 ? 'Most of its field fell too, so much of this is the market.' : `${k.commodity ? 'Prices or demand moved for its whole trade' : 'Most of its field grew about as fast'}, so much of the sales growth is the market.`);
+const movedLine = (k: Known) => (k.forecastMoved ? `It has ${k.forecastMoved} its own sales forecast.` : null);
 
 /** What a fact means for this company in particular. Nothing is said when the same line would fit any other. */
 function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null {
@@ -642,7 +697,7 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
     // A place we picked from the split is on the chart already.
     if (k.where && k.whereSaid && f.change! < 0) return `The company itself points at ${k.where}.`;
     if (bought && f.change! >= 30) return 'Part of this may come from the business it bought.';
-    return oddLine(k) ?? reasonLine(k);
+    return oddLine(k) ?? reasonLine(k) ?? k.halves ?? movedLine(k);
   }
   if (f.kind === 'restructuring' && k.plan) {
     const { savings, until } = k.plan;
@@ -660,8 +715,8 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
     return (k.profit?.clean ? f.soWhat : null) ?? profitReason(k) ?? netLine(k) ?? f.soWhat;
   }
   if (f.kind === 'peers') {
-    if (otherQuarter(k)) return 'This compares a different quarter, the last one most of them have reported.';
-    return behind(k) ? 'Most of its field grew faster, so the market does not explain the gap.' : market(k) ? 'Most of this is the market, not the company.' : slower(k) ? 'It grew more slowly than its field.' : null;
+    if (otherQuarter(k)) return 'This compares a different quarter, the last one we can compare it in.';
+    return lags(k) ? 'Most of its field grew faster, so the market does not explain the gap.' : behind(k) ? 'Sales in this trade also move with market prices, so the gap alone says little.' : marketLine(k) ?? (slower(k) ? 'It grew more slowly than its field.' : null);
   }
   if ((f.kind === 'ceo' || f.kind === 'cfo') && k.boss && (f.kind === 'ceo') === (k.boss.role === 'chief executive')) {
     const b = k.boss;
@@ -672,13 +727,13 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
 }
 
 /** What the filings themselves say about the change in sales, best first. The split has a chart of its own. */
-export function reasonsFor(k: Known): Array<string | null> {
+export function reasonsFor(k: Known): Array<string | null | false> {
   const { traffic: t, backlog: b } = k;
   const visits = t && Math.abs(t.visits) >= 0.5 ? `${t.visits > 0 ? 'More' : 'Fewer'} people came to ${k.name}: visits ${plus(t.visits)}, spend per visit ${plus(t.spend)}.` : t && Math.abs(t.spend) >= 0.5 ? `People spent ${t.spend > 0 ? 'more' : 'less'} per visit at ${k.name}: ${plus(t.spend)}, with visits ${plus(t.visits)}.` : null;
   const orders = ordersMatter(k) ? `Signed work still to be delivered is ${money(b!.value, k.sales!.currency)}, ${b!.change > 0 ? 'up' : 'down'} ${pct(b!.change)} in a year.` : null;
   const split = k.parts && splitFits(k) ? partsLine(k.parts) : null;
   const words = reasonLine(k);
-  return [visits, k.reason?.where ? null : words, split && k.reason?.where ? `${split}.` : words, orders, !visits && !words && split ? `${split}.` : null];
+  return [visits, !split && k.halves, k.reason?.where ? null : words, split && k.reason?.where ? `${split}.` : words, orders, !visits && !words && split ? `${split}.` : null];
 }
 /** Three different things: read without a reason, listed but not read, and not known which. */
 const noReason = (k: Known) => profitReason(k) ?? (k.release.state === 'read' ? 'Its results release gives no reason that we could read.' : k.release.state === 'unread' && k.release.date ? `Its results came out on ${shortDay(k.release.date)}, but we could not read them.` : 'We could not read a reason for this from its filings.');
@@ -705,23 +760,25 @@ const READING: Record<Diagnosis, (k: Known, facts: Fact[]) => string> = {
   recount: (k) => {
     const diff = k.like && k.sales ? k.like.change - k.sales.change : 0;
     const out = k.like?.how === 'week' ? `The quarter had ${k.days![0]} days, against ${k.days![1]} a year ago. Per day, sales ${Math.abs(k.like.change) < 0.5 ? 'were flat' : `${k.like.change < 0 ? 'fell' : 'grew'} about ${pct(k.like.change)}`} (our arithmetic).`
+      : elsewhere(k) ? `The locations it already had ${grew(k.like!.change).replace('was', 'were')}${/( and without \w+)$/.exec(k.like!.words)?.[1].replace(' and', '') ?? ''}.${dealLine(k) ? '' : ` ${k.like!.change < 0.5 ? 'All' : 'The rest'} of the growth came from elsewhere.`}`
+      : k.like?.words.startsWith('counting') ? `${likeLine(k)} A year ago its total held more other revenue.`
       : k.like?.how === 'without' ? `${cap(k.like.words.replace(/^without /, ''))} pull the total ${diff > 0 ? 'down' : 'up'}. The rest ${grew(k.like.change)}.`
-        : k.like?.words === 'without deals and currency' ? `Deals and currency ${diff > 0 ? 'took about' : 'added about'} ${pct(diff).replace('%', '')} points ${diff > 0 ? 'off its growth' : 'to its growth'}.` : null;
-    return brief([out, dealLine(k), reasonLine(k), !out && likeLine(k)]) || noReason(k);
+        : k.like && /^without (?:deals and )?currency$/.test(k.like.words) ? `${cap(k.like.words.slice(8))} ${diff > 0 ? 'took about' : 'added about'} ${pct(diff).replace('%', '')} points ${diff > 0 ? 'off its growth' : 'to its growth'}.` : null;
+    return brief([out, dealLine(k), reasonLine(k), netLine(k), ...costLines(k), profitLine(k), !out && likeLine(k)]) || noReason(k);
   },
   new_sites: () => 'Most of the growth comes from openings. The locations it has grew far less.',
   shrink_plan: (k) => (k.plan?.site ? brief([k.sales && k.profit ? `${k.plan.cost ? `The cost is ${k.plan.cost}. ` : ''}In the last ${k.sales.period}, ${resultWords(k.profit)}.` : null]) || 'This is about one site.' : brief([...reasonsFor(k), k.plan?.savings && `It expects to save ${k.plan.savings}.`]) || 'It announced a plan to restructure.'),
-  shrink: (k) => brief([k.deal?.what === 'left' && dealLine(k), k.smaller && reasonLine(k), behind(k) && k.peers!.median > 0 ? `Its field grew ${pct(k.peers!.median)}, so the market does not explain the fall.` : market(k) && k.peers ? `The middle company in its field fell ${pct(k.peers.median)}, so much of this is the market.` : null, ...reasonsFor(k), k.profitWhy?.down && profitReason(k), profitLine(k)]) || noReason(k),
+  shrink: (k) => brief([k.deal?.what === 'left' && dealLine(k), k.smaller && reasonLine(k), lags(k) && k.peers!.median > 0 ? `Its field grew ${pct(k.peers!.median)}, so the market does not explain the fall.` : market(k) && k.peers ? `The middle company in its field fell ${pct(k.peers.median)}, so much of this is the market.` : null, ...reasonsFor(k), k.profitWhy?.down && profitReason(k), profitLine(k)]) || noReason(k),
   refocus: (k) => brief([lowLine(k), ...reasonsFor(k)]) || 'It cuts in some places while sales hold up or grow.',
   merger: (k) => brief([k.merger!.signed ? 'The agreement is signed. We found no filing that says the merger is done.' : 'The plan pays for joining the two companies, by its own words.', ...reasonsFor(k)]),
   deal: (k) => brief([dealLine(k), k.slowing && leftLately(k) && 'Growth before and after that day does not compare.']) || 'The deal is closed. Joining or separating the businesses comes next.',
   thin: (k) => brief([...costLines(k), collapse(k), netLine(k), dealLine(k), k.kept === 'less' && (k.profit?.change ?? -9) > -3 ? profitLine(k) : null, noReason(k)]),
-  profit: (k) => brief([profitReason(k), dealLine(k), netLine(k) ?? profitLine(k, k.kept ? k.profit : mover(k)), ...reasonsFor(k)]) || noReason(k),
+  profit: (k) => brief([profitReason(k), dealLine(k), slowLine(k), netLine(k) ?? profitLine(k, k.kept ? k.profit : mover(k)), ...reasonsFor(k)]) || noReason(k),
   slow: (k) => brief([dealLine(k), ...reasonsFor(k), profitLine(k)]) || noReason(k),
   new_boss: (k) => brief([k.boss!.name ? `${k.boss!.name} ${k.boss!.from ? 'is to take' : 'takes'} over${k.boss!.interim ? ' for now' : ''}.` : k.boss!.arrives ? null : 'What we read names no successor.', 'Plans agreed before the change may be looked at again.']),
   loss: (k) => { const p = k.profit; return p && heavyLoss(k) && p.prior < 0 ? `${cap(resultWords(p))}. It was ${money(-p.prior, p.currency)} a year earlier.` : p && p.value < 0 ? `It lost ${money(-p.value, p.currency)}, ${p.prior < 0 ? `${p.value > p.prior ? 'less' : 'more'} than the ${money(-p.prior, p.currency)} of a year earlier` : `against a profit of ${money(p.prior, p.currency)} a year earlier`}.` : 'New spending has to wait for, or lead to, a profit.'; },
   lag: (k) => brief([k.deal && dealLine(k), slowLine(k), ...reasonsFor(k), likeLine(k)]) || 'The figures show the gap, not the reason for it.',
-  grow: (k) => brief([slowLine(k), k.commodity && market(k) ? 'Most of this is the market: prices or demand moved for its whole trade.' : market(k) ? 'Much of this is the market, not the company.' : null, dealLine(k), netLine(k), k.kept === 'more' && !k.slowing ? profitLine(k) : null, ...reasonsFor(k), k.cutting ? `Its results also speak of “${k.cutting}”.` : null, profitLine(k)]) || noReason(k),
+  grow: (k) => brief([slowLine(k), k.kept === 'more' && !k.slowing && profitLine(k), marketLine(k), dealLine(k), netLine(k), ...reasonsFor(k), likeLine(k), k.cutting ? `Its results also speak of “${k.cutting}”.` : null, profitLine(k)]) || noReason(k),
   steady: (k) => brief([k.deal?.what === 'left' && dealLine(k), slowLine(k), ...reasonsFor(k), likeLine(k)]) || (quiet(k) ? 'Sales and profit moved little on a year earlier.' : noReason(k)),
   public_money: (k) => ((k.publicMove ?? 0) < 0 ? 'It was awarded less government work than the year before.' : 'Public records show what it was awarded, not what else it earns.'),
   record: () => 'This shows what it is working on, not what it will spend.',
@@ -733,7 +790,7 @@ const openCause = (k: Known) => (k.drivers.price && k.drivers.volume ? 'whether 
 const UNKNOWN: Record<Diagnosis, (k: Known) => string> = {
   trouble: () => 'how long it will take, and what it will cost.',
   new_owner: () => 'what the new owner wants to change.',
-  recount: (k) => (partsShown(k) ? 'why each part moved the way it did.' : 'how each part of the business did.'),
+  recount: (k) => (elsewhere(k) ? `whether the rest came from ${[/without (\w+)$/.exec(k.like!.words)?.[1], 'openings'].filter(Boolean).join(', ')}, something it bought or other sales.` : partsShown(k) ? 'why each part moved the way it did.' : 'how each part of the business did.'),
   new_sites: () => 'whether the older locations are losing customers to the new ones.',
   shrink_plan: () => 'which teams and suppliers are affected.',
   shrink: (k) => (k.where || k.reason ? 'what it will do about it, and by when.' : 'where the sales were lost.'),
@@ -757,7 +814,7 @@ function signsOf(id: Diagnosis, k: Known): Sign[] {
   const results = k.nextAbout ? `Next results around ${k.nextAbout}` : 'When the next results come out';
   const two = (yes: string, no: string): Sign[] => [{ text: `${results}. ${yes}`, date: k.next }, { text: no, date: null }];
   /** What the company itself expects is a better yardstick than what happened last time. */
-  const forecast = k.forecast ? 'Compare them with its own forecast, quoted on this page.' : null;
+  const forecast = k.forecast ? `Compare them with its own forecast, ${k.forecastMoved ? `which it has ${k.forecastMoved}` : 'quoted on this page'}.` : null;
   const profitFell = (k.profit?.change ?? 0) < 0 || (k.profit?.value ?? 1) < 0;
   switch (id) {
     case 'shrink_plan':
@@ -771,7 +828,11 @@ function signsOf(id: Diagnosis, k: Known): Sign[] {
     case 'slow': return two(forecast ?? `Growth below ${pct(k.sales!.change)} would mean it is still slowing.`, 'A new cut in spending. That would show it expects less growth.');
     case 'lag': return two('If it grows as fast as its field, the gap is closing.', 'Its field slows down too. Then the gap closes without a change on its side.');
     case 'grow': return two(forecast ?? (k.slowing ? `Growth below ${pct(k.sales!.change)} would mean it is still slowing.` : `See whether growth holds near ${pct(k.sales!.change)}.`), profitFell ? 'A plan to cut costs in spite of growth. Then the money is going somewhere else.' : 'Profit falls while sales grow. Then the growth costs more than it brings.');
-    case 'recount': return two(`Compare the figure ${k.like?.words.replace(/^at /, 'for ') ?? 'without the change'} again, not the total.`, (k.like?.change ?? 1) < 0 ? 'That figure falls faster. Then the business itself is getting weaker.' : k.sales!.change < 0 ? 'That figure falls too. Then the change in what is counted is not the whole story.' : 'That figure starts to fall. Then only the change holds the total up.');
+    case 'recount':
+      // The next quarter has no extra week to take out, so its total is the figure to look at.
+      if (k.like?.how === 'week') return two(k.like.change >= 1 ? `See whether sales grow near ${pct(k.like.change)}, the rate per day this time.` : 'See whether sales grow when the weeks are the same.', k.like.change >= 1 ? 'Growth falls far below that rate. Then this was a good quarter, not a pace.' : 'Sales fall again. Then the length of the quarter hid nothing.');
+      if (elsewhere(k)) return two('Compare the figure for existing locations again, not the total.', 'Sales at existing locations start to fall. Then the total hides a weaker business.');
+      return two(`Compare the figure ${k.like?.words.replace(/^at /, 'for ') ?? 'without the change'} again, not the total.`, (k.like?.change ?? 1) < 0 ? 'That figure falls faster. Then the business itself is getting weaker.' : k.sales!.change < 0 ? 'That figure falls too. Then the change in what is counted is not the whole story.' : k.counted ? 'That figure starts to fall. Then only the change holds the total up.' : k.like && k.like.change > k.sales!.change ? 'That figure starts to fall. Then the business itself is getting weaker.' : 'That figure starts to fall. Then the total hides a weaker business.');
     case 'new_sites': return two('Compare the figure for existing locations again, not the total.', 'Sales at existing locations start to fall. Then new openings hide a weaker business.');
     case 'new_boss': {
       const b = k.boss!;
@@ -829,7 +890,7 @@ function choose(id: Diagnosis, k: Known, facts: Fact[]): Fact[] {
   // These are the news whatever sales did.
   const first = ['trouble', 'new_owner', 'deal', 'merger', 'new_boss'].includes(id);
   // A comparison fills a place that nothing about the company itself needs.
-  const weight = (f: Fact) => (carries(f) ? (first ? 300 : 150) : f.id === 'sales' ? 200 : mustShow(f, k) ? 100 : f.kind === 'peers' ? (['lag', 'shrink'].includes(id) && behind(k) ? 90 : id === 'grow' && ahead(k) ? 90 : -50) : 0) + f.points;
+  const weight = (f: Fact) => (carries(f) ? (first ? 300 : 150) : f.id === 'sales' ? 200 : mustShow(f, k) ? 100 : f.kind === 'peers' ? (['lag', 'shrink'].includes(id) && (behind(k) || farBehind(k)) ? 90 : id === 'grow' && ahead(k) ? 90 : -50) : 0) + f.points;
   const ranked = facts.filter(fits).sort((a, b) => weight(b) - weight(a));
   // Two filings on the same job say it once, and next to a new chief nobody else's move is needed.
   const job = (f: Fact) => (f.kind === 'ceo' || f.kind === 'cfo' || f.kind === 'executive' ? f.kind : null);

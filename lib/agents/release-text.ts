@@ -447,13 +447,17 @@ const CURRENCY = 'constant[- ](?:currenc(?:y|ies)|dollars?)|local currenc(?:y|ie
 /** "up 1% reported and 7% organic", "organic sales up 0.2%": the figure and what it is measured on, side by side in the sentence on the total. */
 const tagged = (basis: string) => new RegExp(`${PERCENT}\\)?(?: (?:growth|increase|decrease|decline|higher|lower))? \\(?(?:(?:on an?|in|at) )?(?:${basis})\\b|\\b(?:${basis}) (?:(?:net|store|sales|revenues?|growth) ?){1,3}[^.;,\\d]{0,30}${PERCENT}`, 'i');
 
+/** "Organic growth of 13-15%", or a point under "Outlook" that says of no move that it happened. A finished quarter has one figure. */
+const RANGE = /\d(?:\.\d+)?\s?(?:%|percent)?\s?(?:-|–|—|to)\s?[+-]?\d+(?:\.\d+)?\s?(?:%|percent)/i;
+const aimed = (u: Unit) => RANGE.test(u.text) || (EXPECTS.test(u.line.under) && !REPORTED.test(u.line.under) && !/\b(?:was|were|grew|increased|decreased|rose|fell|declined)\b/i.test(u.text));
+
 /** Growth without shops opened, businesses bought or currencies, for the company as a whole. */
 function comparable(units: Unit[], st: Statement | null, taken: Array<string | null>): string | null {
   const WORD = new RegExp(`^(?:${NUMBER_WORD}|${PERIOD_WORD}|the|our|global|total|consolidated|worldwide|company|wide|enterprise|systemwide|reported|adjusted|and|net|in|for|of)$`, 'i');
   const all = (s: string) => onlyWords(s.slice(0, 200).replace(/^[^,\d]{1,80}, Inc\./, ''), WORD) && s.length <= 200;
   const own = units.filter((u) => {
     const m = LIKE_FOR_LIKE.exec(u.text);
-    if (!m || taken.includes(u.text) || u.text.length > MAX_SAID || isLongPeriod(u.text) || longSection(u.line) || FUTURE.test(u.text) || VERSUS_PLAN.test(u.text.slice(0, 200)) && !REASON.test(u.text)) return false;
+    if (!m || taken.includes(u.text) || u.text.length > MAX_SAID || isLongPeriod(u.text) || longSection(u.line) || FUTURE.test(u.text) || aimed(u) || VERSUS_PLAN.test(u.text.slice(0, 200)) && !REASON.test(u.text)) return false;
     if (!/^[\w-]+\s(?:[\w-]+\s){0,2}(?:sales|revenues?|growth|NOI)/i.test(u.text.slice(m.index)) || !all(u.text.slice(0, m.index)) || SEGMENT.test(u.line.under)) return false;
     const tail = u.text.slice(m.index).replace(/^[\w-]+\s(?:[\w-]+\s){0,2}(?:sales|revenues?|growth|NOI)/i, '');
     // It must say that they moved. "Comparable sales exclude currencies" is a definition.
@@ -462,7 +466,7 @@ function comparable(units: Unit[], st: Statement | null, taken: Array<string | n
   const found = best(own.map((u) => ({ text: u.text, whole: u.whole })));
   if (found) return found;
   const isTotal = (u: Unit) => { const v = salesVerdict(u, st); return !!v && v !== 'no'; };
-  const usable = units.filter((u) => u.text.length <= MAX_SAID && !taken.includes(u.text) && !isLongPeriod(u.text) && !longSection(u.line) && !FUTURE.test(u.text));
+  const usable = units.filter((u) => u.text.length <= MAX_SAID && !taken.includes(u.text) && !isLongPeriod(u.text) && !longSection(u.line) && !FUTURE.test(u.text) && !aimed(u));
   // "Excluding fuel and the business sold, sales increased 0.5%", shortly after the total.
   const after = usable.find((u) => u.whole && (new RegExp(CHANGE.source, 'i').test(u.text) || LEVEL.test(u.text))
     && units.slice(Math.max(0, u.at - 4), u.at).some((p) => isTotal(p) && (p.line === u.line || (p.line.point && u.line.point && p.line.under === u.line.under && /, (?:(?:our|total|net|company|consolidated|pro forma|adjusted) )*(?:revenues?|sales)\b/i.test(u.text))))

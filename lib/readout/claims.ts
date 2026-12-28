@@ -19,7 +19,8 @@ export const splitFits = (k: Known): boolean => {
   const shown = p?.own ? p.list.find((x) => x.name === p.own)?.value : p?.total;
   return !!shown && !!k.sales?.value && Math.abs(shown / k.sales.value - 1) <= 0.01;
 };
-const samePeriod = (k: Known) => !!k.sales && !!k.compared && Math.abs(k.compared.own - k.sales.change) < 1.5 && !(k.compared.until && k.sales.end && Math.abs(Date.parse(k.compared.until) - Date.parse(k.sales.end)) / DAY > 100);
+/** The same company grew by the same rate in the same quarter. Only a rate the release rounded leaves room. */
+const samePeriod = (k: Known) => !!k.sales && !!k.compared && Math.abs(k.compared.own - k.sales.change) < (k.sales.prior === null ? 0.6 : 0.25) && !(k.compared.until && k.sales.end && Math.abs(Date.parse(k.compared.until) - Date.parse(k.sales.end)) / DAY > 100);
 /** The comparison with its field is about another quarter than the headline. */
 export const otherQuarter = (k: Known) => !!k.compared && !!k.sales && !samePeriod(k);
 /** How it stands against its field. A middle company that differs from where most of the money went is not the field. */
@@ -27,12 +28,22 @@ const gap = (k: Known) => (k.peers && !k.counted && samePeriod(k) ? k.peers.own 
 const apart = (k: Known, side: 1 | -1) => { const g = gap(k); return g !== null && g * side > 5 && k.peers!.weighted !== null && (k.peers!.own - k.peers!.weighted) * side > 5; };
 export const behind = (k: Known) => apart(k, -1);
 export const ahead = (k: Known) => apart(k, 1);
-/** Its field explains most of a move only when it moved the same way by at least two thirds as much. */
+/** Behind, where sales say something about the company. Where they follow a market price, they mostly say what it sells. */
+export const lags = (k: Known) => behind(k) && !k.commodity;
+/** It fell while its field grew, in the last quarter both have. So wide a gap is worth showing a quarter later. */
+export const farBehind = (k: Known) => otherQuarter(k) && !k.counted && !!k.peers && k.sales!.change < 0 && k.peers.own < 0 && k.peers.median > 0 && k.peers.median - Math.max(k.peers.own, k.sales!.change) > 15;
+/** Its field explains most of a move only when nearly all those we can name moved with it. A middle company that happens to be near is no market. */
 export const market = (k: Known): boolean => {
-  if (!k.sales || k.counted || !samePeriod(k) || Math.abs(k.sales.change) < 1) return false;
-  const covers = (v: number) => v * k.sales!.change > 0 && Math.abs(v) >= 0.67 * Math.abs(k.sales!.change);
-  if (k.peers) return covers(k.peers.median) && (k.sales.change < 0 || !slower(k));
-  return !!k.rivals && k.rivals.list.length >= 4 && k.rivals.list.every((x) => covers(x.value));
+  const own = k.sales?.change ?? 0;
+  if (k.counted || !samePeriod(k) || Math.abs(own) < 1 || !k.rivals || k.rivals.list.length < 4) return false;
+  // What deals, currency or new places brought is not the market.
+  if (k.like && Math.abs(k.like.change - own) >= Math.max(1, Math.abs(own) / 4)) return false;
+  const covers = (v: number) => v * own > 0 && Math.abs(v) >= 0.67 * Math.abs(own);
+  const sorted = k.rivals.list.map((x) => x.value).sort((a, b) => a - b);
+  const middle = k.peers?.median ?? sorted[sorted.length >> 1];
+  if (!covers(middle) || (own > 0 && slower(k))) return false;
+  // One price moves a whole trade, by more here and less there. Everywhere else they have to stay together.
+  return sorted.filter((v) => covers(v) && (k.commodity || Math.abs(v - middle) <= Math.max(3, Math.abs(middle) / 2))).length >= (k.commodity ? 0.6 : 0.75) * sorted.length;
 };
 /** It grew, but clearly less than the middle company did. */
 export const slower = (k: Known) => { const g = gap(k); return g !== null && k.peers!.median > 0 && k.peers!.own < 0.85 * k.peers!.median && -g >= 1; };
@@ -67,6 +78,8 @@ const has = (c: Ctx, ...kinds: Fact['kind'][]) => c.facts.some((f) => kinds.incl
 const never = () => false;
 /** No reason was given for what the headline says. Where sales grew is not why, and why sales grew is not why profit fell. */
 const unexplained = (k: Known, c: Ctx) => ABOUT_PROFIT.has(c.id) ? !(k.profitWhy && (c.id === 'profit' || k.profitWhy.down)) && !k.costWhy : (!k.reason || k.reason.where) && !k.profitWhy;
+/** The quotation gives this rate, and not as the end of a range. */
+const stated = (quote: string, rate: number) => new RegExp(`(?<![\\d.]|\\d\\s?(?:%|percent)?\\s?(?:-|–|—|to)\\s?)${String(Math.abs(rate)).replace('.', '\\.')}(?:\\.0+)?\\s?(?:%|percent\\b)(?!\\s?(?:-|–|—|to)\\s?\\d+(?:\\.\\d+)?\\s?(?:%|percent))`).test(quote);
 const cents = (n: number, text: string) => Number(text) === Number(n.toFixed(1));
 
 export const CLAIMS: Claim[] = [
@@ -92,8 +105,10 @@ export const CLAIMS: Claim[] = [
   { id: 'release gives no reason', says: /results release gives no reason/i, holds: (k, c) => k.release.state === 'read' && unexplained(k, c) },
   { id: 'release not read', says: /results came out on .* could not read/i, holds: (k) => k.release.state === 'unread' },
   { id: 'no reason read', says: /could not read a reason/i, holds: unexplained },
-  { id: 'the market', says: /(?<!how )\b(?:most|much) of this is the market|\bgrew as fast or faster\b/i, holds: (k) => market(k) },
-  { id: 'not the market', says: /market does not explain/i, holds: (k) => behind(k) },
+  { id: 'the market', says: /(?<!how )\b(?:most|much) of (?:this|the (?:sales )?(?:growth|fall)) is the market|\bgrew (?:about )?as fast\b/i, holds: (k) => market(k) },
+  { id: 'the market, for its profit', says: /profit[^.]*\bis the market\b/i, holds: never },
+  { id: 'not the market', says: /market does not explain|closing that gap|the gap is closing/i, holds: (k) => lags(k) },
+  { id: 'whose quarter is missing', says: /most of them have (?:not )?reported/i, holds: never },
   { id: 'slower than its field', says: /more slowly than (?:the middle|its field)|its field grew faster/i, holds: (k) => slower(k) || behind(k) },
   { id: 'faster than its field', says: /faster than its field|ahead of your field/i, holds: (k) => ahead(k) },
   { id: 'most of its field', says: /so did most of its field/i, holds: (k) => !!k.peers && k.peers.median < 0 },
@@ -134,6 +149,10 @@ export const CLAIMS: Claim[] = [
   { id: 'one site only', says: /may not notice/i, holds: never },
   { id: 'change in what is counted', says: /change in what is counted|no longer counted/i, holds: (k) => !!k.counted || !!k.like },
   { id: 'existing locations', says: /existing locations|locations it (?:already )?had/i, holds: (k) => k.like?.how === 'existing' },
+  { id: 'its own like-for-like figure', says: /without (?:deals and )?currency\b|on a comparable basis|existing locations|locations it (?:already )?had/i, holds: (k) => !!k.like && (!k.basis || k.like.change === 0 || stated(k.basis.quote, k.like.change)) },
+  { id: 'openings', says: /\bopenings?\b|\bnew locations\b|places to open|\bopens in next\b/i, holds: (k, _c, _m, s) => k.opened || /^We do not know/.test(s) },
+  { id: 'the extra week again', says: /^Compare the figure with(?:out)? (?:the extra week|weeks)/i, holds: never },
+  { id: 'the forecast moved', says: /\bit has (?:raised|lowered)\b|\bIt has (?:raised|lowered) its own/i, holds: (k) => !!k.forecastMoved },
   { id: 'extra week', says: /\bextra week\b/i, holds: (k) => k.counted === 'week' },
   { id: 'losing money', says: /\blosing money\b|\bYou lost\b/i, holds: (k, c) => has(c, 'loss') || (k.profit?.value ?? 0) < 0 },
   { id: 'one-time charge', says: /without a one-time gain/i, holds: (k, c) => !!k.profit?.clean || (c.at === 'card' && c.facts.some((f) => f.clean)) },
