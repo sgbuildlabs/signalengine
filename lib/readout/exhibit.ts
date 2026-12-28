@@ -1,8 +1,9 @@
 import type { HistoryPoint, RunRecord } from '@/lib/types/contracts';
 import type { Fact } from './brief';
 import type { Tone } from './brief-copy';
-import { onceLine, partsLine } from './explain';
-import { type Diagnosis, type Known, splitFits } from './point';
+import { ahead, behind, keep, splitFits } from './claims';
+import { allParts, onceLine, partsLine, restOf } from './explain';
+import { dealLine, type Diagnosis, type Known, mover, oddLine, slowLine } from './point';
 import { DAY, grew, midSentence, money, monthYear, pct, signed } from './words';
 
 /** The one chart of a page: the numbers behind the headline, picked by what explains most. */
@@ -31,20 +32,22 @@ const change = (now: number, before: number) => (before > 0 && now >= 0 ? (now /
 const short = (v: number) => (v >= 1000 ? '>10×' : signed(v));
 const cash = (n: number, currency: string) => `${n < 0 ? '−' : '+'}${money(Math.abs(n), currency)}`;
 
-function byParts(k: Known, parent: string, id: Diagnosis | null, sales: Fact, summary: string): Exhibit | null {
+function byParts(k: Known, id: Diagnosis | null, sales: Fact, summary: string): Exhibit | null {
   const p = k.parts;
   if (!p || !splitFits(k)) return null;
   const own = p.own ? p.list.find((x) => x.name === p.own) : null;
   const line = partsLine(p);
   if (!own && !line) return null;
-  // The largest move first. Head office goes last, because nobody buys from it.
-  const list = [...p.list].sort((a, b) => Number(/^Head office/.test(a.name)) - Number(/^Head office/.test(b.name)) || Math.abs(b.value - b.prior) - Math.abs(a.value - a.prior));
+  // The largest move first. What is left over goes last, because nobody buys from it.
+  const rest = restOf(p)?.name;
+  const last = (x: { name: string }) => Number(x.name === rest || /^Head office/.test(x.name));
+  const list = allParts(p).sort((a, b) => last(a) - last(b) || Math.abs(b.value - b.prior) - Math.abs(a.value - a.prior));
   const moved = (x: { value: number; prior: number }) => { const c = change(x.value, x.prior); return c === null ? 'no comparison' : signed(c); };
   const once = k.sales?.value && k.sales.prior ? onceLine(k.once, k.sales.value, k.sales.prior, p.currency, !!own) : null;
   const what = { segment: 'division', region: 'region', product: 'product' }[p.by];
   return {
-    form: 'rows', title: own ? `${own.name} ${grew(change(own.value, own.prior) ?? 0)}. All of ${parent} ${grew(change(p.total, p.before) ?? 0)}` : summary.includes(line!) ? `Where the change came from, by ${what}` : line!,
-    note: [`Change in ${p.period === 'year' ? 'yearly' : 'quarterly'} sales on a year earlier, by ${what}.`, once].filter(Boolean).join(' '),
+    form: 'rows', title: own ? `${own.name} ${grew(change(own.value, own.prior) ?? 0)}. All of ${k.parent ?? 'the company'} ${grew(change(p.total, p.before) ?? 0)}` : summary.includes(line!) ? `Where the change came from, by ${what}` : line!,
+    note: [`Change in ${p.period === 'year' ? 'yearly' : 'quarterly'} sales on a year earlier, by ${what}.`, k.days && `This one had ${k.days[0]} days, against ${k.days[1]}.`, once].filter(Boolean).join(' '),
     bars: list.map((x) => ({ label: x.name, value: x.value - x.prior, text: `${cash(x.value - x.prior, p.currency)} (${moved(x)})`, tone: own && x !== own ? 'past' : toneOf(change(x.value, x.prior) ?? x.value - x.prior), full: `${x.name}: ${money(x.value, p.currency)}, against ${money(x.prior, p.currency)} a year earlier` })),
     table: { head: [what[0].toUpperCase() + what.slice(1), 'Sales', 'A year earlier', 'Change'], rows: [...list.map((x) => [x.name, money(x.value, p.currency), money(x.prior, p.currency), moved(x)]), ['Total', money(p.total, p.currency), money(p.before, p.currency), moved({ value: p.total, prior: p.before })]] },
     source: { label: sales.source, url: sales.url, date: sales.published },
@@ -53,10 +56,6 @@ function byParts(k: Known, parent: string, id: Diagnosis | null, sales: Fact, su
   };
 }
 
-const series = (r: RunRecord, type: string): HistoryPoint[] => {
-  const now = r.raw_signals.find((s) => s.signal_type === type);
-  return [...(r.series.find((s) => s.signal_type === type)?.points ?? []), ...(now ? [{ ts: now.timestamp, value: now.raw_value }] : [])].slice(-QUARTERS);
-};
 function byQuarter(points: HistoryPoint[], opts: { title: string; note: string; unit: string; say: (v: number) => string; tone: (v: number, yearAgo: number) => Tone; source: Fact; stands: string | null }): Exhibit | null {
   const last = points.at(-1);
   const yearAgo = last && points.find((p) => Math.abs((Date.parse(last.ts) - Date.parse(p.ts)) / DAY - 365) <= 25);
@@ -72,38 +71,45 @@ function byQuarter(points: HistoryPoint[], opts: { title: string; note: string; 
 }
 
 /** A point is worked out, so only its own page can have a chart. `summary` is the line above it, which it must not repeat. */
-export function exhibitOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string, /** The page has one card, so the chart replaces nothing. */ alone = false): Exhibit | null {
-  const x = chartOf(r, id, k, facts, summary);
+export function exhibitOf(_r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string, /** The page has one card, so the chart replaces nothing. */ alone = false): Exhibit | null {
+  const x = chartOf(id, k, facts, summary);
   const hidden = x && facts.find((f) => f.id === x.stands);
-  if (!x || !hidden || alone) return x;
+  if (!x) return null;
   // The card it replaces may hold a warning. It moves under the title.
-  const middle = hidden.kind === 'peers' && k.peers ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
-  const slowing = / ((?:A year ago it was growing|The quarter before, it grew) .*)$/.exec(hidden.detail ?? '')?.[1];
-  const market = hidden.kind === 'peers' && /market does not explain/.test(summary);
-  // The bars of the last quarters show the slowdown themselves.
-  const extra = [middle, x.form === 'rows' && slowing?.replace(/\bit (was growing|grew)\b/, `${k.name} $1`), !market && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t));
-  return { ...x, note: [x.note, ...extra].join(' ') };
+  const middle = hidden?.kind === 'peers' && k.peers ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
+  const twice = hidden?.kind === 'peers' && /market does not explain|this is the market/.test(summary);
+  const extra = hidden && !alone ? [middle, k.deal?.what === 'left' && dealLine(k), x.form === 'rows' && slowLine(k), oddLine(k), !twice && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t)) : [];
+  const c = { id: id ?? 'steady', facts, at: 'chart' };
+  return { ...x, title: keep(x.title, k, c) ?? 'The figures behind the headline', note: keep([x.note, ...new Set(extra)].join(' '), k, c) ?? '' };
 }
-function chartOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string): Exhibit | null {
+/** What growth did over the quarters shown, not only between the two ends. */
+function growthTitle(k: Known, now: number, yearAgo: number, before: number): string {
+  const level = (v: number) => `${v < 0 ? '−' : ''}${pct(v)}`;
+  if (k.slowing) return `Growth slowed to ${level(now)}, from ${level(k.slowing.from)} ${k.slowing.when}`;
+  if (Math.abs(now - yearAgo) < 1 && Math.abs(now - before) < 3) return `Growth is about where it was a year ago, at ${level(now)}`;
+  if (now > yearAgo && now >= before - 0.5) return `Growth picked up from ${level(yearAgo)} a year ago to ${level(now)}`;
+  // Up on a year ago and down on last time, or the other way round: both are said, and no direction.
+  return now > before === now > yearAgo ? `Growth went from ${level(yearAgo)} a year ago to ${level(now)}` : `Growth was ${level(now)}, against ${level(yearAgo)} a year ago and ${level(before)} the quarter before`;
+}
+export function chartOf(id: Diagnosis | null, k: Known, facts: Fact[], summary: string): Exhibit | null {
   const sales = facts.find((f) => f.id === 'sales');
   if (!sales || !k.sales || id === 'trouble' || id === 'new_owner') return null;
-  const split = byParts(k, r.entity.parent ?? 'the company', id, sales, summary);
+  const split = byParts(k, id, sales, summary);
   if (split) return split;
-  const at = (type: string) => { const points = series(r, type); return k.sales!.date && points.length > 0 && Math.abs(Date.parse(points.at(-1)!.ts) - Date.parse(k.sales!.date)) <= 5 * DAY ? points : []; };
+  const at = (all: HistoryPoint[]) => { const points = all.slice(-QUARTERS); return k.sales!.date && points.length > 0 && Math.abs(Date.parse(points.at(-1)!.ts) - Date.parse(k.sales!.date)) <= 5 * DAY ? points : []; };
   const profit = facts.find((f) => f.id === 'profit');
   const share = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
-  const level = (v: number) => `${v < 0 ? '−' : ''}${pct(v)}`;
   const settled = k.once.length === 0 && id !== 'recount' && !k.counted && k.deal?.what !== 'left';
-  const plainProfit = !k.refund && !k.oneOff && !k.cleanProfit && !r.evidence.some((e) => e.figure?.kind === 'sales' && e.figure.restated);
-  if (profit?.margins && !profit.unusual && settled && plainProfit && (id === 'thin' || (k.kept === 'more' && k.sales.change < 5)) && k.kept) {
-    const [now, before] = profit.margins;
-    const chart = byQuarter(at('operating_margin'), { title: `${k.name} keeps ${now.toFixed(1)} cents of each dollar it sells, against ${before.toFixed(1)} a year ago`, note: 'Operating profit as a share of sales, by quarter.', unit: 'Share of sales kept', say: share, tone: (v, y) => toneOf(v - y), source: profit, stands: 'profit' });
+  if (profit?.margins && k.margins && !k.cleanProfit && settled && k.kept && (id === 'thin' || id === 'profit')) {
+    const [now, before] = k.margins;
+    const chart = byQuarter(at(k.history.margin), { title: k.sales.currency === 'USD' ? `${k.name} keeps ${now.toFixed(1)} cents of each dollar it sells, against ${before.toFixed(1)} a year ago` : `${k.name} keeps ${now.toFixed(1)}% of its sales, against ${before.toFixed(1)}% a year ago`, note: 'Operating profit as a share of sales, by quarter.', unit: 'Share of sales kept', say: share, tone: (v, y) => toneOf(v - y), source: profit, stands: 'profit' });
     if (chart) return chart;
   }
   // Growth of a company that was put together differently a year ago is no comparison.
   if (settled && k.sales.yearAgo !== null) {
-    const [now, before] = [k.sales.change, k.sales.yearAgo];
-    const chart = byQuarter(at('revenue_growth'), { title: Math.abs(now - before) < 1 ? `Growth is about where it was a year ago, at ${level(now)}` : now > before ? `Growth picked up from ${level(before)} a year ago to ${level(now)}` : `Growth went from ${level(before)} a year ago to ${level(now)}`,
+    const points = at(k.history.growth);
+    const title = growthTitle(k, k.sales.change, k.sales.yearAgo, points.at(-2)?.value ?? k.sales.yearAgo);
+    const chart = byQuarter(points, { title: summary.includes(title) ? `Sales growth over the last ${points.length} quarters` : title,
       note: 'Sales growth on a year earlier, by quarter.', unit: 'Sales growth', say: signed, tone: toneOf, source: sales, stands: 'sales' });
     if (chart) return chart;
   }
@@ -122,18 +128,30 @@ function chartOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], su
 /** "GM grew 2.9%, Ford fell 2%": the two largest. */
 export const rivalLine = (k: Known): string | null => (k.rivals && k.rivals.list.length >= 2 ? k.rivals.list.slice(0, 2).map((x) => `${x.name} ${grew(x.value)}`).join(', ') : null);
 
-/** What would turn the reading, as a figure from a year ago to hold the next one against. */
+/** What would turn the reading. It tests the claim in the headline, so a page about something else than figures has its own sign. */
 export function triggerOf(id: Diagnosis, k: Known): string | null {
   const s = k.sales;
+  if (id === 'loss') return k.profit && k.profit.value < 0 ? `It makes ${k.profit.kind === 'operating_profit' ? 'an operating profit' : 'a profit before tax'} (now a loss of ${money(-k.profit.value, k.profit.currency)}).` : null;
   if (!s) return null;
-  if (k.margins && k.margins[1] > 0 && (id === 'thin' || (id === 'grow' && k.kept === 'more' && s.change < 5)) && k.kept) return `${k.name} keeps ${id === 'thin' ? 'more' : 'less'} than ${k.margins[1].toFixed(1)} cents of each dollar again (now ${k.margins[0].toFixed(1)}).`;
-  if (id === 'thin' && k.costs !== null) return `Sales grow faster than costs again (now ${pct(s.change)} against ${pct(k.costs)}).`;
-  if (id === 'lag' && k.peers) return `Growth passes the ${pct(k.peers.median)} of the middle company in its field (now ${signed(k.peers.own)}).`;
-  const span = s.period === 'year' ? 'a year' : 'a quarter';
-  if (['shrink', 'shrink_plan', 'steady', 'loss'].includes(id) && s.value && s.prior && s.change < 0) return `Sales for ${span} pass ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;
+  const p = k.profit;
+  if (['thin', 'profit'].includes(id) || (id === 'grow' && k.kept === 'more' && !ahead(k) && !k.slowing)) {
+    if (k.margins && k.margins[1] > 0 && k.kept) {
+      const [than, now] = [k.margins[1].toFixed(1), k.margins[0].toFixed(1)];
+      return `${k.name} keeps ${k.kept === 'less' ? 'more' : 'less'} than ${s.currency === 'USD' ? `${than} cents of each dollar again (now ${now})` : `${than}% of its sales again (now ${now}%)`}.`;
+    }
+    if (id === 'thin' && k.costs !== null) return `Sales grow faster than costs again (now ${pct(s.change)} against ${pct(k.costs)}).`;
+    const r = id !== 'grow' && ((id === 'profit' && mover(k)) || p || k.net);
+    if (r && r.value > 0 && r.prior > 0) return `${{ operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', net_result: 'Net profit' }[r.kind]} for a ${s.period} ${r.value < r.prior ? 'passes' : 'drops below'} ${money(r.prior, r.currency)}, the level of a year ago (now ${money(r.value, r.currency)}${r.clean ? ' without the gain' : ''}).`;
+  }
+  if ((id === 'lag' || (id === 'grow' && ahead(k) && !k.slowing)) && k.peers) return `Growth ${behind(k) ? 'passes' : 'falls below'} the ${pct(k.peers.median)} of the middle company in its field (now ${signed(s.change)}).`;
   if (id === 'recount' && k.like) return `Growth ${midSentence(k.like.words)} ${k.like.change < 0 ? 'rises above' : 'falls below'} zero (now ${signed(k.like.change)}).`;
-  // Growth that got better would only make the reading stronger.
-  if (s.yearAgo !== null && s.change - s.yearAgo >= 0.5 && s.yearAgo > 0) return `Growth drops back below the ${pct(s.yearAgo)} of a year ago (now ${signed(s.change)}).`;
-  if (s.change >= 0 && s.value && s.prior && s.value > s.prior) return `Sales for ${span} drop below ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;
-  return null;
+  if (id === 'slow' || (id === 'grow' && k.slowing)) return `Growth is back above ${pct(s.before ?? k.slowing!.from)}, its rate the quarter before (now ${signed(s.change)}).`;
+  if (id === 'grow') {
+    // The lowest of the quarters shown is a mark it has not passed. Without one, half of today's rate is.
+    const low = Math.min(...k.history.growth.slice(-5, -1).map((x) => x.value));
+    return low > 0 && low < s.change - 0.5 && s.before !== null ? `Growth falls below ${pct(low)}, its lowest in the last year (now ${signed(s.change)}).` : `Growth falls below ${pct(s.change / 2)}, half of what it is now (${signed(s.change)}).`;
+  }
+  if (!['shrink', 'steady', 'profit'].includes(id) || !s.value || !s.prior || k.oddYearAgo) return null;
+  const span = s.period === 'year' ? 'a year' : 'a quarter';
+  return `Sales for ${span} ${s.change < 0 ? 'pass' : 'drop below'} ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;
 }

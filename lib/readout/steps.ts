@@ -1,8 +1,9 @@
 import type { Fact } from './brief';
 import type { Goal } from './brief-copy';
+import { ahead, behind, broken, type Ctx, market, moreVisits, quiet } from './claims';
 import { triggerOf } from './exhibit';
-import { against, ahead, behind, type Diagnosis, type Known, type Point } from './point';
-import { DAY, grew, list, pct, shortDay } from './words';
+import { type Boss, type Diagnosis, type Known, mover, type Point, type Result } from './point';
+import { DAY, grew, list, money, pct, rise, shortDay } from './words';
 
 /** What to do with the page. The facts are the same for every reader; only this part changes with why they are looking. */
 export interface Step { label: string; text: string }
@@ -23,159 +24,214 @@ interface Play {
   wonder: string;
 }
 const AREA = '[your area]';
+/** "your sales were flat", where a company "was". */
+const did = (v: number) => grew(v).replace('was flat', 'were flat');
+/** True for every company, so it stands in wherever a line of its own has no support. */
+const ANY: Play = {
+  who: 'The person whose budget pays for what you offer.',
+  say: `“What would have to change for ${AREA} to move up your list this year?”`,
+  stop: 'nobody can say who decides, or by when.',
+  buy: 'Ask if prices, delivery times or your contact will change this year.', write: 'Price, delivery and a named contact, for the whole term.',
+  find: 'What its customers praise it for. The figures will not tell you.', careful: 'Do not read a plan into these figures. They say what happened, not what comes next.',
+  ask: '“What is the most important thing for this team to get done this year?”', avoid: 'Do not offer a theory about the figures. Ask how the team sees them.',
+  wonder: 'What would make this company change?',
+};
+const PROFIT = { operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', net_result: 'Net profit' } as const;
+const upOrDown = (k: Known) => (Math.abs(k.sales!.change) < 1 ? 'flat' : `${k.sales!.change < 0 ? 'down' : 'up'} ${pct(k.sales!.change)}`);
+/** The same for the profit that moved, "operating profit fell 21%". */
+const profitWords = (k: Known, first: Result | null = k.profit) => {
+  const p = [first, k.profit, k.net].find((x) => x?.change != null);
+  if (p && !p.clean && p.change! < -95) return `almost all of the ${PROFIT[p.kind].toLowerCase()} is gone`;
+  return p && !p.clean ? `${PROFIT[p.kind].toLowerCase()} ${Math.abs(p.change!) < 0.5 ? 'was flat' : p.change! < 0 ? `fell ${pct(p.change!)}` : rise(p.change!)}` : null;
+};
 
-const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
+const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
   shrink_plan: (k) => {
     const cost = k.plan?.cost;
     const site = k.plan?.site;
     if (site) return {
       who: `Whoever is responsible for the ${site}, and only if your work touches it.`,
-      say: `“You are closing the ${site}. Does any of its work move to ${AREA}?”`,
+      say: `“You are ${k.plan!.act} the ${site}. Does any of its work move to ${AREA}?”`,
       stop: 'your contact has nothing to do with that site.',
-      buy: `Ask if anything you buy comes from the ${site}.`, write: 'Where it will come from after the closure.',
-      find: `Where the work of the ${site} goes.`, careful: 'One closure says little about the rest of the company.',
-      ask: `“Does the closure of the ${site} change anything for this team?”`, avoid: 'Do not talk about it as a crisis of the whole company.',
+      buy: `Ask if anything you buy comes from the ${site}.`, write: 'Where it will come from afterwards.',
+      find: `Where the work of the ${site} goes.`, careful: 'One site says little about the rest of the company.',
+      ask: `“Does the end of work at the ${site} change anything for this team?”`, avoid: 'Do not talk about it as a crisis of the whole company.',
       wonder: `Why the ${site}, and what replaces it?`,
     };
-    const fall = k.sales ? ` and sales down ${pct(k.sales.change)}` : '';
     return {
-      who: 'The head of the area you serve, then finance, which holds the savings target.',
-      say: `“You have announced a plan${cost ? ` that costs ${cost}` : ' to restructure'}${fall ? `, with${fall.replace(' and', '')}` : ''}. Is ${AREA} part of the plan, or on hold because of it?”`,
+      who: 'The head of the area you serve, then finance.',
+      say: `“You have announced a plan${cost ? ` that costs ${cost}` : ' to restructure'}${k.sales ? `, with sales ${upOrDown(k)}` : ''}. Is ${AREA} part of the plan, or on hold because of it?”`,
       stop: 'nobody can name an owner or a budget. There is a plan, but not one for you.',
       buy: 'Ask whether your contacts, delivery dates or terms change under the plan.', write: `The same contact and service terms${k.plan?.until ? ` until the plan ends in ${k.plan.until}` : ' for the next 12 months'}.`,
       find: k.where ? `Who gained in ${k.where}, where ${k.whereSaid ? 'it says sales fell' : 'sales fell most'}.` : 'Which products and places it is pulling back from.', careful: 'Do not assume the lost sales went to you or to any one rival.',
-      ask: '“How does the plan change what this team has to deliver this year?”', avoid: 'Do not open with the fall in sales. Before you accept, ask if the job is funded beyond the plan.',
+      ask: '“How does the plan change what this team has to deliver this year?”', avoid: 'Do not open with the plan. Before you accept, ask if the job is funded beyond it.',
       wonder: 'What will this company stop doing, and who decides?',
     };
   },
   shrink: (k) => ({
-    who: k.where ? `Whoever is responsible for ${k.where}. That is where ${k.whereSaid ? 'it says sales fell' : 'sales fell most'}.` : 'The person whose budget pays for what you offer. Expect finance to join early.',
+    who: k.where ? `Whoever is responsible for ${k.where}. That is where ${k.whereSaid ? 'it says sales fell' : 'sales fell most'}.` : 'The person whose budget pays for what you offer. Finance may join early.',
     say: `“Sales were down ${pct(k.sales!.change)} ${k.sales!.when}${behind(k) ? ', more than in the rest of your field' : ''}. Is money for ${AREA} protected this year, or under review?”`,
     stop: 'the answer is “under review” and nobody can give you a date.',
     buy: 'Ask if prices, stock or service levels will change while sales are down.', write: 'A fixed price and notice before anything you rely on is dropped.',
-    find: k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from. The quarterly report splits it.', careful: against(k) === 'field' && k.peers!.median < 0 ? 'Its field is down too, so this is not a sign of weakness against you.' : 'Do not assume you are the one who won those customers.',
+    find: k.smaller ? 'How sales did without the closed or sold parts.' : k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from.', careful: market(k) ? 'Its field is down too, so this is not a sign of weakness against you.' : 'Do not assume you are the one who won those sales.',
     ask: '“What would have to happen this year for this team to call it a good one?”', avoid: 'Do not offer a diagnosis of the fall. Ask how the team sees it.',
-    wonder: 'Is this a bad quarter, or a product people want less?',
+    wonder: k.smaller ? 'How much of the fall is left without the closures and sales of businesses?' : market(k) ? 'Will it recover with its field, or later?' : 'Is this a bad quarter, or a lasting change in what people buy?',
   }),
   refocus: (k) => ({
-    who: 'The head of an area that is getting more money, not one that is being cut.',
-    say: `“You are cutting in some places while sales ${k.sales!.change >= 1 ? `grow ${pct(k.sales!.change)}` : 'hold up'}. Is ${AREA} getting more of the money this year, or less?”`,
+    who: 'The head of the area you serve. Ask first which side of the cuts it is on.',
+    say: `“You are cutting in some places while sales are ${upOrDown(k)}. Is ${AREA} getting more of the money this year, or less?”`,
     stop: 'your area is on the side that gets less.',
     buy: 'Ask if the product you use is one it is moving money into or out of.', write: 'How long the product you rely on will be supported.',
-    find: 'What it is moving money into. That is where it plans to meet you next.', careful: k.sales!.change >= 1 ? 'Do not read the cuts as weakness. It is growing.' : 'Do not read the cuts as weakness. Sales are holding up.',
+    find: 'What it is moving money into.', careful: 'Do not read the cuts as weakness. Sales are not falling.',
     ask: '“Is this team one the company is adding to?”', avoid: 'Do not treat the cuts as bad news before you know which side this team is on.',
     wonder: 'What is worth more to it now than a year ago?',
   }),
   recount: (k) => {
-    const say = `“${k.like ? `${k.like.how === 'existing' ? 'At locations open a year or more' : k.like.words.replace(/^w/, 'W')}, your sales ${grew(k.like.change)}` : 'Your reported sales changed because the business did'}. What does that ${k.like && k.like.change < 1 ? 'mean for' : 'make possible in'} ${AREA} this year?”`;
+    const say = `“${k.like ? `${k.like.how === 'existing' ? 'At locations open a year or more' : k.like.words.replace(/^w/, 'W')}, your sales ${did(k.like.change)}` : 'Your reported sales changed because the business did'}. What does that ${k.like && k.like.change < 1 ? 'mean for' : 'make possible in'} ${AREA} this year?”`;
     const reported = Math.abs(k.sales!.change) < 1 ? 'flat total' : k.sales!.change < 0 ? 'fall' : 'rise';
-    const careful = k.like && k.like.change < 0 && k.sales!.change < 0 ? 'It is shrinking either way. Compare the figure that leaves the change out.' : k.sales!.change < 1 ? 'Do not tell customers it is shrinking. That is easy to prove wrong.' : 'Do not read the growth as customers won from you.';
+    const careful = k.like && k.like.change < 0 && k.sales!.change < 0 ? 'It is shrinking either way. Compare the figure that leaves the change out.' : k.sales!.change < 1 ? 'Do not tell customers it is shrinking on the total alone.' : 'Do not read the growth as customers won from you.';
+    const common = { say, careful, ask: '“How is this team’s part of the business doing?”', avoid: `Do not quote the reported ${reported} on its own.` };
+    if (k.counted === 'week') return { ...common, find: 'How it did in weeks that can be compared.', careful: 'Do not compare the two totals. The quarters had different lengths.', wonder: 'How did it do in weeks that can be compared?' };
     // Nothing was sold or bought. The company only shows a figure that leaves something out.
     if (!k.counted) {
-      const out = k.like!.how === 'without' ? k.like!.words.replace(/^without /, '') : null;
+      const out = k.like!.how === 'without' ? k.like!.words.replace(/^without | and other items$/g, '') : null;
       const better = k.like!.change > k.sales!.change;
       const rest = k.like!.change >= 1 ? 'grows' : null;
-      // The total hides a weaker business.
-      const beware = better ? careful : `Do not take the total at face value. It ${rest ? `grew only ${pct(k.like!.change)}` : grew(k.like!.change)} ${k.like!.words}.`;
       return {
-        who: out && better && rest ? `Somebody on the side that grows, not the one that sells ${out}.` : out && !better ? `Somebody who answers for more than ${out}. ${rest ? 'The rest grows more slowly.' : 'The rest is not growing.'}` : 'The head of the area you serve. The reported number will not tell you how that area does.',
-        say, stop: out && better && rest ? `your contact works on ${out}. Money is tighter there.` : out && !better ? `your contact works on ${out}. That part holds the total up.` : 'their own area is not one that grows.',
-        buy: !better ? `The reported number looks better than the business did${out ? ` without ${out}` : ''}. Ask about service levels.` : out ? `Ask if you depend on ${out}. ${rest ? 'The rest is growing.' : 'That is where sales fell most.'}` : 'Do not expect a better price because the reported number looks weak.', write: 'Nothing new.',
-        find: `Which parts ${rest ? 'grow' : 'do better'} ${k.like!.words}. The reported number will mislead you.`, careful: beware,
-        ask: out ? `“Does this team work on ${out}, or on ${rest ? 'the products that grow' : 'the rest'}?”` : '“How is this team’s part of the business doing?”', avoid: `Do not lead with the reported ${reported}.`,
+        ...common,
+        who: out && better && rest ? `Somebody on the side that grows, not the one that sells ${out}.` : out && !better ? `Somebody who answers for more than ${out}. ${rest ? 'The rest grows more slowly.' : k.like!.change < 0 ? 'The rest is shrinking.' : 'The rest hardly grew.'}` : 'The head of the area you serve. The reported number will not tell you how that area does.',
+        stop: out && better && rest ? `your contact works on ${out}.` : out && !better ? `your contact works on ${out}. That part holds the total up.` : 'their own area is not one that grows.',
+        buy: !better ? `The reported number looks better than the business did${out ? ` without ${out}` : ''}. Ask about service levels.` : out ? `Ask if you depend on ${out}. ${rest ? 'The rest is growing.' : 'That is where sales fell most.'}` : 'Do not expect a better price because the reported number looks weak.', write: ANY.write,
+        find: `Which parts ${rest ? 'grow' : 'do better'} ${k.like!.words}. The reported number will mislead you.`, careful: better ? careful : `Do not take the total at face value. It ${rest ? `grew only ${pct(k.like!.change)}` : grew(k.like!.change)} ${k.like!.words}.`,
+        ask: out ? `“Does this team work on ${out}, or on ${rest ? 'the products that grow' : 'the rest'}?”` : common.ask,
         wonder: out ? `How long will ${out} keep ${better ? 'pulling the total down' : 'holding the total up'}?` : 'Which number does the company steer by?',
       };
     }
-    if (k.counted === 'week') return {
-      who: 'The person you would have called anyway. An extra week changes nothing for them.', say, stop: 'you have no other reason to call.',
-      buy: 'Nothing here gives you a reason to change anything.', write: 'Nothing new.', find: 'The change without the extra week. The results release often gives it.', careful,
-      ask: '“How is this team’s part of the business doing?”', avoid: `Do not quote the reported ${reported}.`, wonder: 'How did it do in weeks that can be compared?',
-    };
+    const it = k.deal?.name ?? (k.counted === 'left' ? 'the part that left' : 'the business it bought');
     return {
-      who: k.counted === 'left' ? 'The person who runs what is left after the change, not the part that moved.' : 'Whoever runs the business it bought, or the team that has to absorb it.',
-      say, stop: k.counted === 'left' ? 'your contact’s part of the business is the one that left.' : 'suppliers for both businesses are already chosen.',
-      buy: 'Ask which company you now have a contract with, and who answers when something breaks.', write: 'That your terms carry over to whoever runs the part you buy from.',
-      find: `How the business does ${k.like ? k.like.words : 'without the change'}. The reported number will mislead you.`, careful,
+      ...common,
+      who: k.counted === 'left' ? 'The person who runs what is left after the change, not the part that moved.' : `Whoever runs ${it}, or the team that has to absorb it.`,
+      stop: k.counted === 'left' ? 'your contact’s part of the business is the one that left.' : 'suppliers for both businesses are already chosen.',
+      buy: `If you buy from ${it}, ask which company your contract is with now.`, write: 'That your terms carry over, if your part of the business moved.',
+      find: `How the business does ${k.like ? k.like.words : 'without the change'}. The reported number will mislead you.`,
       ask: '“Which part of the business does this team belong to after the change?”', avoid: `Do not quote the reported ${reported}. People there know why it happened.`,
       wonder: 'What does the company look like once the change is a year old?',
     };
   },
   new_sites: (k) => ({
     who: 'Whoever is in charge of new openings, then operations.',
-    say: `“Your growth comes from new locations, while the ones you have ${grew(k.like!.change)}. Is ${AREA} about opening more, or getting more from what you have?”`,
+    say: `“Most of your growth comes from new locations. At the ones you had, sales ${did(k.like!.change)}. Is ${AREA} about opening more, or getting more from what you have?”`,
     stop: 'openings are slowing and your offer depends on them.',
     buy: 'Ask if support will keep up while it opens new locations.', write: 'Service levels for the locations you use today.',
-    find: 'Which places it opens in next, and which of yours are near them.', careful: 'Do not fear the total. At existing locations it is hardly growing.',
+    find: 'Which places it opens in next, and which of yours are near them.', careful: `Look past the total. At existing locations sales ${did(k.like!.change)}.`,
     ask: '“Does this team work on new locations or on the ones already open?”', avoid: 'Do not praise the headline growth. Ask about existing locations.',
     wonder: 'What happens to growth when it runs out of places to open?',
   }),
-  thin: (k) => ({
-    who: 'Operations or finance. They see which costs grew.',
-    say: `“Sales are ${k.sales!.change < 1 ? 'flat' : `up ${pct(k.sales!.change)}`}${k.kept !== 'less' ? `${k.sales!.change < 1 ? ' and' : ', and'} costs are up ${pct(k.costs!)}` : k.sales!.change < 1 ? ' and profit is down' : ', but profit is not keeping up'}. Which cost in ${AREA} would you most like to stop growing?”`,
-    stop: 'your offer adds cost before it saves any.',
-    buy: 'Ask now what it plans to charge at your next renewal.', write: 'A cap on increases before the current term ends.',
-    find: 'Whether it is giving up margin to win customers, or just paying more for supplies.', careful: 'Do not start a price fight before you know which one it is.',
-    ask: '“Where is the company watching costs most closely?”', avoid: 'Do not sell yourself only on growth. Bring an example of getting more from less.',
-    wonder: 'Is it buying growth, or has its business become more expensive to run?',
+  thin: (k) => {
+    const p = profitWords(k);
+    const known = k.profitWhy?.down || k.costWhy;
+    return {
+      who: 'Finance, or whoever runs the area you serve.',
+      say: `“Sales are ${upOrDown(k)}${k.costs !== null && k.kept !== 'less' ? ` and costs are up ${pct(k.costs)}` : p ? `, and ${p}` : ', but profit is not keeping up'}. Does that change what you can spend on ${AREA}?”`,
+      stop: 'your offer adds cost before it saves any.',
+      buy: 'Ask if it plans to change prices, fees or terms at your next renewal.', write: 'A cap on increases before the current term ends.',
+      find: known ? 'Whether the reason it gives hits you too.' : 'Which cost or charge is behind it, and if it stays.', careful: 'Do not take this as a price cut to win customers. The figures do not say so.',
+      ask: '“Where is the company watching costs most closely?”', avoid: 'Do not sell yourself only on growth. Bring an example of getting more from less.',
+      wonder: known ? 'Is the reason it gives here to stay?' : 'Which cost or charge is behind it, and does it come again?',
+    };
+  },
+  profit: (k) => {
+    const up = k.kept === 'more' || ((k.profit?.value ?? k.net?.value ?? 0) > (k.profit?.prior ?? k.net?.prior ?? 0));
+    const p = profitWords(k, k.kept ? k.profit : mover(k));
+    return {
+      who: 'The finance lead, or whoever decides on spending in the area you serve.',
+      say: `“Your sales were ${upOrDown(k)}${p ? `, and ${p}` : k.kept === 'more' ? ', and you keep more of each dollar than a year ago' : ''}. Does that change what ${AREA} can spend this year?”`,
+      stop: 'the money is already promised elsewhere.',
+      buy: up && k.kept === 'more' ? 'Ask for a better price. It keeps more of each sale than a year ago.' : 'Ask if prices or terms will change this year.', write: 'Price, for as long as you can get it.',
+      find: k.profitWhy ? 'Whether the reason it gives will last.' : 'What moved its profit: prices, costs, or something that came once.', careful: 'Do not read it as strength or weakness before you know what moved it.',
+      ask: '“What changed in the past year that moved profit this much?”',
+      wonder: k.profitWhy?.once ? 'What does profit look like without the amounts that came once?' : 'Did it raise prices, cut cost, or did something come once?',
+    };
+  },
+  slow: (k) => ({
+    who: 'The head of the team that has to bring in the growth.',
+    say: `“Your growth went from ${pct(k.slowing!.from)} to ${pct(k.sales!.change)}. Is ${AREA} part of getting it back, or is it being cut?”`,
+    stop: 'new spending is frozen and nobody can give you a date.',
+    buy: 'Ask if it offers better terms now that growth has slowed.', write: 'Any offer it makes, with its end date.',
+    find: 'Where the growth went: the market, or a rival.', careful: 'Slower growth is still growth. Do not call it a decline.',
+    ask: '“How have this team’s targets changed as growth slowed?”', avoid: 'Do not praise the growth. It is less than it was.',
+    wonder: 'Is it running out of room, or is its market slowing?',
   }),
-  grow: (k) => k.kept === 'more' && k.sales!.change < 5 ? ({
-    who: 'The finance lead, or whoever decides where the extra profit goes.',
-    say: `“You keep more of each dollar than a year ago. Does ${AREA} get any of it this year?”`,
-    stop: 'the extra profit is already promised to shareholders.',
-    buy: 'Ask for a better price. It earns more on each sale than a year ago.', write: 'Price, for as long as you can get it.',
-    find: 'Whether it raised prices or cut cost.', careful: 'Higher profit can fund a price cut if you attack.',
-    ask: '“What did the company do to become more profitable?”', avoid: 'Do not assume fast growth. Sales are up only a little.',
-    wonder: 'Did it raise prices, or cut cost?',
-  }) : ({
-    who: 'The head of the team that has to keep up with the growth.',
-    say: `“Sales are up ${pct(k.sales!.change)}${ahead(k) ? ', ahead of your field' : ''}${k.cause ? `, and you credit ${k.cause}` : ''}. What is that making harder in ${AREA}?”`,
-    stop: 'the answer is “nothing”. There is no problem to solve yet.',
-    buy: k.traffic && k.traffic.visits < 0.5 ? 'Ask what it plans to do with prices. People come no more often than before.' : 'Ask if you will still get the same attention as it takes on more customers.', write: 'Response times and a named contact.',
-    find: k.cause ? `Whether you see the same: it credits ${k.cause}.` : 'Which customers the growth comes from, and whether any of them were yours.', careful: against(k) === 'field' ? 'Its field is growing as fast, so it may not be taking anyone’s customers.' : k.traffic ? (k.traffic.visits >= 0.5 ? 'Do not copy it before you know what brings people in.' : 'Do not copy it before you know if people buy more or only pay more.') : 'Do not copy it before you know if growth comes from price or from new customers.',
-    ask: '“Which part of the growth does this team have to deliver?”', avoid: 'Do not just praise the numbers. Ask what they make harder.',
-    wonder: k.cause ? `How long can ${k.cause} carry the growth?` : k.traffic ? (k.traffic.visits >= 0.5 ? 'Will the new visitors stay when offers end?' : 'Do people buy more, or only pay more?') : 'More customers, or higher prices?',
-  }),
+  grow: (k) => {
+    const asks = { price: k.drivers.price && !k.drivers.volume && !moreVisits(k), volume: moreVisits(k) };
+    return {
+      who: 'The head of the area you serve.',
+      say: `“Sales are up ${pct(k.sales!.change)}${ahead(k) ? ', ahead of your field' : ''}${k.credit ? `, and you credit ${k.credit}` : ''}. What does that change for ${AREA}?”`,
+      stop: 'the answer is “nothing”. There is no problem to solve yet.',
+      buy: asks.price ? 'Ask what it plans to do with prices. It names them as a reason for its growth.' : k.traffic && !asks.volume ? 'Ask what it plans to do with prices. People come no more often than before.' : 'Ask if prices or delivery times will change while sales grow.', write: 'Prices, response times and a named contact.',
+      find: k.credit ? `Whether you see the same: it credits ${k.credit}.` : market(k) ? 'Whether it did better than its field, or only as well.' : 'Which products and customers the growth comes from.',
+      careful: market(k) ? 'Its field is growing as well, so it may not be taking anyone’s customers.' : asks.volume ? 'Do not copy it before you know what brings people in.' : 'Do not copy it before you know what the growth comes from.',
+      ask: '“Which part of the growth does this team have to deliver?”', avoid: 'Do not just praise the numbers. Ask what they change for the team.',
+      wonder: k.commodity && market(k) ? 'What happens when the market price turns?' : market(k) ? 'How would it do if its field stopped growing?' : asks.volume ? 'Will the new visitors stay when offers end?' : k.traffic ? 'Do people buy more, or only pay more?' : k.drivers.price || k.drivers.volume || (k.reason && !k.reason.where) ? 'Will the reasons it gives last another year?' : 'More customers, or higher prices?',
+    };
+  },
   lag: (k) => ({
     who: 'Whoever is responsible for sales in the part of the business you serve.',
     say: `“The middle company in your field grew ${pct(k.peers!.median)}, and you ${Math.abs(k.sales!.change) < 1 ? 'stood still' : `${grew(k.sales!.change)}`}. Is ${AREA} part of closing that gap?”`,
     stop: 'they see no gap. Then it is not a problem anyone there is paid to solve.',
-    buy: 'Ask whether delivery dates or terms will change. Its field is growing faster.', write: 'Delivery dates and service, for the whole term.',
+    buy: 'Ask if it will offer more to keep you. Its field is growing faster.', write: 'Delivery dates and service, for the whole term.',
     find: 'Where the faster ones grow, and whether it sells there.', careful: 'Do not assume its customers went to you or to anyone else. The figures do not say.',
     ask: '“What does this team expect to change in the next 12 months?”', avoid: 'Do not lead with the comparison. Ask first how they see the market.',
     wonder: 'Are the faster ones in a better part of the market, or doing something it is not?',
   }),
-  new_boss: (k) => ({
-    who: k.boss?.from ? `The current ${k.boss.role} until ${k.boss.from}. After that, the new one’s team.` : k.boss?.pending ? `The team of the current ${k.boss.role}. Ask when the handover is; we could not read the date.` : `Someone who reports to the new ${k.boss?.role}.`,
-    say: `“With a change of ${k.boss?.role}${k.boss?.from ? ` planned for ${k.boss.from}` : ''}, is ${AREA} something to settle now or to bring to the new person?”`,
-    stop: 'you are told to wait. Ask for a date, and come back then.',
-    buy: 'Ask if promises made to you still stand under the new person.', write: 'Anything you were only told. New people keep what is on paper.',
-    find: `What the new ${k.boss?.role} did in the last job. It is the best clue to what comes next.`, careful: 'Do not expect a new direction right away.',
-    ask: k.boss?.from || k.boss?.pending ? `“What should this team finish before the new ${k.boss.role} starts?”` : `“What has the new ${k.boss?.role} asked this team for so far?”`, avoid: 'Do not ask why the last one left.',
-    wonder: 'What will the new person stop?',
-  }),
+  new_boss: (k) => {
+    const b = k.boss!;
+    const change = `a change of ${b.role}`;
+    if (!b.arrives) return {
+      who: `Someone in the ${b.role}’s office. We read no name for a successor.`,
+      say: `“With ${change}, who decides about ${AREA} for now?”`, stop: 'nobody can decide yet. Ask for a date, and come back then.',
+      buy: 'Ask who stands behind the promises made to you.', write: 'Anything you were only told.',
+      find: 'Who runs things until a successor is named.', careful: 'Do not expect a new direction before there is a new name.',
+      ask: `“Who decides what this team works on until there is ${b.role === 'chief executive' ? 'a successor' : 'a new head of finance'}?”`, avoid: 'Do not open with why the last one left.',
+      wonder: 'Who takes over, and what will that person change?',
+    };
+    const ahead_ = b.from || b.pending;
+    return {
+      who: b.from ? `The current ${b.role} until ${b.from}. After that, the new one’s team.` : b.pending ? `The team of the current ${b.role}. Ask when the handover is; we could not read the date.` : `Someone who reports to the new ${b.role}.`,
+      say: ahead_ ? `“With ${change}${b.from ? ` planned for ${b.from}` : ''}, is ${AREA} something to settle now or to bring to the new person?”` : `“Has the new ${b.role} changed what matters in ${AREA}?”`,
+      stop: 'you are told to wait. Ask for a date, and come back then.',
+      buy: 'Ask if promises made to you still stand under the new person.', write: 'Anything you were only told.',
+      find: `What the new ${b.role} did in the last job.`, careful: 'Do not expect a new direction right away.',
+      ask: ahead_ ? `“What should this team finish before the new ${b.role} starts?”` : `“What has the new ${b.role} asked this team for so far?”`, avoid: 'Do not open with why the last one left.',
+      wonder: 'What will the new person stop?',
+    };
+  },
   deal: () => ({
     who: 'Whoever is responsible for joining or separating the two businesses.',
     say: `“You have just closed a deal. Does ${AREA} have to be joined up or separated this year, and who is doing it?”`,
     stop: 'the choice between the two companies’ suppliers is already made.',
     buy: 'Ask who your contract is with after the deal.', write: 'That price and service carry over.',
-    find: 'What it can offer now that it could not before.', careful: 'Do not expect a joint offer soon. Look for customers who are unsure in the meantime.',
+    find: 'What it can offer now that it could not before.', careful: 'Do not expect a joint offer soon.',
     ask: '“How will this team be put together after the deal?”', avoid: 'Do not assume the job looks the same in a year. Ask.',
     wonder: 'What can it do now that it could not do before?',
   }),
-  loss: () => ({
-    who: 'Finance first. When a company loses money, it has the last word.',
-    say: `“You have said you want to get back to profit. Does ${AREA} have to pay for itself this year?”`,
-    stop: 'your offer takes more than a year to pay back.',
-    buy: 'Check that it can keep supplying you. Read what its report says about cash.', write: 'What happens to your data, stock or deposit if it stops.',
-    find: 'Which customers or prices are costing it money. It may let them go.', careful: 'Do not match its prices. They may be losing it money.',
-    ask: '“How is this team funded for the next 12 months?”', avoid: 'Do not leave the money question for later. It is fair to ask.',
-    wonder: 'What has to go right for it to make money, and by when?',
-  }),
+  loss: (k) => {
+    const p = k.profit;
+    return {
+      who: 'The head of the area you serve, and finance.',
+      say: `“${p && p.value < 0 ? `You lost ${money(-p.value, p.currency)} ${k.sales?.when ?? 'last quarter'}${p.prior < 0 ? `, ${p.value > p.prior ? 'less' : 'more'} than a year ago` : ''}` : 'Your last report shows a loss'}. Does ${AREA} have to pay for itself this year?”`,
+      stop: 'your offer takes longer to pay back than they can wait.',
+      buy: 'Check that it can keep supplying you. Read what its report says about cash.', write: 'What happens to your data, stock or deposit if it stops.',
+      find: 'Which customers or prices are costing it money.', careful: 'Do not match its prices before you know if they cover its costs.',
+      ask: '“How is this team funded for the next 12 months?”', avoid: 'Do not leave the money question for later. It is fair to ask.',
+      wonder: 'What has to go right for it to make money, and by when?',
+    };
+  },
   trouble: () => ({
-    who: 'Nobody yet, unless you help with exactly this problem. Then the person in charge of fixing it.',
-    say: `“I know this is a hard moment. Is there anything in ${AREA} that has to keep running while you deal with it?”`,
-    stop: 'you would be asking them to look away from the problem. Come back in 90 days.',
-    buy: 'Find out today if your orders, data or payments are affected.', write: 'What they will do, by when, and who tells you.',
+    who: 'Your usual contact. Offer help only if you work on exactly this problem.',
+    say: `“I read what you reported. Does it change anything in ${AREA}?”`,
+    stop: 'you would be asking them to look away from the problem.',
+    buy: 'Ask if your orders, data or payments are affected.', write: 'What they will do, by when, and who tells you.',
     find: 'What its customers are being told.', careful: 'Do not use this against it in public.',
     ask: '“What does this change for the team, and for how long?”', avoid: 'Do not accept an offer before you have an answer.',
     wonder: 'What did it know, and when?',
@@ -189,14 +245,11 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
     ask: '“What does the new owner want from this team?”', avoid: 'Do not assume the job survives the first review. Ask.',
     wonder: 'What did the new owner pay for?',
   }),
-  steady: () => ({
-    who: 'The person you would have called anyway. Nothing here changes that.',
-    say: `“What would have to change for ${AREA} to move up your list this year?”`,
-    stop: 'you have no reason of your own to call. The page does not give you one.',
-    buy: 'Nothing here gives you a reason to change anything.', write: 'Nothing new.',
-    find: 'What its customers praise it for. The figures will not tell you.', careful: 'Do not read calm figures as a lack of plans.',
-    ask: '“What is the most important thing for this team to get done this year?”', avoid: 'Do not make up a crisis to sound informed.',
-    wonder: 'What would make this company change?',
+  steady: (k, facts) => ({
+    // A card that asks a customer to act is not contradicted here.
+    ...(facts.some((f) => f.kind === 'flaws') && { buy: 'Ask which versions of its products are safe from the flaws listed here.', write: 'How fast it will fix flaws in what you use.' }),
+    ...(quiet(k) && { careful: 'Do not read small changes as a lack of plans.' }),
+    stop: 'you have no reason of your own to call. These figures do not give you one.',
   }),
   public_money: (k, facts) => {
     const top = facts.find((f) => f.rung === 3);
@@ -205,7 +258,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
       who: `The person who manages ${top?.kind === 'grants' ? 'grants' : 'government contracts'} there, then the leader of the funded work.`,
       say: `“${from ? `${from} is paying for work here` : 'You have government money'}${(k.publicMove ?? 0) <= -5 ? ', but less than a year ago' : ''}. Does that work need anything from ${AREA}, or is it covered?”`,
       stop: 'the funded work has nothing to do with what you offer.',
-      buy: 'Ask if the government work affects the people or service you use.', write: 'Nothing new.',
+      buy: 'Ask if the government work affects the people or service you use.',
       find: (k.publicMove ?? 0) < 0 ? 'Which award ended, and who has that work now.' : 'The largest new award. Check when it ends and whether you could have bid.', careful: 'Do not read this as its total business. It is only the public part.',
       ask: '“Is this job paid for by a grant or contract, and until when?”', avoid: 'Do not skip that question. The answer decides how long the job lasts.',
       wonder: 'What is the public paying for here?',
@@ -219,7 +272,6 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
         who: 'Whoever runs IT there. That is where these people were meant to work.',
         say: `“${list(there)} filed to place people with you. Is ${AREA} covered by them, or open?”`,
         stop: 'they buy this only through firms already on their list. Then ask one of those to bring you in.',
-        buy: 'Nothing here gives you a reason to change anything.', write: 'Nothing new.',
         find: `What ${there[0]} does there, and until when.`, careful: 'Filings show plans, not contracts.',
         ask: '“How much of this team works for outside firms?”', avoid: 'Do not assume all IT work goes to outside firms.',
         wonder: 'What does it keep in its own hands?',
@@ -238,27 +290,36 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
   },
 };
 
-/** Facts are fresh for about a month. After that, the next results are a better reason to write. */
-function when(k: Known, now: number): string {
+/** The day a message would go out, and why then. Every other line is written for that day. */
+export function contact(k: Known, now: number): { day: number; text: string } {
   const d = new Date(now);
   const year = d.getUTCMonth() === 11 ? d.getUTCFullYear() + 1 : d.getUTCFullYear();
   const holidays = (d.getUTCMonth() === 11 && d.getUTCDate() >= 20) || (d.getUTCMonth() === 0 && d.getUTCDate() <= 2);
   // Judged from the day the message would go out, so the advice does not turn around within a week.
   const from = holidays ? Date.UTC(year, 0, 4) : now;
-  if (k.next && (Date.parse(k.next) - from) / DAY <= 21) return `After the next results, around ${shortDay(k.next)}. What you say before could be out of date by then.`;
-  if (holidays) return `The first full week of January. Many offices are closed until then.${k.next ? ` The next results are due around ${shortDay(k.next)}.` : ''}`;
-  if (k.next) return `Now. New results come around ${shortDay(k.next)}, and they can change the answer.`;
-  return 'When you have a reason of your own. We found no date that forces one.';
+  if (k.next && (Date.parse(k.next) - from) / DAY <= 21) return { day: Date.parse(k.next) + DAY, text: `After the next results, around ${shortDay(k.next)}. What you say before could be out of date by then.` };
+  const results = k.nextAbout ? ` The next results are due around ${k.nextAbout}.` : '';
+  if (holidays) return { day: from, text: `The first full week of January. Many offices are closed until then.${results}` };
+  if (k.nextAbout) return { day: now, text: `Now. New results come around ${k.nextAbout}, and they can change the answer.` };
+  return { day: now, text: 'When you have a reason of your own. We found no date that forces one.' };
 }
+/** By then the handover may have happened. */
+const inPlace = (b: Boss | null, day: number): Boss | null => (b?.date && Date.parse(b.date) <= day ? { ...b, from: null, date: null, pending: false } : b);
 
 export function stepsFor(point: Point, k: Known, goal: Goal, now: number): Step[] {
-  const p = PLAYS[point.id](k, point.facts);
+  const { day, text: when } = contact(k, now);
+  const then = goal === 'sell' ? { ...k, boss: inPlace(k.boss, day) } : k;
+  const c: Ctx = { id: point.id, facts: point.facts, at: '', day };
+  const play = PLAYS[point.id](then, point.facts);
   const row = (label: string, text: string): Step => ({ label, text });
+  /** A line without support gives way to one that is true for everybody. */
+  const p = (key: keyof Play, label: string) => { const text = play[key]; return row(label, text && broken(text, then, { ...c, at: `step ${label}` }).length === 0 ? text : ANY[key]); };
+  const sign = (text: string | null | undefined) => (text && broken(text, k, { ...c, at: 'step' }).length === 0 ? text : null);
   switch (goal) {
-    case 'sell': return [row('Talk to', p.who), row('When', when(k, now)), row('Say', p.say), row('Stop if', p.stop)];
-    case 'buy': return [row('Check first', p.buy), row('Get in writing', p.write), row('Look again', k.next ? `Around ${shortDay(k.next)}, when new results come out.` : 'Before your next renewal.')];
-    case 'compete': return [row('Find out', p.find), row('Be careful', p.careful), row('Look again', point.signs[0]?.text ?? 'In a month.')];
-    case 'join': return [row('Ask', p.ask), row('Avoid', p.avoid), row('Read', 'The first link below, before you talk to them.')];
-    default: return [row('The open question', p.wonder), row('What would change our view', triggerOf(point.id, k) ?? point.signs.at(-1)?.text ?? point.signs[0].text)];
+    case 'sell': return [p('who', 'Talk to'), row('When', when), p('say', 'Say'), p('stop', 'Stop if')];
+    case 'buy': return [p('buy', 'Check first'), p('write', 'Get in writing'), row('Look again', k.nextAbout ? `Around ${k.nextAbout}, when new results come out.` : 'Before your next renewal.')];
+    case 'compete': return [p('find', 'Find out'), p('careful', 'Be careful'), row('Look again', point.signs[0]?.text ?? 'In a month.')];
+    case 'join': return [p('ask', 'Ask'), p('avoid', 'Avoid'), row('Read', 'The first link below, before you talk to them.')];
+    default: return [p('wonder', 'The open question'), row('What would change our view', sign(triggerOf(point.id, k)) ?? point.signs.at(-1)?.text ?? 'New figures, or a new filing.')];
   }
 }

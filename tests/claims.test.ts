@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildBrief, type Fact, shownFacts } from '@/lib/readout/brief';
+import type { Goal } from '@/lib/readout/brief-copy';
+import { broken, checkClaims, CLAIMS, type Ctx, keep, topJob, type Violation } from '@/lib/readout/claims';
+import { diagnose, type Known, learn } from '@/lib/readout/point';
+import { contact } from '@/lib/readout/steps';
+import { wordCount } from '@/lib/readout/words';
+import type { EvidenceItem, Figure, OneOff, Part, RunRecord, Said } from '@/lib/types/contracts';
+import saved from './fixtures/briefs.json';
+
+/** The same numbers every time, so a failure can be looked at again. */
+function dice(seed: number) {
+  let s = seed;
+  const next = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
+  return { chance: (p: number) => next() < p, between: (a: number, b: number) => a + next() * (b - a), pick: <T>(list: readonly T[]) => list[Math.floor(next() * list.length)] };
+}
+const NOW = Date.parse('2026-12-20T00:00:00Z');
+const base = (saved as unknown as Record<string, RunRecord>).stripe;
+const ENDS = ['2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30'].map((d) => `${d}T00:00:00Z`);
+const doc = (more: Partial<EvidenceItem>): EvidenceItem => ({ id: JSON.stringify(more).slice(0, 60), source: 'EDGAR', title: 'Acme: Quarterly report (10-Q)', url: 'https://www.sec.gov/q', published_at: '2026-10-25', ...more });
+const figure = (kind: Figure['kind'], value: number, prior: number, more: Partial<Figure> = {}): Figure => ({ kind, value, prior, change: prior > 0 && value > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', period: 'quarter', end: '2026-09-30', ...more });
+const REASONS = ['Sales changed, driven by higher prices.', 'Sales changed, driven by higher volume and higher prices, partially offset by currency.', 'Sales changed, driven by growth in our North segment.', 'Sales changed, reflecting strong execution.', 'Sales changed, due to the sale of the Lakes business.', 'Sales changed, due to store closures.',
+  'Sales changed, driven by the acquisition of Brightline.', 'Sales changed 3% from the prior quarter, driven by higher rates.', 'Sales changed, driven by 3.1% organic growth and a 1.7-percentage-point benefit from acquisitions.', 'Sales changed, driven by higher surcharges, 6% volume growth, core pricing gains and increased other revenue.'];
+const PROFIT = ['Operating profit fell, due to higher wages.', 'Operating profit rose, driven by a goodwill impairment a year ago.', 'Operating profit rose, driven by lower freight costs.', 'Operating profit fell, due to a restructuring charge.'];
+const COMPARABLE = ['Comparable sales increased 2.1%.', 'Comparable sales decreased 4%.', 'Organic sales grew 3%.', 'Excluding fuel, sales increased 0.5%.', 'On a pro forma basis, revenue was consistent with the prior year.'];
+const BOSSES = ['On December 1, 2026, the Board appointed Jane Roe as Chief Executive Officer, effective January 1, 2027.', 'On December 1, 2026, John Doe, Chief Executive Officer, resigned due to violations of the Code of Conduct.', 'On December 1, 2026, John Doe notified the Company that he will retire as Chief Financial Officer, effective March 31, 2027.',
+  'On December 1, 2026, Jane Roe was appointed Chief Financial Officer, effective immediately.', 'On December 1, 2026, John Doe, Special Advisor to the Chief Executive Officer, notified the Company of his intention to retire, effective December 31, 2026.', 'On December 1, 2026, John Doe, Chief Financial Officer, resigned effective immediately.'];
+
+/** A company as odd as the records allow: missing figures, losses, gains, parts that move apart, releases that were not read. */
+function made(seed: number): RunRecord {
+  const d = dice(seed);
+  const prior = d.between(2e8, 9e9);
+  const change = d.pick([-0.4, -0.12, -0.05, -0.015, 0, 0.004, 0.02, 0.045, 0.06, 0.1, 0.25, 0.9]) + d.between(-0.004, 0.004);
+  const value = prior * (1 + change);
+  const evidence: EvidenceItem[] = [doc({})];
+  const names = ['North', 'South', 'Primary', 'All Other', 'Services'].slice(0, d.pick([2, 3, 5]));
+  const list: Part[] = names.map((name, i) => { const p = (prior / names.length) * (i ? 0.9 : 1.1); return { name, prior: p, value: Math.max(0, p * (1 + change + d.between(-0.5, 0.5))) }; });
+  // Whatever the parts miss is there for the page to find.
+  const once: OneOff[] = d.chance(0.12) ? [{ what: d.pick(['bought', 'refund', 'credits']), on: 'sales', amount: value * d.between(-0.04, 0.06), name: 'Brightline', text: '' }] : [];
+  if (d.chance(0.93)) evidence.push(doc({ id: 'sales', figure: figure('sales', value, prior, { ...(d.chance(0.08) && { days: d.pick([[98, 91], [91, 98]]) as [number, number] }), ...(d.chance(0.1) && { restated: true }) }), ...(once.length && { one_offs: once }),
+    ...(d.chance(0.6) && { parts: { by: d.pick(['segment', 'region', 'product']), period: 'quarter', end: '2026-09-30', currency: 'USD', total: value * d.pick([1, 1, 1, 2]), before: prior, list } }) }));
+  const margin = d.pick([0.001, 0.05, 0.2, 0.4]);
+  const kind = d.pick(['operating_profit', 'operating_profit', 'pretax_profit'] as const);
+  const [then, now] = [prior * margin * d.pick([1, 1, 1, -1]), value * margin * d.pick([1, 1.02, 1.3, 0.8, 0.02, 3, -1])];
+  if (d.chance(0.85)) evidence.push(doc({ id: 'profit', figure: figure(kind, now, then, { ...(d.chance(0.1) && now > 0 && { gain: { label: 'Gain on sale of Lakes', value: now * 0.6 } }) }) }));
+  if (d.chance(0.5)) evidence.push(doc({ id: 'net', figure: figure('net_result', now * d.pick([0.7, 0.7, 1.5, -0.4]), then * 0.7) }));
+  if (d.chance(0.3)) evidence.push(doc({ id: 'backlog', figure: figure('backlog', value * d.pick([0.05, 0.5, 4]), value * d.pick([0.04, 0.6, 3])) }));
+  for (const cost of ['research_cost', 'overhead_cost'] as const) if (d.chance(0.3)) evidence.push(doc({ id: cost, figure: figure(cost, value * d.between(0.05, 0.3), prior * d.between(0.05, 0.3)) }));
+  const said: Said[] = [];
+  if (d.chance(0.6)) said.push({ about: 'sales_reason', text: d.pick(REASONS) });
+  if (d.chance(0.3)) said.push({ about: d.pick(['profit_reason', 'margin_reason']), text: d.pick(PROFIT) });
+  if (d.chance(0.25)) said.push({ about: 'comparable', text: d.pick(COMPARABLE) });
+  if (d.chance(0.15)) said.push({ about: 'overheads', text: 'Operating expenses increased 14%, driven by higher compensation.' });
+  if (d.chance(0.15)) said.push({ about: 'outlook', text: d.pick(['For the fourth quarter, we expect revenue of $2 billion.', 'We expect operating margin of 20 percent of revenue.', 'We expect more headcount reductions.']) });
+  if (d.chance(0.85)) evidence.push(doc({ id: 'release', event: '2.02', title: 'Acme: Quarterly results (8-K item 2.02)', url: 'https://www.sec.gov/r', published_at: '2026-10-20', ...(d.chance(0.7) && { opened: d.chance(0.7) }), said, ...(d.chance(0.15) && { traffic: { visits: d.between(-5, 5), spend: d.between(-3, 6) } }),
+    ...(d.chance(0.7) && { results_dates: ['2026-10-20', '2026-07-21', '2026-04-21', d.pick(['2026-01-20', '2025-12-10']), '2025-10-21'] }) }));
+  if (d.chance(0.35)) { const quote = d.pick(BOSSES); evidence.push(doc({ id: 'boss', event: '5.02', url: 'https://www.sec.gov/b', published_at: '2026-12-02', quote })); }
+  if (d.chance(0.12)) evidence.push(doc({ id: 'plan', event: '2.05', url: 'https://www.sec.gov/p', published_at: '2026-10-22', quote: d.pick(['The Company will close its Riverton plant in 2028.', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.']) }));
+  if (d.chance(0.12)) evidence.push(doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: d.pick(['On August 14, 2026, the Company completed its acquisition of Brightline Software, Inc.', 'On August 14, 2026, the Company completed the spin-off of Lakes Corp.']) }));
+  if (d.chance(0.06)) evidence.push(doc({ id: 'cyber', event: '1.05', url: 'https://www.sec.gov/c', published_at: d.pick(['2026-12-01', '2026-07-20']), quote: 'The Company identified unauthorized activity in its systems.' }));
+  const own = change * 100 + d.pick([0, 0, 0, 8]);
+  if (d.chance(0.6)) evidence.push(doc({ id: 'peers', source: 'PEERS', title: `Acme ${own}%, the middle one of 24 other ${d.pick(['oil and gas producers', 'software makers', 'restaurant chains'])} grew 8%`, url: 'https://www.sec.gov/f', published_at: '2026-09-30', record: { kind: 'peers', unit: 'percent', value: own, ...(d.chance(0.8) ? { prior: d.between(-10, 30), weighted: d.between(-10, 30) } : { prior: null }), of: 24, until: d.pick(['2026-09-30', '2026-03-31']),
+    names: ['Birch', 'Cedar', 'Dale', 'Elm', 'Fern'].map((name) => ({ name, value: d.between(-10, 40) })) } }));
+  const history = (last: number, spread: number) => { const points = ENDS.map((ts) => ({ ts, value: last + d.between(-spread, spread) })); points[5].value = last; return points; };
+  const [growth, margins] = [history(change * 100, d.pick([2, 20])), history((now / value) * 100, 6)];
+  const signal = (signal_type: string, points: Array<{ ts: string; value: number }>) => ({ ...base.raw_signals[0], source: 'EDGAR', signal_type, raw_value: points[5].value, timestamp: points[5].ts });
+  const full = d.chance(0.8);
+  return { ...base, created_at: new Date(NOW).toISOString(), rules: 2, entity: { ...base.entity, name: 'Acme', legal_name: undefined, cik: '0000000001' }, evidence, sources: base.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'success' } : s)),
+    raw_signals: full ? [signal('revenue_growth', growth), signal('operating_margin', margins)] : [], series: full ? [{ signal_type: 'revenue_growth', points: growth.slice(0, 5) }, { signal_type: 'operating_margin', points: margins.slice(0, 5) }] : [] } as unknown as RunRecord;
+}
+const GOALS: Goal[] = ['general', 'sell', 'buy', 'compete', 'join'];
+/** The page as the reader gets it, against everything we know about the company. */
+function check(r: RunRecord, goal: Goal) {
+  const b = buildBrief(r, goal);
+  // A sales card can carry a sentence of the release. The figure is still that of the report.
+  const facts = [...b.changes, ...b.more].map((f) => (f.id === 'sales' && /^\S+ in the /.test(f.detail ?? '') ? { ...f, source: 'SEC filing' } : f));
+  const k = learn(r, 'Acme', facts, NOW);
+  const id = diagnose(k, facts, NOW);
+  return { b, k, id, wrong: checkClaims(b as never, k, facts, id, goal === 'sell' ? contact(k, NOW).day : NOW) };
+}
+
+test('no sentence without its support, whatever the figures are', () => {
+  const seen = new Set<string>();
+  const wrong: Array<Violation & { seed: number; goal: Goal }> = [];
+  for (let seed = 1; seed <= 400; seed++) for (const goal of GOALS) {
+    const { b, id, wrong: list } = check(made(seed), goal);
+    seen.add(id);
+    wrong.push(...list.map((v) => ({ ...v, seed, goal })));
+    // Worked out from the page alone, not with the rules.
+    const said = [b.headline, b.summary, b.exhibit?.title, b.exhibit?.note, ...b.steps.map((s) => s.text), ...b.signs.map((s) => s.text), b.sure?.unknown, ...shownFacts(b).map((f) => f.soWhat)].join('\n');
+    const where = `seed ${seed}, ${goal}: ${said}`;
+    assert.doesNotMatch(said, /undefined|NaN|\bnull\b|\[object|  |\. \./, where);
+    for (const m of said.matchAll(/(?:brought in|lost) \$([\d.]+)([MB])\S* of the \$([\d.]+)([MB])/g)) assert.ok(+m[1] * (m[2] === 'B' ? 1000 : 1) < +m[3] * (m[4] === 'B' ? 1000 : 1), `a part is smaller than its whole. ${where}`);
+    assert.ok(wordCount(b.headline) <= 20, where);
+    assert.equal(new Set(b.steps.map((s) => s.text)).size, b.steps.length, `nothing twice. ${where}`);
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} sentences without support`);
+  for (const id of ['trouble', 'recount', 'shrink', 'shrink_plan', 'thin', 'profit', 'slow', 'new_boss', 'grow', 'lag', 'loss', 'steady', 'new_sites', 'refocus']) assert.ok(seen.has(id), `the records reach ${id}`);
+});
+
+const nothing: Known = {
+  name: 'Acme', parent: null, sales: { change: 10, when: 'last quarter', date: '2026-09-30', end: '2026-09-30', value: 110e6, prior: 100e6, currency: 'USD', yearAgo: null, before: null, period: 'quarter' }, history: { growth: [], margin: [] }, slowing: null, profit: null, net: null, collapsed: false, everProfit: false, oddYearAgo: false,
+  margins: null, parts: null, once: [], cleanProfit: null, backlog: null, cost: null, costs: null, costWhy: null, traffic: null, reason: null, profitWhy: null, credit: null, drivers: { price: false, volume: false }, release: { state: 'unknown', date: null }, deal: null, rivals: null, like: null, basis: null, counted: null, days: null, smaller: false, where: null, whereSaid: false,
+  plan: null, earlierPlan: false, cutting: null, kept: null, peers: null, compared: null, commodity: false, boss: null, next: null, nextAbout: null, refund: false, forecast: false, publicMove: null,
+};
+const sales = (change: number, more: object = {}) => ({ sales: { ...nothing.sales!, change, ...more } });
+const field = (own: number, median: number) => ({ ...sales(own), peers: { own, median, weighted: median, of: 24, group: 'mills', date: '2026-09-30' }, compared: { own, until: '2026-09-30' } });
+const profit = (value: number, prior: number, more: object = {}) => ({ kind: 'operating_profit' as const, value, prior, change: value > 0 && prior > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', ...more });
+const split = (...list: Array<[string, number, number]>) => ({ sales: { ...nothing.sales!, value: list.reduce((n, x) => n + x[1], 0) * 1e6, prior: list.reduce((n, x) => n + x[2], 0) * 1e6 }, parts: { by: 'segment' as const, period: 'quarter' as const, end: '2026-09-30', currency: 'USD', total: list.reduce((n, x) => n + x[1], 0) * 1e6, before: list.reduce((n, x) => n + x[2], 0) * 1e6, list: list.map(([name, v, p]) => ({ name, value: v * 1e6, prior: p * 1e6 })) } });
+const boss = { role: 'chief executive' as const, from: null, date: null, pending: false, near: true, how: null, arrives: false, name: null, left: null };
+const why = { text: 'higher prices', where: false, whole: true };
+const fact = (kind: Fact['kind'], more: Partial<Fact> = {}): Fact => ({ id: kind, kind, tone: 'ask', points: 5, title: kind, detail: null, quote: null, soWhat: null, source: 'SEC filing', url: '', date: null, published: null, ...more }) as unknown as Fact;
+
+/** For every rule: a sentence, a company it is false for, and one it is true for. `null`: no company, ever. */
+const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<Known> | null, not_?: Partial<Ctx>, holds_?: Partial<Ctx>]> = {
+  'part of the change': ['Air brought in $20M of the $15M growth', split(['Air', 70, 50], ['Land', 40, 45]), null],
+  'all of the change': ['All of the growth came from Air', split(['Air', 70, 50], ['Land', 50, 40]), split(['Air', 70, 50], ['Land', 40, 40])],
+  'keeps more of each dollar': ['Acme grew 10% and keeps more of each dollar', { kept: 'less' }, { kept: 'more' }],
+  'keeps less of each dollar': ['Acme keeps less of each dollar', {}, { kept: 'less' }],
+  'cents of each dollar': ['Acme keeps 9.0 cents of each dollar it sells, against 12.0 a year ago', { margins: [9, 11] }, { margins: [9, 12] }],
+  'costs grew faster': ['Acme’s costs grew 14% while its revenue grew 10%', {}, { costs: 14 }],
+  'a cost behind the drop': ['Research rose from 10.0% to 11.0% of sales in a year.', { margins: [10, 20], cost: { name: 'Research', now: 11, before: 10 } }, { margins: [10, 11], cost: { name: 'Research', now: 11, before: 10 } }],
+  'growth is slowing': ['Growth slowed to 10%, from 20% a year ago.', sales(10, { yearAgo: 20 }), { slowing: { from: 20, when: 'a year ago' } }],
+  'growth picked up': ['Growth picked up from 8% a year ago to 10%', sales(10, { yearAgo: 8, before: 16 }), sales(10, { yearAgo: 8, before: 9 })],
+  'it says why': ['It puts the growth down to “higher prices”.', {}, { reason: why }],
+  'where, not why': ['It puts the growth down to “higher prices”.', { reason: { ...why, where: true } }, { reason: why }],
+  'the company says so': ['the company says so itself', { reason: { ...why, where: true } }, { reason: why }],
+  'we do not know prices': ['We do not know whether the growth comes from more customers or higher prices.', { drivers: { price: true, volume: false } }, {}],
+  'no release found': ['We found no results release to read a reason from.', {}, null],
+  'release gives no reason': ['Its results release gives no reason that we could read.', { release: { state: 'unread', date: null } }, { release: { state: 'read', date: null } }],
+  'release not read': ['Its results came out on October 20, but we could not read them.', { release: { state: 'read', date: null } }, { release: { state: 'unread', date: null } }],
+  'no reason read': ['We could not read a reason for this from its filings.', { reason: why }, {}],
+  'the market': ['Most of this is the market, not the company.', field(4.6, 2.2), field(10, 9)],
+  'not the market': ['Its field grew 12%, so the market does not explain the fall.', field(2, 4), field(-3, 12)],
+  'slower than its field': ['It grew more slowly than its field.', field(10, 9), field(3.6, 6.2)],
+  'faster than its field': ['Acme is growing faster than its field: 20% against 8%', field(10, 8), field(20, 8)],
+  'most of its field': ['Acme’s sales fell 8%, and so did most of its field', field(-8, 3), field(-8, -7)],
+  'whole field': ['Its whole field is down.', field(-8, -7), null],
+  'you have said': ['“You have said you want to grow.”', {}, null],
+  'back to profit': ['It is back to profit.', {}, { everProfit: true }],
+  'nothing here': ['Sales and profit moved little on a year earlier.', { ...sales(2), profit: profit(30, 20) }, { ...sales(2), profit: profit(21, 20) }],
+  'more customers': ['Will the new visitors stay when offers end?', { traffic: { visits: -2, spend: 4 } }, { traffic: { visits: 3, spend: 1 } }],
+  'signed work': ['Signed work still to be delivered is $5M, up 60% in a year.', { backlog: { value: 5e6, change: 60 } }, { backlog: { value: 200e6, change: 60 } }],
+  'a chief who leaves': ['Acme’s chief executive resigned', { boss }, { boss: { ...boss, left: 'resigned' } }],
+  'the new chief': ['Someone who reports to the new chief executive.', { boss }, { boss: { ...boss, arrives: true } }],
+  'still in the job': ['The current chief executive until January 1.', { boss: { ...boss, date: '2027-01-01' } }, { boss: { ...boss, date: '2027-02-01' } }],
+  conduct: ['Acme’s chief executive resigned over conduct violations', { boss: { ...boss, left: 'resigned' } }, { boss: { ...boss, left: 'resigned' } }, {}, { facts: [fact('ceo', { quote: 'He resigned due to violations of the Code of Conduct.' })] }],
+  'on hold now': ['Normal plans are on hold until this is dealt with.', {}, null],
+  'report splits it': ['The quarterly report splits it.', {}, null],
+  'its own forecast': ['Compare them with its own forecast, quoted on this page.', {}, { forecast: true }],
+  'the first plan': ['Then the first plan was not enough.', { earlierPlan: true }, {}],
+  'cuts still to come': ['A plan to cut costs in spite of growth.', { cutting: 'headcount reductions' }, {}],
+  cutting: ['Acme is cutting while its sales grow 6%', {}, { plan: { cost: null, savings: null, until: null, site: null, act: 'closing' } }],
+  'one site only': ['Other parts of the company may not notice.', {}, null],
+  'change in what is counted': ['Then the change in what is counted is not the whole story.', {}, { counted: 'left' }],
+  'existing locations': ['Sales at existing locations start to fall.', {}, { like: { change: 2, how: 'existing', words: 'at existing locations' } }],
+  'extra week': ['Acme’s revenue grew 16%, but 7.3% without the extra week', {}, { counted: 'week' }],
+  'losing money': ['Acme is losing money while its sales grow 10%', { profit: profit(5, -4) }, { profit: profit(-5, -4) }],
+  'one-time charge': ['Without a one-time gain, operating profit fell 20%.', { profit: profit(8, 10) }, { profit: profit(8, 10, { clean: true }) }],
+  'government work': ['It was awarded less government work than the year before.', {}, {}, {}, { facts: [fact('contracts_down')] }],
+  'a sales level tests it': ['Sales for a quarter drop below $100M, the level of a year ago (now $110M).', sales(10), sales(2), { id: 'steady' }, { id: 'steady' }],
+  'guesses at what is usual': ['A new owner usually changes suppliers.', {}, null],
+};
+
+test('every rule stops a sentence that is false, and lets the same sentence stand where it is true', () => {
+  assert.deepEqual(Object.keys(CASES).sort(), CLAIMS.map((c) => c.id).sort(), 'each rule has a case');
+  for (const [id, [says, not, holds, a, b]] of Object.entries(CASES)) {
+    const at = (more: Partial<Ctx> = {}): Ctx => ({ id: id === 'nothing here' ? 'steady' : 'grow', facts: [], at: 'step', day: Date.parse('2027-01-04'), ...more });
+    assert.ok(broken(says, { ...nothing, ...not }, at(a)).includes(id), `stopped: ${id}`);
+    assert.equal(keep(says, { ...nothing, ...not }, at(a)), null, `left out: ${id}`);
+    if (holds) assert.ok(!broken(says, { ...nothing, ...holds }, at(b)).includes(id), `stands: ${id}`);
+  }
+});
+
+test('the whole page: pairs that cannot both be true, and what must not be missing', () => {
+  const page = (more: object) => ({ headline: 'Acme’s revenue grew 10% last quarter', summary: '', changes: [], exhibit: null, steps: [], signs: [], sure: null, ...more }) as never;
+  const rules = (p: never, k: Partial<Known> = {}, facts: Fact[] = []) => checkClaims(p, { ...nothing, ...k }, facts, 'grow').map((v) => v.rule);
+  assert.deepEqual(rules(page({})), []);
+  assert.ok(rules(page({ summary: 'It puts the growth down to “higher prices”. We could not read a reason for this from its filings.' }), { reason: why }).includes('no reason, and a reason'));
+  assert.ok(rules(page({ headline: 'Growth picked up from 4% a year ago to 10%', summary: 'Growth slowed to 10%, from 20% the quarter before.' })).includes('slowed, and picked up'));
+  assert.ok(rules(page({ steps: [{ label: 'Talk to', text: 'Nobody yet.' }, { label: 'When', text: 'The first full week of January.' }] })).includes('nobody, and when'));
+  assert.ok(rules(page({ summary: 'This is a sentence that goes on and on, with one thing after another, until nobody who reads it can remember how it began.' })).includes('at most 20 words'));
+  for (const kind of ['ceo', 'cfo', 'loss', 'late'] as const) assert.ok(rules(page({}), {}, [fact(kind)]).includes('always visible'), kind);
+  assert.ok(rules(page({}), { profit: profit(5, 10) }, [fact('profit_down', { id: 'profit' })]).includes('always visible'), 'a profit that halved');
+  const parts = split(['Air', 70, 50], ['Land', 40, 40]);
+  const bars = (list: number[]) => page({ exhibit: { form: 'rows', title: 'x', note: 'Change in quarterly sales on a year earlier, by division.', bars: list.map((value) => ({ label: 'x', value })), table: { head: [], rows: [] }, stands: null } });
+  assert.ok(rules(bars([20e6, 5e6]), parts).includes('bars add up to the total'));
+  assert.ok(!rules(bars([20e6, 0]), parts).includes('bars add up to the total'));
+});
+
+test('an adviser to the chief executive is not the chief executive, and neither is the head of a region', () => {
+  const job = (kind: 'ceo' | 'cfo', quote: string) => topJob(fact(kind, { quote }));
+  assert.equal(job('ceo', 'Jane Roe, Special Advisor to the Chief Executive Officer, will retire.'), false);
+  assert.equal(job('ceo', 'Acme terminated John Doe from his role as Chief Executive Officer—Americas.'), false);
+  assert.equal(job('ceo', 'Jane Roe, Chief Executive Officer of the Company, will retire.'), true);
+  assert.equal(job('cfo', 'The Board appointed Jane Roe, Assistant to the Chief Executive Officer, as Chief Financial Officer.'), true);
+});

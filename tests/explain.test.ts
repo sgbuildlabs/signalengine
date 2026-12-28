@@ -18,7 +18,7 @@ test('parts: one sentence says where the change came from', () => {
   assert.equal(partsLine(parts([['Super Intelligence', 7560, 813], ['Connectivity', 5248, 3097], ['Space', 1767, 1666]])), 'Super Intelligence brought in $6.75B of the $9B growth');
   assert.equal(partsLine(parts([['A', 100, 100], ['B', 101, 100]])), null, 'nothing moved');
   assert.equal(partsLine(parts([['Airplanes', 11430, 11100], ['Defense', 2300, 2000], ['Services', 5250, 5000]])), 'All three parts grew, Airplanes by the most: $330M', 'dollars decide, so dollars are shown');
-  assert.equal(partsLine(parts([['Super Intelligence', 6000, 0], ['Connectivity', 3200, 3100], ['Space', 1700, 1660]])), 'Super Intelligence brought in $6B of the $6.14B growth', 'a new part is not left out');
+  assert.equal(partsLine(parts([['Super Intelligence', 6000, 0], ['Connectivity', 3200, 3100], ['Space', 1700, 1660]])), 'Nearly all of the growth came from Super Intelligence', 'a new part is not left out, and a part that is the whole is not called a share of it');
 });
 
 test('one-time amounts: the growth without them is worked out and marked as ours', () => {
@@ -32,6 +32,7 @@ test('deals: what came or went is named only when the filing names it', () => {
   const of = (q: string) => { const d = dealOf(q, '2026-07-02', 'u'); return d && [d.what, d.name, d.date]; };
   assert.deepEqual(of('On June 29, 2026, Acme International Inc. completed the previously announced spin-off (the “Spin-Off”) of Acme Aerospace Inc.'), ['left', 'Acme Aerospace', '2026-06-29']);
   assert.deepEqual(of('On May 5, 2026, the Company completed its acquisition of Brightline Software, Inc. for cash.'), ['bought', 'Brightline Software', '2026-05-05']);
+  assert.deepEqual(of('Immediately prior to the consummation of the Spin-Off, Lakes Freight was a wholly owned subsidiary of the Company.'), ['left', 'Lakes Freight', '2026-07-02']);
   assert.equal(of('Merger Sub merged with and into the Company, with the Company continuing as the surviving corporation.'), null);
   assert.equal(of('The Company entered into a credit agreement.'), null);
 });
@@ -125,7 +126,8 @@ test('our reading is solid only when the page quotes the company, on fresh figur
   const long = page([figure('sales', 110, 100), release({ said: [says('sales_reason', `Sales increased 10%, ${list}.`)] })]);
   assert.match(long.summary, /It says where it changed: “continued growth in our munitions programs/);
   assert.doesNotMatch(long.summary, /no reason/);
-  assert.equal(long.sure!.ours.word, 'Solid');
+  assert.notEqual(long.sure!.ours.word, 'Solid', 'where sales grew is not why');
+  assert.equal(page([figure('sales', 110, 100), release({ said: [says('sales_reason', 'Sales increased 10%, driven by higher volume.')] })]).sure!.ours.word, 'Solid');
   const old = page([figure('sales', 110, 100), release({ said: [says('sales_reason', 'Sales increased 10%, driven by higher volume.')] })], { created_at: '2027-06-20T00:00:00Z' });
   assert.notEqual(old.sure?.ours.word, 'Solid');
 });
@@ -207,4 +209,73 @@ test('three facts at most, however many there are', () => {
   const b = page([figure('sales', 80, 100), figure('operating_profit', 5, 15), plan, boss, announced('2.01', 'On December 2, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-12-03')]);
   assert.equal(b.changes.length, 3);
   assert.ok(b.more.length >= 1, 'the rest stays on the page, further down');
+});
+
+const sell = (evidence: EvidenceItem[], more: object = {}, goal: 'sell' | 'buy' | 'general' = 'sell') => buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', legal_name: undefined, cik: '0000000001' }, evidence: [filed, ...evidence],
+  sources: base.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'success' } : s)), raw_signals: [], series: [], rules: 2, ...more } as unknown as RunRecord, goal);
+
+test('parts: what is left over is drawn, and a name that says nothing explains nothing', () => {
+  const b = page([figure('sales', 120, 100, { parts: parts([['Air', 70, 50], ['Land', 45, 45]], { total: 120e6, before: 100e6 }) })]);
+  assert.equal(b.exhibit!.bars.reduce((n, x) => n + x.value, 0), 20e6, 'the bars end at the total');
+  assert.equal(b.exhibit!.table.rows.at(-2)![0], 'Other and between the parts');
+  assert.equal(partsLine(parts([['Product', 95, 70], ['Services', 6, 6]])), null);
+  assert.match(partsLine(parts([['Primary', 40, 30], ['All Other', 45, 42]]))!, /^Its main business brought in/);
+  assert.equal(partsLine(parts([['A', 40, 32], ['B', 45, 42], ['Head office and other', -20, -11]])), 'Both parts grew, but head office and other took $9M off the total', 'the largest mover is named');
+});
+
+test('reasons: a place, a sum, praise or another quarter is no reason, and one of several is not the only one', () => {
+  const says_ = (text: string) => page([figure('sales', 110, 100), release({ opened: true, said: [says('sales_reason', text)] })]);
+  assert.match(says_('Sales increased 10%, driven by higher sales volume of $20 million and favorable prices.').summary, /It puts the growth down to “higher sales volume of \$20 million and favorable prices”/);
+  assert.match(says_('Sales increased 10%, driven by growth in our Air division.').summary, /says where/);
+  for (const none of ['Sales increased 10%, driven by strong execution.', 'Sales increased 10%, driven by 3% organic growth and a 7-percentage-point benefit from acquisitions.', 'Sales increased 4% from the prior quarter, driven by higher prices.']) assert.doesNotMatch(says_(none).summary, /It puts|says why/, none);
+  assert.doesNotMatch(says_('Sales increased 10%, driven by higher prices.').sure!.unknown, /higher prices/, 'what was just quoted is not unknown');
+});
+
+test('a release that was read, one that was not, and one we know nothing about are three things', () => {
+  const summary = (more: Partial<EvidenceItem>) => page([figure('sales', 110, 100), release(more)]).summary;
+  assert.match(summary({ opened: true }), /gives no reason that we could read/);
+  assert.match(summary({ opened: false }), /came out on October 20, but we could not read them/);
+  assert.match(summary({}), /^We could not read a reason for this from its filings\.$/);
+});
+
+test('the headline tells what profit did when sales stood still, and what came once is no strength', () => {
+  assert.match(page([figure('sales', 100.2, 100), figure('operating_profit', 30, 20)]).headline, /revenue was flat, but operating profit rose 50%/);
+  const gain = figure('operating_profit', 30, 20); gain.figure!.gain = { label: 'Gain on sale of Lakes', value: 15e6 };
+  assert.match(page([figure('sales', 104, 100), gain]).headline, /without a one-time gain, operating profit fell 25%/);
+  const once = page([figure('sales', 104, 100), figure('operating_profit', 30, 20), release({ said: [says('margin_reason', 'Operating margin increased, driven by favorable mark-to-market effects.')] })]);
+  assert.doesNotMatch(`${once.headline} ${once.summary}`, /keeps more/);
+  const net = page([figure('sales', 110, 100), figure('operating_profit', 30, 20), figure('net_result', 8, 16)]);
+  assert.doesNotMatch(net.headline, /keeps more/);
+  assert.match(net.summary, /Net profit fell 50%, although operating profit rose/);
+});
+
+test('a cost is a reason only when it covers half of what the margin lost', () => {
+  const margins = { raw_signals: [{ ...base.raw_signals[0], source: 'EDGAR', signal_type: 'operating_margin', raw_value: 10, timestamp: '2026-09-30T00:00:00Z' }], series: [{ signal_type: 'operating_margin', points: ['2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30'].map((ts, i) => ({ ts: `${ts}T00:00:00Z`, value: [20, 20, 19, 18, 17][i] })) }] };
+  const of = (research: number) => sell([figure('sales', 110, 100), figure('operating_profit', 13, 20), figure('research_cost', research, 10)], margins).summary;
+  assert.match(of(17), /Research rose from 10\.0% to 15\.5% of sales/);
+  assert.doesNotMatch(of(13), /Research/);
+});
+
+test('a chief who left in disgrace leads the page, and every step is written for the day it is taken', () => {
+  const fired = sell([figure('sales', 150, 100), announced('5.02', 'John Doe, the Chief Executive Officer, resigned on December 1, 2026 due to his violations of the Code of Conduct.', '2026-12-02')]);
+  assert.equal(fired.headline, 'Acme’s chief executive resigned over conduct violations');
+  assert.doesNotMatch(JSON.stringify(fired.steps), /new chief executive|new person/, 'nobody was named');
+  const next = sell([figure('sales', 103, 100), announced('5.02', 'On December 1, 2026, the Board elected Jane Roe as Chief Executive Officer, effective January 1, 2027.', '2026-12-02')]);
+  const step = (label: string) => next.steps.find((s) => s.label === label)!.text;
+  assert.match(step('When'), /first full week of January/);
+  assert.match(step('Talk to'), /reports to the new chief executive/);
+  assert.doesNotMatch(step('Say'), /planned for/);
+});
+
+test('a figure without the part that left is used, and the part is named', () => {
+  const b = page([figure('sales', 94, 100), release({ said: [says('comparable', 'On a pro forma basis to reflect the Lakes separation, revenue was consistent with the prior year.')] })]);
+  assert.match(b.headline, /fell 6%, but it was flat without the parts that left/);
+  assert.match(b.summary, /Lakes left the company in the past year/);
+});
+
+test('quarters of 13 and 14 weeks are compared by the day', () => {
+  const long = figure('sales', 116, 100); long.figure!.days = [98, 91];
+  const b = page([long]);
+  assert.match(b.headline, /grew 16%, but 7\.7% without the extra week/);
+  assert.match(b.summary, /98 days, against 91/);
 });
