@@ -4,6 +4,7 @@ import type { FactKind } from './brief-copy';
 import { behind, ahead, broken, CONDUCT, type Ctx, keep, market, moreVisits, mustShow, netAgainst, ordersMatter, otherQuarter, quiet, slower, splitFits, toldWhy, topJob } from './claims';
 import { allCauses, beforeCause, brief, type Deal, dealOf, firstCause, onceLine, partsLine, plus, PRICE, type Reason, reasonIn, risingCost, VOLUME, weakestPart } from './explain';
 import { chartOf } from './exhibit';
+import type { Leadership } from './leadership';
 import { DAY, grew, monthYear, pct, money, possessive, rise, shortDay } from './words';
 
 export { ahead, behind, firstCause, splitFits };
@@ -53,6 +54,12 @@ export interface Boss {
   how: 'forced' | 'sudden' | 'planned' | null;
   /** The filing is about somebody taking the job, or names who does. */
   arrives: boolean; name: string | null;
+  /** The new one is there only until a permanent one is found. */
+  interim: boolean;
+  /** Who has or had the job, when the filing says so. */
+  holder: string | null;
+  /** Other senior people whose leaving was filed in the past six months. */
+  others: number;
   /** What the filing says happened, "resigned over conduct violations". */
   left: string | null;
 }
@@ -220,59 +227,38 @@ export function placesOf(text: string | null): string | null {
   return falls[0]?.[1] ?? null;
 }
 const NEAR = 60;
-const DATE = '(?:January|February|March|April|May|June|July|August|September|October|November|December) \\d{1,2}, 20\\d\\d';
-/** When somebody new takes over: a day or a quarter still ahead, or only that it will happen. */
-export function handover(quote: string, now: number, published: string | null = null): { from: string | null; date: string | null; pending: boolean; near: boolean } {
-  const days = [...quote.matchAll(new RegExp(DATE, 'g'))].map((m) => Date.parse(`${m[0]} UTC`)).sort((a, b) => a - b);
-  const ahead = days.find((d) => d > now);
-  if (ahead) { const date = new Date(ahead).toISOString().slice(0, 10); return { from: shortDay(date), date, pending: false, near: (ahead - now) / DAY <= NEAR }; }
-  const m = /following (?:(?:the|its|our|announcement|release|publication|of|Company’s|Firm’s) )*(first|second|third|fourth)[- ]quarter (?:of )?(20\d\d) (?:financial )?(?:earnings|results|report)/i.exec(quote);
-  if (m) {
-    const quarter = ['first', 'second', 'third', 'fourth'].indexOf(m[1].toLowerCase());
-    // Results are out within about ten weeks of the quarter's end.
-    const end = Date.UTC(Number(m[2]), quarter * 3 + 3, 0);
-    if (end + 75 * DAY > now) return { from: `its ${m[1].toLowerCase()} quarter ${m[2]} results`, date: null, pending: false, near: (end - now) / DAY <= NEAR - 14 };
-    return { from: null, date: null, pending: false, near: (now - end - 75 * DAY) / DAY <= NEAR };
-  }
-  // "in early 2027", "mid-2027": no day, but more than nothing.
-  const loose = /\b(early|mid|late)[- ](?:in )?(20\d\d)/i.exec(quote);
-  if (loose) {
-    const start = Date.UTC(Number(loose[2]), { early: 0, mid: 5, late: 9 }[loose[1].toLowerCase() as 'early' | 'mid' | 'late'], 1);
-    if (start + 60 * DAY > now) return { from: `${loose[1].toLowerCase()} ${loose[2]}`, date: null, pending: false, near: (start - now) / DAY <= NEAR };
-  }
-  const started = new RegExp(`(?:effective|begin\\w*|start\\w*|assum\\w*)[^.;]{0,60}${DATE}`, 'i').test(quote);
-  const latest = Math.max(days.at(-1) ?? 0, started ? 0 : Date.parse(published ?? '') || 0);
-  return { from: null, date: null, near: (now - latest) / DAY <= NEAR, pending: !started && /\bwill (?:\w+ )?(?:succeed|step down|retire|become|depart|leave|transition|serve|assume|join)|\bbegins employment|\bto succeed\b/i.test(quote) };
+/** When somebody new takes over, or the old one goes: a day or a quarter still ahead, or only that it will happen. */
+export function handover({ when, pending }: Pick<Leadership, 'when' | 'pending'>, now: number, published: string | null = null): { from: string | null; date: string | null; pending: boolean; near: boolean } {
+  const near = (ms: number) => Math.abs(ms - now) / DAY <= NEAR;
+  if (!when) return { from: null, date: null, pending, near: near(Date.parse(published ?? '')) };
+  if (when.last <= now) return { from: null, date: null, pending: false, near: near(when.last) };
+  return { from: when.text, date: when.day ? new Date(when.first).toISOString().slice(0, 10) : null, pending: false, near: when.first <= now || near(when.first) };
 }
 
 /** What the filing says happened to whoever had the job, in its own terms and no further. */
-export function leftAs(quote: string, now: number): string | null {
-  const text = quote.replace(/(?:Company|Firm)[’']s/g, 'its');
-  if (/\b(?:died|passed away)\b/i.test(text)) return 'has died';
-  const verb = /\b(?:terminated|dismissed|ousted)\b/i.test(text) ? 'was dismissed' : /\bremoved\b/i.test(text) ? 'was removed' : /\bresign/i.test(text) ? 'resigned' : /\bstep(?:s|ped|ping)? (?:down|aside)/i.test(text) ? 'stepped down' : /\bretir/i.test(text) ? 'retired' : null;
-  if (!verb) return null;
-  const { from, pending } = handover(quote, now);
-  if (from || pending) return `${({ resigned: 'is resigning', 'stepped down': 'is stepping down', retired: 'is retiring' } as Record<string, string>)[verb] ?? verb}`;
-  return `${verb}${CONDUCT.test(text) ? ' over conduct violations' : /effective immediately|immediate effect/i.test(text) ? ' with immediate effect' : ''}`;
+export function leftAs({ left, done, conduct, how }: Leadership, ahead: boolean): string | null {
+  if (!left || left === 'has died' || left === 'was dismissed' || left === 'was removed') return left;
+  if (ahead || (!done && how !== 'forced' && how !== 'sudden')) return `is ${{ resigned: 'resigning', 'stepped down': 'stepping down', retired: 'retiring', left: 'leaving' }[left]}`;
+  return `${left}${conduct ? ' over conduct violations' : how === 'sudden' ? ' with immediate effect' : ''}`;
 }
-const ARRIVES = /\b(?:appoint|elect|succeed|named|will (?:become|begin)|begins employment|new (?:chief|CEO|CFO))/i;
 /** The first thing it names, whole: "acquisition and divestiture-related charges". */
 const onceOnly = (text: string | null) => ONE_OFF.test(firstCause(text)) || ONE_OFF.test(allCauses(text).split(/,|;/)[0]);
 function bossOf(facts: Fact[], now: number): Boss | null {
-  const of = (kind: FactKind) => {
-    const all = facts.filter((f) => f.kind === kind && topJob(f));
+  const others = facts.filter((f) => f.kind === 'executive' && f.post?.left).length;
+  const of = (kind: 'ceo' | 'cfo'): Boss | null => {
+    const all = facts.filter((f) => f.kind === kind && f.post && !f.post.away && topJob(f));
     // Two filings on one departure: the one that says how it came about tells more.
-    return all.find((f) => f.how === 'forced' || CONDUCT.test(f.quote ?? '')) ?? all.find((f) => f.how === 'sudden') ?? all[0];
+    const f = all.find((x) => x.how === 'forced') ?? all.find((x) => x.how === 'sudden') ?? all[0];
+    if (!f?.post) return null;
+    const when = handover(f.post, now, f.published);
+    const how = f.how ?? null;
+    // Who comes is the news, unless the last one was made to go or left at once.
+    const left = f.post.arrives && how !== 'forced' && how !== 'sudden' ? null : leftAs(f.post, !!when.from || when.pending);
+    return { role: kind === 'ceo' ? 'chief executive' : 'finance chief', ...when, near: when.near || (when.pending && (now - Date.parse(f.published ?? f.date ?? '')) / DAY <= 365), how,
+      arrives: f.post.arrives, name: f.successor?.name ?? null, interim: !!f.successor?.interim, left, holder: f.post.holder, others };
   };
-  const [ceo, cfo] = [of('ceo'), of('cfo')];
-  const f = ceo ?? cfo;
-  if (!f) return null;
-  const quote = f.quote ?? '';
-  const when = handover(quote, now, f.published);
-  const filed = (now - Date.parse(f.published ?? f.date ?? '')) / DAY;
-  const left = ARRIVES.test(quote.replace(/\bresign\w*|re-?elect\w*/gi, '')) && !/\b(?:terminated|removed|dismissed|resigned)\b/i.test(quote) ? null : leftAs(quote, now);
-  return { role: f.kind === 'ceo' ? 'chief executive' : 'finance chief', ...when, near: when.near || (when.pending && filed <= 365), how: f.how ?? (CONDUCT.test(quote) && left ? 'forced' : null),
-    arrives: !!f.successor || (left === null && ARRIVES.test(quote)), name: f.successor?.name ?? null, left };
+  const both = [of('ceo'), of('cfo')].filter((b) => b !== null);
+  return both.find((b) => b.near && b.how === 'forced') ?? both.find((b) => b.near) ?? both[0] ?? null;
 }
 
 const pointsOf = (r: RunRecord, type: string): HistoryPoint[] => {
@@ -461,6 +447,8 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
   if (has('control')) return 'new_owner';
   const b = k.boss;
   if (b?.near && b.how === 'forced') return 'new_boss';
+  // A new chief executive within a month changes who reads the figures.
+  if (b?.near && b.role === 'chief executive' && b.arrives && b.date && (Date.parse(b.date) - now) / DAY <= 30) return 'new_boss';
   const s = k.sales;
   const losing = has('loss');
   if (s) {
@@ -556,8 +544,9 @@ function headline(id: Diagnosis, k: Known): string | null {
     case 'new_boss': {
       const b = k.boss!;
       if (b.left) return `${its} ${b.role} ${b.left}`;
-      if (b.arrives && b.from) return b.date ? `${n} gets a new ${b.role} on ${b.from}` : `${n} is changing its ${b.role}`;
-      return b.arrives && !b.pending ? `${n} has a new ${b.role}${while_}` : `${n} is changing its ${b.role}${while_}`;
+      const next = `${b.interim ? 'an interim' : 'a new'} ${b.role}`;
+      if (b.arrives && b.from) return b.date || /^(?:early|mid|late|[A-Z]\w+) 20/.test(b.from) ? `${n} gets ${next} ${b.date ? 'on' : 'in'} ${b.from}` : `${n} is changing its ${b.role}`;
+      return b.arrives && !b.pending ? `${n} has ${next}${while_}` : `${n} is changing its ${b.role}${while_}`;
     }
     case 'lag': return `${its} sales ${did}${whenOld} while its field grew ${pct(k.peers!.median)}`;
     case 'grow': return k.slowing ? null : ahead(k) ? `${n} is growing faster than its field: ${pct(s!.change)} against ${k.peers!.median < 0 ? '−' : ''}${pct(k.peers!.median)}` : k.kept === 'more' ? `${n} grew ${pct(s!.change)}${whenOld} and keeps more of each dollar` : null;
@@ -601,8 +590,8 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
   }
   if ((f.kind === 'ceo' || f.kind === 'cfo') && k.boss && (f.kind === 'ceo') === (k.boss.role === 'chief executive')) {
     const b = k.boss;
-    if (b.name && !b.from) return `${b.name} takes over.`;
-    return b.from && b.arrives ? `The current ${b.role} still decides until ${b.from}.` : b.pending ? 'We could not read when this happens.' : b.left && !b.arrives ? 'What we read names no successor.' : null;
+    if (f.post?.away) return null;
+    return b.from ? `The current ${b.role} still decides until ${b.from}.` : b.pending ? 'We could not read when this happens.' : b.left && !b.arrives ? 'What we read names no successor.' : null;
   }
   return f.soWhat;
 }
@@ -652,7 +641,7 @@ const READING: Record<Diagnosis, (k: Known, facts: Fact[]) => string> = {
   thin: (k) => brief([...costLines(k), collapse(k), netLine(k), k.kept === 'less' && (k.profit?.change ?? -9) > -3 ? profitLine(k) : null, noReason(k)]),
   profit: (k) => brief([profitReason(k), netLine(k) ?? profitLine(k, k.kept ? k.profit : mover(k)), ...reasonsFor(k)]) || noReason(k),
   slow: (k) => brief([...reasonsFor(k), profitLine(k)]) || noReason(k),
-  new_boss: (k) => brief([k.boss!.name ? `${k.boss!.name} ${k.boss!.from ? 'is to take' : 'takes'} over.` : k.boss!.arrives ? null : 'What we read names no successor.', 'Plans agreed before the change may be looked at again.']),
+  new_boss: (k) => brief([k.boss!.name ? `${k.boss!.name} ${k.boss!.from ? 'is to take' : 'takes'} over${k.boss!.interim ? ' for now' : ''}.` : k.boss!.arrives ? null : 'What we read names no successor.', 'Plans agreed before the change may be looked at again.']),
   loss: (k) => { const p = k.profit; return p && p.value < 0 ? `It lost ${money(-p.value, p.currency)}, ${p.prior < 0 ? `${p.value > p.prior ? 'less' : 'more'} than the ${money(-p.prior, p.currency)} of a year earlier` : `against a profit of ${money(p.prior, p.currency)} a year earlier`}.` : 'New spending has to wait for, or lead to, a profit.'; },
   lag: (k) => brief([k.deal && dealLine(k), slowLine(k), ...reasonsFor(k), likeLine(k)]) || 'The figures show the gap, not the reason for it.',
   grow: (k) => brief([slowLine(k), k.commodity && market(k) ? 'Most of this is the market: prices or demand moved for its whole trade.' : market(k) ? 'Much of this is the market, not the company.' : null, netLine(k), k.kept === 'more' && !k.slowing ? profitLine(k) : null, ...reasonsFor(k), k.cutting ? `Its results also speak of “${k.cutting}”.` : null, profitLine(k)]) || noReason(k),
@@ -676,7 +665,7 @@ const UNKNOWN: Record<Diagnosis, (k: Known) => string> = {
   thin: (k) => (k.profitWhy?.down || k.costWhy || k.cost ? 'whether this cost stays.' : 'which cost or charge is behind it.'),
   profit: (k) => (k.profitWhy ? 'whether this comes again next quarter.' : 'why profit moved so much more than sales.'),
   slow: () => 'whether growth will slow further.',
-  new_boss: (k) => (k.boss?.arrives ? 'what the new person wants to change.' : 'who takes over, and what will change.'),
+  new_boss: (k) => (k.boss?.arrives && k.boss.interim ? 'who gets the job for good, and what will change.' : k.boss?.arrives ? 'what the new person wants to change.' : 'who takes over, and what will change.'),
   loss: () => 'how long it can go on like this.',
   lag: () => 'why others in its field grew faster.',
   grow: openCause,
@@ -707,8 +696,11 @@ function signsOf(id: Diagnosis, k: Known): Sign[] {
     case 'new_sites': return two('Compare the figure for existing locations again, not the total.', 'Sales at existing locations start to fall. Then new openings hide a weaker business.');
     case 'new_boss': {
       const b = k.boss!;
-      if (!b.arrives) return [{ text: 'A filing that names who takes over.', date: null }, { text: 'More departures in the same team. Then the change is bigger than one job.', date: null }];
-      return b.pending ? [{ text: 'A filing with the start date. Until then the old plans stand.', date: null }, { text: 'Somebody else is named. Then the handover is not going to plan.', date: null }] : b.from ? [{ text: `The new ${b.role} starts, planned for ${b.from}.`, date: b.date }, { text: 'The start date moves or somebody else is named. Then the handover is not going to plan.', date: null }] : two(`Listen for what the new ${b.role} puts first.`, 'More departures in the same team. Then the change is bigger than one job.');
+      // A second departure is a sign only as long as there is none.
+      const more: Sign = b.others ? { text: b.from ? 'The last day moves. Then the handover is not going to plan.' : 'Someone is named only for now. Then the search goes on.', date: null } : { text: 'More departures in the same team. Then the change is bigger than one job.', date: null };
+      if (!b.arrives) return [{ text: 'A filing that names who takes over.', date: null }, more];
+      if (b.interim) return [{ text: 'A filing that names who gets the job for good.', date: null }, b.others ? { text: 'A new plan or new targets before that. Then the interim one sets the direction already.', date: null } : more];
+      return b.pending ? [{ text: 'A filing with the start date. Until then the old plans stand.', date: null }, { text: 'Somebody else is named. Then the handover is not going to plan.', date: null }] : b.from ? [{ text: `The new ${b.role} starts, planned for ${b.from}.`, date: b.date }, { text: 'The start date moves or somebody else is named. Then the handover is not going to plan.', date: null }] : two(`Listen for what the new ${b.role} puts first.`, b.others ? 'A new plan or new targets. Those would be the first sign of a new direction.' : more.text);
     }
     case 'loss': return two('See whether the loss got smaller or bigger.', 'New borrowing or a sale of part of the business.');
     case 'trouble': case 'new_owner': case 'deal': return two('Look for the cost and the timetable.', 'A new filing with the SEC. Check this page again when there is one.');
@@ -776,7 +768,7 @@ function choose(id: Diagnosis, k: Known, facts: Fact[]): Fact[] {
   return list.filter((f) => cards.includes(f) || (f === chart && (cards.length < SHOWN || f.id === 'sales' || mustShow(f, k) || carries(f))));
 }
 export function pointOf(k: Known, all: Fact[], now: number): Point | null {
-  const facts = all.map((f): Fact => (topJob(f) ? f : { ...f, kind: 'executive', title: 'Change in senior leadership' }));
+  const facts = all.map((f): Fact => (topJob(f) ? f : { ...f, kind: 'unread', points: 1, title: 'Filing on leadership, the board or pay' }));
   const id = diagnose(k, facts, now);
   const top = choose(id, k, facts);
   if (top.length === 0) return null;

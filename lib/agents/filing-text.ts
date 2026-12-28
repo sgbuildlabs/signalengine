@@ -1,3 +1,5 @@
+import { isConditional, isHypothetical } from './text';
+
 /** Pulls the sentence that matters out of a company's own filing, so a reader sees what was said and not just what kind of form it was. */
 
 const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', reg: '', trade: '', copy: '', middot: '•', bull: '•', hellip: '…' };
@@ -35,6 +37,8 @@ export function sentences(text: string): string[] {
   for (const m of text.matchAll(/[.!?]['"”’)]*(?=\s+['"“‘(]?[\p{Lu}\d])/gu)) {
     const end = m.index + m[0].length;
     if (m[0][0] === '.' && ABBREVIATION.test(text.slice(from, m.index + 1))) continue;
+    // "Example! Brands, Inc." is one name.
+    if (m[0][0] === '!' && /^\s+\p{Lu}[\w&]*,? (?:Inc|Corp|Holdings|Group|Ltd|plc)\b/u.test(text.slice(end))) continue;
     out.push(text.slice(from, end).trim());
     from = end;
   }
@@ -66,6 +70,10 @@ const PAY = /salary|bonus|award|compensation|incentive|severance|equity|stock (?
 const JOB = /\b(?:chief (?:[\w&,-]+ ){1,6}?officer|C[EFO]O|president|chair(?:man|woman|person)?|controller|general counsel|treasurer|director)\b|\b(?:from|to|of|on) (?:the|its|our) (?:Company’s )?Board\b(?! of Directors of)/i;
 /** What lawyers add to the news. */
 const RIDER = /^(?:As of the date of|Subject to|Under the|Pursuant to the|In the event)|\bnot (?:yet )?(?:determined|due to)|disagreement/i;
+/** Says that something is not known or not planned. */
+const NO_NEWS = /\bnot (?:yet )?expected to be (?:named|appointed|nominated)|\bno determination\b/i;
+/** Nobody can tell who that is. */
+const PRONOUN = /^(?:He|She|His|Her)\b/;
 /** "Mr. Smith" was introduced by his full name in the sentence that has the news. */
 const SURNAME = /\b(?:Mr|Ms|Mrs|Dr)\. [\p{Lu}][\p{L}’'-]+(?! \p{Lu}[\p{L}.])/u;
 /** A sale, a purchase or a split-off that is done, and what it was. */
@@ -117,7 +125,7 @@ function rank(s: string, code: string): number {
   if (code !== '5.02') return -old;
   const plain = s.replace(TERMS, '');
   // Who, which job, coming or going. Pay comes after that, and riders last.
-  return (MOVE.test(plain) ? (JOB.test(plain) ? 3 : 2) - (PAY.test(plain) ? 1 : 0) - (SURNAME.test(s) ? 0.25 : 0) - old : 0) - (RIDER.test(s) ? 1.5 : 0);
+  return (MOVE.test(plain) && !isHypothetical(plain) ? (JOB.test(plain) ? 3 : 2) - (PAY.test(plain) ? 1 : 0) - (SURNAME.test(s) ? 0.25 : 0) - old : 0) - (RIDER.test(s) ? 1.5 : 0) - (PRONOUN.test(s) ? 1 : 0);
 }
 const TOP_JOBS = [/chief executive|\bCEO\b/i, /chief financial|\bCFO\b/i];
 
@@ -140,12 +148,13 @@ export function itemQuote(text: string, code: string): string | null {
   const show = (s: string) => shorten(withDates(s, text), longest).replace(/([.”])\d$/, '$1');
   for (const said of itemSentences(text, code)) {
     // "At that time, the Board had not yet..." goes on with an old story.
-    const telling = said.filter((s) => (TELLING[code]?.test(s) ?? true) && !RETOLD.test(s) && !/^At (?:that|the) time\b/.test(s));
+    const telling = said.filter((s) => (TELLING[code]?.test(s) ?? true) && !RETOLD.test(s) && !/^At (?:that|the) time\b/.test(s) && !(code === '5.02' && (isConditional(s) || NO_NEWS.test(s))));
     if (telling.length === 0) continue;
     const best = telling.reduce((top, s) => (rank(s, code) > rank(top, code) ? s : top));
     // "In connection with this announcement" needs the sentence that says what was announced.
     const first = /^(?:In connection with|As part of|As a result of) (?:this|these|the foregoing)\b/.test(best)
-      ? said.slice(0, said.indexOf(best)).reverse().find((s) => /\bannounc|\bcommitted to\b|\bapproved an?\b|\bwill (?:close|end|reduce|cut|exit|shut)\b/i.test(s)) ?? said[said.indexOf(best) - 1] : undefined;
+      ? said.slice(0, said.indexOf(best)).reverse().find((s) => /\bannounc|\bcommitted to\b|\bapproved an?\b|\bwill (?:close|end|reduce|cut|exit|shut)\b/i.test(s)) ?? said[said.indexOf(best) - 1] : code === '5.02' && PRONOUN.test(best) ? said[said.indexOf(best) - 1] : undefined;
+    if (code === '5.02' && PRONOUN.test(best) && (!first || PRONOUN.test(first))) continue;
     if (first && !RETOLD.test(first)) return show(first.length + best.length < MAX_QUOTE - 20 ? `${first} ${best}` : first);
     const after = telling.filter((s) => said.indexOf(s) > said.indexOf(best) && (code !== '5.02' || rank(s, code) >= 1.75));
     // Who follows in the same job belongs to who leaves it.

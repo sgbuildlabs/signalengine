@@ -9,7 +9,7 @@ import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
 import { amountIn, lastYear, stillAhead, learn, pointOf, said, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
 import { dealOf } from './explain';
-import { DIED, DISMISSED, leadershipKind, type Leadership, readLeadership, surname } from './leadership';
+import { leadershipKind, type Leadership, readLeadership, surname } from './leadership';
 import { recordFacts } from './records';
 import { type Step, stepsFor } from './steps';
 import { topicPoint } from './topic';
@@ -62,6 +62,8 @@ export interface Fact {
   how?: 'forced' | 'sudden' | 'planned' | null;
   /** Who takes over, when the filing names one. `interim`: only for now. */
   successor?: { name: string; interim: boolean } | null;
+  /** All that the filing proves about who comes and goes. */
+  post?: Leadership;
   /** Growth on a year earlier, in percent, and when: "last quarter". */
   change?: number;
   when?: string;
@@ -213,11 +215,11 @@ const LEADS_FOR = 60;
 const FADES = new Set<FactKind>(['cyber', 'accounts']);
 
 /** What a leadership filing says plainly about how somebody left. */
-function leftCopy(name: string, kind: FactKind, how: Leadership['how'], quote: string): Partial<EventCopy> {
+function leftCopy(name: string, { kind, how, left, conduct }: Leadership): Partial<EventCopy> {
   if (how !== 'forced' && how !== 'sudden') return {};
   const role = kind === 'ceo' ? 'chief executive' : kind === 'cfo' ? 'finance chief' : kind === 'executive' ? 'senior leader' : null;
   if (!role) return {};
-  const did = DIED.test(quote) ? 'has died' : how === 'sudden' ? 'left at once' : DISMISSED.test(quote) ? 'was dismissed' : /violat|misconduct|wrongdoing|breach|cause|investigation/i.test(quote) ? 'left over questions about conduct' : 'was asked to leave';
+  const did = left === 'has died' ? left : how === 'sudden' ? 'left at once' : left === 'was dismissed' || left === 'was removed' ? left : conduct ? 'left over questions about conduct' : 'was asked to leave';
   const at = kind === 'executive' ? `A ${role} at ${name}` : `${possessive(name)} ${role}`;
   return { points: { ceo: 8, cfo: 7 }[kind as string] ?? 6, tone: 'hard', title: `${kind === 'executive' ? 'A' : 'The'} ${role} ${did}`, lead: `${at} ${did}`, follow: `${kind === 'executive' ? 'a' : 'its'} ${role} ${did}` };
 }
@@ -253,8 +255,8 @@ function lateDetail(r: RunRecord, e: EvidenceItem): { filed: boolean; detail: st
 }
 /** The head of a part that the company reports by itself matters more than another vice president. */
 function partLed(r: RunRecord, quote: string): string | null {
-  const names = r.evidence.flatMap((e) => e.parts?.list ?? []).map((p) => p.name).filter((n) => n.length > 2 && !/^(?:Head office|Other|All other|Corporate)\b/i.test(n));
-  return names.find((n) => new RegExp(`(?:Chief Executive(?: Officer)?|CEO|President|Chair\\w*|[Hh]ead)(?:[\\s,—–-]|\\bof\\b|\\bthe\\b)+${escaped(n)}(?![\\p{L}\\d])`, 'u').test(quote)) ?? null;
+  const names = r.evidence.flatMap((e) => e.parts?.list ?? []).map((p) => p.name.replace(/ (?:Global )?(?:Division|Segment)$/, '')).filter((n) => n.length > 2 && !/^(?:Head office|Other|All other|Corporate)\b/i.test(n));
+  return names.find((n) => new RegExp(`(?:Chief Executive(?: Officer)?|CEO|President|Chair\\w*|[Hh]ead)(?:[\\s,—–-]|\\bof\\b|\\bthe\\b)+${escaped(n)}(?![\\p{L}\\d])|(?<![\\p{L}\\d])${escaped(n)} (?:Chief Executive|CEO|President)`, 'u').test(quote)) ?? null;
 }
 function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
   const facts = r.evidence.flatMap((e): Fact[] => {
@@ -275,25 +277,45 @@ function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
     const late = kind === 'late' ? lateDetail(r, e) : null;
     const faded = FADES.has(kind) && age > LEADS_FOR;
     const month = ` in ${monthYear(e.published_at)}`;
+    const away = who?.away ? { title: `The ${kind === 'ceo' ? 'chief executive' : 'finance chief'} went on leave`, lead: `${possessive(name)} ${kind === 'ceo' ? 'chief executive' : 'finance chief'} went on leave`, follow: null } : null;
     const part = kind === 'executive' && e.quote ? partLed(r, e.quote) : null;
-    const copy: EventCopy = { ...base, ...deal, ...(part && { points: 5, title: `Change at the top of ${part}`, lead: `The top of ${part} is changing at ${name}` }), ...(who && leftCopy(name, kind, who.how, e.quote!)), ...(faded && { title: `${base.title}${month}`, lead: `${base.lead}${month}`, follow: `${base.follow}${month}` }) };
+    const copy: EventCopy = { ...base, ...deal, ...(part && { points: 5, title: `Change at the top of ${part}`, lead: `The top of ${part} is changing at ${name}` }), ...(who && leftCopy(name, who)), ...away, ...(faded && { title: `${base.title}${month}`, lead: `${base.lead}${month}`, follow: `${base.follow}${month}` }) };
     if (part && who?.how === 'forced') copy.title = `The head of ${part} was made to leave`;
-    const points = kind === 'pay' || kind === 'unread' ? 1 : late?.filed ? 3 : faded ? 4 : copy.points + (age <= 30 ? 1 : late ? 0 : counted > 90 ? (age > EVENT_DAYS ? -3 : -2) : 0);
-    return [{ id: e.id, kind, ...copy, points, detail: late ? late.detail : kind === 'restructuring' ? planDetail(e, now) : kind === 'unread' && !e.quote ? 'We could not read what changed. Open the filing before you mention it.' : null, quote: e.said?.find((x) => x.about === 'plan_what')?.text ?? e.quote ?? null, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at,
-      ...(who && { how: who.how, successor: who.successor }) }];
+    const points = kind === 'pay' || kind === 'unread' ? 1 : late?.filed ? 3 : faded ? (kind === 'cyber' ? 6 : 4) : copy.points + (age <= 30 ? 1 : late ? 0 : counted > 90 ? (age > EVENT_DAYS ? -3 : -2) : 0);
+    return [{ id: e.id, kind, ...copy, points, detail: late ? late.detail : who?.away ? stillAway(r, e) : kind === 'restructuring' ? planDetail(e, now) : kind === 'unread' && !e.quote ? 'We could not read what changed. Open the filing before you mention it.' : null, quote: e.said?.find((x) => x.about === 'plan_what')?.text ?? e.quote ?? null, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at,
+      ...(who && { how: who.how, successor: who.successor, post: who }) }];
   });
   return withPeople(facts, now);
 }
+/** Someone on leave has the job until a filing says otherwise, and one we could not read may be that filing. */
+function stillAway(r: RunRecord, e: EvidenceItem): string {
+  const later = r.evidence.filter((x) => x.event === '5.02' && x.published_at && x.published_at > e.published_at!);
+  const closed = later.find((x) => !x.quote);
+  return later.some((x) => /\breturn(?:s|ed|ing)? (?:to|from|as)\b/i.test(x.quote ?? '')) ? 'A later filing speaks of a return.' : closed ? `We found no filing that reports a return. We could not read the one from ${day(closed.published_at!)}.` : 'We found no filing that reports a return.';
+}
 /** Two filings on the same job: one says how the old chief left, the other who comes. */
 function withPeople(facts: Fact[], now: number): Fact[] {
-  const leaders = facts.filter((f) => f.kind === 'executive').sort((a, b) => b.date!.localeCompare(a.date!));
+  const newest = (a: Fact, b: Fact) => b.date!.localeCompare(a.date!);
+  const leaders = facts.filter((f) => f.kind === 'executive').sort(newest);
+  const months = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY <= 31;
+  /** Another senior person who goes within a month of this one: then the change is bigger than one job. */
+  const too = (f: Fact) => {
+    const x = f.post?.left ? facts.filter((x) => x !== f && ['ceo', 'cfo', 'executive'].includes(x.kind) && x.post?.left && x.post.holder && f.post?.holder && surname(x.post.holder) !== surname(f.post.holder)
+      && (months(x.date!, f.date!) || (!!x.post.when && !!f.post.when && Math.abs(x.post.when.last - f.post.when.last) / DAY <= 31))).sort(newest)[0] : undefined;
+    return x && `Another senior leader goes too: ${x.post!.holder}, by a filing of ${day(x.date!)}.`;
+  };
   return facts.map((f) => {
-    if (f === leaders[0] && leaders.length > 1 && (now - Date.parse(f.date!)) / DAY <= EVENT_DAYS) return { ...f, detail: `One of ${leaders.length} such filings in the past six months.` };
-    if (f.kind !== 'ceo' && f.kind !== 'cfo') return f;
-    const others = facts.filter((x) => x !== f && x.kind === f.kind && Math.abs(Date.parse(x.date!) - Date.parse(f.date!)) / DAY <= 120);
-    const next = f.successor ?? others.map((x) => x.successor).find((s) => s && !f.quote?.includes(surname(s.name))) ?? null;
-    return { ...f, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next,
-      detail: next ? `${next.name} takes over${next.interim ? ' for now' : ''}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail };
+    if (f.kind === 'executive') {
+      const count = f === leaders[0] && leaders.length > 1 && (now - Date.parse(f.date!)) / DAY <= EVENT_DAYS ? `One of ${leaders.length} such filings in the past six months.` : null;
+      return { ...f, detail: too(f) ?? count ?? f.detail };
+    }
+    if ((f.kind !== 'ceo' && f.kind !== 'cfo') || !f.post || f.post.away) return f;
+    const others = facts.filter((x) => x !== f && x.kind === f.kind && x.post && !x.post.away && Math.abs(Date.parse(x.date!) - Date.parse(f.date!)) / DAY <= 120).sort(newest);
+    const from = f.successor ? f : others.find((x) => x.successor && !f.quote?.includes(surname(x.successor.name)));
+    const next = from?.successor ?? null;
+    const post = from && from !== f ? { ...f.post, arrives: true, successor: next, when: from.post!.when, effect: from.post!.effect, pending: from.post!.pending } : f.post;
+    const detail = [next ? `${next.name} takes over${next.interim ? ' for now' : ''}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
+    return { ...f, post, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next, detail };
   });
 }
 

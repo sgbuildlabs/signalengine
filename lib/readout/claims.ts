@@ -1,7 +1,9 @@
+import { isHypothetical } from '@/lib/agents/text';
 import type { Fact } from './brief';
 import type { Step } from './steps';
 import type { Exhibit } from './exhibit';
 import { allParts, isAll, isShare, partWords } from './explain';
+import { CONDUCT, surname } from './leadership';
 import type { Diagnosis, Known, Sign, Sure } from './point';
 import { DAY, money, wordCount } from './words';
 
@@ -49,7 +51,11 @@ export const toldWhy = (k: Known, text: string) => [k.reason, k.profitWhy].some(
 const UNIT = String.raw`(?! officer)(?!\s*(?:[—–-]|of (?:the |its |our )?[\w& ]+(?:division|segment|unit|business|region)\b))`;
 const ROLE = { ceo: new RegExp(`(?:chief executive(?: officer)?|\\bCEO\\b)${UNIT}`, 'i'), cfo: new RegExp(`(?:chief financial officer|\\bCFO\\b)${UNIT}`, 'i') };
 /** The filing is about the top job itself. An adviser to the chief executive is not the chief executive, nor is the head of a region. */
-export const topJob = (f: Fact): boolean => (f.kind !== 'ceo' && f.kind !== 'cfo') || !f.quote || ROLE[f.kind].test(f.quote.replace(/\b(?:advis[eo]rs?|assistant|deputy|reports?|reporting|counsel(?:or)?|office) (?:to|of) (?:the |its |our )?(?:[\w’']+ ){0,3}?(?:chief (?:executive|financial) officer|CEO|CFO)/gi, ''));
+const UNIT_FIRST = /\bas (?:the |its )?(?!(?:Interim|Acting|Group|Company|Corporation|Firm|Chief|President|Chair\w*|Vice|Senior|Executive)\b)\p{Lu}\p{L}+(?: \p{Lu}\p{L}+){0,3} (?:CEO|CFO|Chief (?:Executive|Financial)(?: Officer)?)/gu;
+/** What a filing says as a fact. What would happen "if", or under a pay plan, proves nothing. */
+const proven = (f: Fact) => sentencesOf(f.quote ?? '').filter((s) => !isHypothetical(s)).join(' ');
+const says = (c: Ctx, title: string, what: RegExp) => c.facts.some((f) => f.title.includes(title) && what.test(proven(f)));
+export const topJob = (f: Fact): boolean => (f.kind !== 'ceo' && f.kind !== 'cfo') || !f.quote || ROLE[f.kind].test(proven(f).replace(UNIT_FIRST, '').replace(/\b(?:advis[eo]rs?|assistant|deputy|reports?|reporting|counsel(?:or)?|office) (?:to|of) (?:the |its |our )?(?:[\w’']+ ){0,3}?(?:chief (?:executive|financial) officer|CEO|CFO)/gi, ''));
 
 // ---------- The rules ----------
 const ABOUT_PROFIT = new Set<Diagnosis>(['thin', 'profit']);
@@ -95,7 +101,19 @@ export const CLAIMS: Claim[] = [
   { id: 'more customers', says: /\b(?:takes on|won|wins?|gained) (?:more |new )?customers|\bnew visitors\b/i, holds: moreVisits },
   { id: 'signed work', says: /signed work still to be delivered/i, holds: (k) => ordersMatter(k) },
   { id: 'a chief who leaves', says: /(?:chief executive|finance chief) (?:resign|retire|is re|is stepping|stepped|was |has died)/i, holds: (k) => !!k.boss?.left },
-  { id: 'the new chief', says: /\b(?:the|a) new (?:chief executive|finance chief|person)\b/i, holds: (k) => !!k.boss?.arrives },
+  { id: 'the new chief', says: /\b(?:the|a) new (?:chief executive|finance chief|person)\b/i, holds: (k) => !!k.boss?.arrives && !k.boss.interim },
+  { id: 'somebody had to go', says: /^(?:The|A) .+ (?:was dismissed|was removed|was made to leave|was asked to leave|left over questions about conduct)$/, holds: (_k, c, m) => says(c, m[0], /conduct$/.test(m[0]) ? CONDUCT : /\b(?:terminated|dismissed|removed|ousted)\b|\b(?:asked|required|request)\b/) },
+  { id: 'a change at the top', says: /^Change (?:involving the (?:chief executive|finance chief)|in senior leadership|at the top of .+)$/, holds: (_k, c, m) => c.facts.some((f) => f.title === m[0] && topJob(f) && /appoint|elect|nam(?:ed|ing)|succe|promot|join|becom|assum|begins|serve|resign|retir|step|depart|leav|left|ceas|transition|separat|terminat|remov|dismiss|died|passed|no longer/i.test(proven(f))) },
+  { id: 'who takes over', says: /^(.+?) (?:takes|is to take) over( for now)?/, holds: (k, c, m) => {
+    if (k.boss?.name === m[1] && k.boss.interim !== !!m[2]) return false;
+    const has = new RegExp(`${surname(m[1])}[^.;]{0,20}\\b(?:currently|presently|already)\\b[^.;]{0,60}chief (executive|financial) officer[^.;]{0,20}\\bas\\b[^.;]{0,120}chief \\1 officer`, 'i');
+    return !c.facts.some((f) => has.test(f.quote ?? ''));
+  } },
+  { id: 'the start date', says: /\bgets an? (?:new|interim) .+ on (\w+ \d{1,2})\b|\bplanned for (\w+ \d{1,2})\b|\buntil (\w+ \d{1,2})\b/, holds: (k, c, m) => {
+    // The last day of the old one, or of another job, is not the first day of the new one.
+    const on = c.facts.flatMap((f) => (f.kind === 'ceo' || f.kind === 'cfo' ? sentencesOf(f.quote ?? '') : [])).flatMap((s) => { const i = s.indexOf(m[1] ?? m[2] ?? m[3]); return i < 0 ? [] : [[s.slice(0, i), s.slice(i)]]; });
+    return !k.boss?.arrives || on.length === 0 || on.some(([before, after]) => !/^\w+ \d+, \d+ until\b/.test(after) && !/\buntil $|\b(?:ceas\w+|resign\w*|retir\w*|step\w* down)\b[^;]*$/.test(before.slice(-120)));
+  } },
   { id: 'still in the job', says: /\bcurrent (?:chief executive|finance chief) until\b|\bplanned for\b/i, holds: (k, c) => !k.boss?.date || !c.day || !c.at.startsWith('step') || Date.parse(k.boss.date) > c.day },
   { id: 'conduct', says: /over conduct violations/i, holds: (_k, c) => c.facts.some((f) => (f.kind === 'ceo' || f.kind === 'cfo') && CONDUCT.test(f.quote ?? '')) },
   { id: 'on hold now', says: /\bon hold until this\b|\bhard moment\b/i, holds: never },
@@ -114,7 +132,7 @@ export const CLAIMS: Claim[] = [
   { id: 'a sales level tests it', says: /^Sales for a (?:quarter|year) (?:pass|drop below)/, holds: (k, c) => ['shrink', 'steady', 'profit', 'lag'].includes(c.id) && !!k.sales && Math.abs(k.sales.change) < (k.sales.change < 0 ? 100 : 5) && !k.oddYearAgo },
   { id: 'guesses at what is usual', says: /\b(?:usually|often|typically|normally)\b/i, holds: never },
 ];
-export const CONDUCT = /violat\w+ of [^.;]{0,60}(?:code|polic)|misconduct|code of (?:business )?conduct/i;
+export { CONDUCT };
 
 export interface Violation { rule: string; at: string; text: string }
 /** The stop in "U.S.", "John J." and "Bros." ends no sentence. */
@@ -131,7 +149,7 @@ export const keep = (text: string | null, k: Known, c: Ctx): string | null => (t
 // ---------- The whole page ----------
 export interface Page { headline: string; summary: string; changes: Fact[]; exhibit: Exhibit | null; steps: Step[]; signs: Sign[]; sure: Sure | null }
 /** What a reader has to see without looking for it. */
-export const mustShow = (f: Fact, k: Known) => f.points > 0 && topJob(f) && (['ceo', 'cfo', 'loss', 'late', 'bankruptcy', 'accounts'].includes(f.kind) || (f.id === 'profit' && (k.profit?.change ?? 0) <= -20));
+export const mustShow = (f: Fact, k: Known) => f.points > 0 && topJob(f) && (['ceo', 'cfo', 'loss', 'late', 'bankruptcy', 'accounts', 'cyber'].includes(f.kind) || (f.id === 'profit' && (k.profit?.change ?? 0) <= -20));
 
 export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, day?: number): Violation[] {
   const out: Violation[] = [];

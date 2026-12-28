@@ -25,7 +25,15 @@ const REASONS = ['Sales changed, driven by higher prices.', 'Sales changed, driv
 const PROFIT = ['Operating profit fell, due to higher wages.', 'Operating profit rose, driven by a goodwill impairment a year ago.', 'Operating profit rose, driven by lower freight costs.', 'Operating profit fell, due to a restructuring charge.'];
 const COMPARABLE = ['Comparable sales increased 2.1%.', 'Comparable sales decreased 4%.', 'Organic sales grew 3%.', 'Excluding fuel, sales increased 0.5%.', 'On a pro forma basis, revenue was consistent with the prior year.'];
 const BOSSES = ['On December 1, 2026, the Board appointed Jane Roe as Chief Executive Officer, effective January 1, 2027.', 'On December 1, 2026, John Doe, Chief Executive Officer, resigned due to violations of the Code of Conduct.', 'On December 1, 2026, John Doe notified the Company that he will retire as Chief Financial Officer, effective March 31, 2027.',
-  'On December 1, 2026, Jane Roe was appointed Chief Financial Officer, effective immediately.', 'On December 1, 2026, John Doe, Special Advisor to the Chief Executive Officer, notified the Company of his intention to retire, effective December 31, 2026.', 'On December 1, 2026, John Doe, Chief Financial Officer, resigned effective immediately.'];
+  'On December 1, 2026, Jane Roe was appointed Chief Financial Officer, effective immediately.', 'On December 1, 2026, John Doe, Special Advisor to the Chief Executive Officer, notified the Company of his intention to retire, effective December 31, 2026.', 'On December 1, 2026, John Doe, Chief Financial Officer, resigned effective immediately.',
+  // What would happen, two jobs with two dates, a last day beside a first one, a unit, somebody already in the job, leave, the board.
+  'If Mr. Doe’s service as Chief Executive Officer is terminated in an Involuntary Termination, any PSUs will be deemed earned.', 'Upon the retirement of the CEO, the Company may provide office support for three years.', 'Upon a termination for any reason, other than for cause, the participant will receive pro-rata vesting.',
+  'On December 1, 2026, the Board elected Jane Roe as President and Chief Operating Officer, effective January 1, 2027 until February 9, 2027, and as President and Chief Executive Officer, effective as of February 10, 2027.',
+  'The Board appointed Jane Roe as Chief Financial Officer of the Company, effective as of February 3, 2027. Ms. Roe will succeed John Doe, who will cease to serve as Chief Financial Officer effective as of February 2, 2027.',
+  'On December 1, 2026, Jane Roe was appointed Interim Chief Financial Officer, effective immediately.', 'John Doe resigned from his position as Burger Barn CEO and all other positions with the Company effective December 1, 2026.',
+  'The Board appointed Jane Roe, currently the Company’s Chief Financial Officer, as the Company’s Chief Operating Officer & Chief Financial Officer, effective as of December 1, 2026.',
+  'John Doe, Chief Financial Officer of the Company, would retire from his role as Chief Financial Officer in February 2027. The Company expects that Jane Roe will serve as Chief Financial Officer upon Mr. Doe’s retirement.',
+  'On December 1, 2026, the Company announced that John Doe, Chief Executive Officer, will take a temporary medical leave from his role.', 'He was also appointed to serve as a member of the Audit Committee of the Board, effective January 1, 2027.', 'John Doe will step down as Executive Chair of the Board, effective December 31, 2026.'];
 
 /** A company as odd as the records allow: missing figures, losses, gains, parts that move apart, releases that were not read. */
 function made(seed: number): RunRecord {
@@ -55,7 +63,7 @@ function made(seed: number): RunRecord {
   if (d.chance(0.15)) said.push({ about: 'outlook', text: d.pick(['For the fourth quarter, we expect revenue of $2 billion.', 'We expect operating margin of 20 percent of revenue.', 'We expect more headcount reductions.']) });
   if (d.chance(0.85)) evidence.push(doc({ id: 'release', event: '2.02', title: 'Acme: Quarterly results (8-K item 2.02)', url: 'https://www.sec.gov/r', published_at: '2026-10-20', ...(d.chance(0.7) && { opened: d.chance(0.7) }), said, ...(d.chance(0.15) && { traffic: { visits: d.between(-5, 5), spend: d.between(-3, 6) } }),
     ...(d.chance(0.7) && { results_dates: ['2026-10-20', '2026-07-21', '2026-04-21', d.pick(['2026-01-20', '2025-12-10']), '2025-10-21'] }) }));
-  if (d.chance(0.35)) { const quote = d.pick(BOSSES); evidence.push(doc({ id: 'boss', event: '5.02', url: 'https://www.sec.gov/b', published_at: '2026-12-02', quote })); }
+  if (d.chance(0.35)) { const quote = d.pick(BOSSES); evidence.push(doc({ id: 'boss', event: '5.02', url: 'https://www.sec.gov/b', published_at: '2026-12-02', quote })); if (d.chance(0.3)) evidence.push(doc({ id: 'boss2', event: '5.02', url: 'https://www.sec.gov/b2', published_at: '2026-11-20', quote: d.pick(BOSSES) })); }
   if (d.chance(0.12)) evidence.push(doc({ id: 'plan', event: '2.05', url: 'https://www.sec.gov/p', published_at: '2026-10-22', quote: d.pick(['The Company will close its Riverton plant in 2028.', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.']) }));
   if (d.chance(0.12)) evidence.push(doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: d.pick(['On August 14, 2026, the Company completed its acquisition of Brightline Software, Inc.', 'On August 14, 2026, the Company completed the spin-off of Lakes Corp.']) }));
   if (d.chance(0.06)) evidence.push(doc({ id: 'cyber', event: '1.05', url: 'https://www.sec.gov/c', published_at: d.pick(['2026-12-01', '2026-07-20']), quote: 'The Company identified unauthorized activity in its systems.' }));
@@ -108,7 +116,7 @@ const sales = (change: number, more: object = {}) => ({ sales: { ...nothing.sale
 const field = (own: number, median: number) => ({ ...sales(own), peers: { own, median, weighted: median, of: 24, group: 'mills', date: '2026-09-30' }, compared: { own, until: '2026-09-30' } });
 const profit = (value: number, prior: number, more: object = {}) => ({ kind: 'operating_profit' as const, value, prior, change: value > 0 && prior > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', ...more });
 const split = (...list: Array<[string, number, number]>) => ({ sales: { ...nothing.sales!, value: list.reduce((n, x) => n + x[1], 0) * 1e6, prior: list.reduce((n, x) => n + x[2], 0) * 1e6 }, parts: { by: 'segment' as const, period: 'quarter' as const, end: '2026-09-30', currency: 'USD', total: list.reduce((n, x) => n + x[1], 0) * 1e6, before: list.reduce((n, x) => n + x[2], 0) * 1e6, list: list.map(([name, v, p]) => ({ name, value: v * 1e6, prior: p * 1e6 })) } });
-const boss = { role: 'chief executive' as const, from: null, date: null, pending: false, near: true, how: null, arrives: false, name: null, left: null };
+const boss = { role: 'chief executive' as const, from: null, date: null, pending: false, near: true, how: null, arrives: false, name: null, left: null, interim: false, holder: null, others: 0 };
 const why = { text: 'higher prices', where: false, whole: true };
 const fact = (kind: Fact['kind'], more: Partial<Fact> = {}): Fact => ({ id: kind, kind, tone: 'ask', points: 5, title: kind, detail: null, quote: null, soWhat: null, source: 'SEC filing', url: '', date: null, published: null, ...more }) as unknown as Fact;
 
@@ -144,6 +152,10 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'signed work': ['Signed work still to be delivered is $5M, up 60% in a year.', { backlog: { value: 5e6, change: 60 } }, { backlog: { value: 200e6, change: 60 } }],
   'a chief who leaves': ['Acme’s chief executive resigned', { boss }, { boss: { ...boss, left: 'resigned' } }],
   'the new chief': ['Someone who reports to the new chief executive.', { boss }, { boss: { ...boss, arrives: true } }],
+  'somebody had to go': ['The chief executive was dismissed', {}, {}, { facts: [fact('ceo', { title: 'The chief executive was dismissed', quote: 'If Mr. Roe’s service as Chief Executive Officer is terminated, any PSUs will vest.' })] }, { facts: [fact('ceo', { title: 'The chief executive was dismissed', quote: 'The Board terminated Mr. Roe as Chief Executive Officer.' })] }],
+  'a change at the top': ['Change involving the chief executive', {}, {}, { facts: [fact('ceo', { title: 'Change involving the chief executive', quote: 'Mr. Roe resigned as Burger Barn CEO.' })] }, { facts: [fact('ceo', { title: 'Change involving the chief executive', quote: 'Mr. Roe resigned as Chief Executive Officer.' })] }],
+  'who takes over': ['Jane Doe takes over.', { boss: { ...boss, name: 'Jane Doe', interim: true } }, { boss: { ...boss, name: 'Jane Doe' } }],
+  'the start date': ['The new finance chief starts, planned for February 2.', { boss: { ...boss, arrives: true } }, { boss: { ...boss, arrives: true } }, { facts: [fact('cfo', { quote: 'Ms. Roe will cease to serve as Chief Financial Officer effective as of February 2, 2027.' })] }, { facts: [fact('cfo', { quote: 'Ms. Doe will serve as Chief Financial Officer effective as of February 2, 2027.' })] }],
   'still in the job': ['The current chief executive until January 1.', { boss: { ...boss, date: '2027-01-01' } }, { boss: { ...boss, date: '2027-02-01' } }],
   conduct: ['Acme’s chief executive resigned over conduct violations', { boss: { ...boss, left: 'resigned' } }, { boss: { ...boss, left: 'resigned' } }, {}, { facts: [fact('ceo', { quote: 'He resigned due to violations of the Code of Conduct.' })] }],
   'on hold now': ['Normal plans are on hold until this is dealt with.', {}, null],
@@ -199,4 +211,9 @@ test('an adviser to the chief executive is not the chief executive, and neither 
 
 test('the stop of an abbreviation ends no sentence', () => {
   assert.deepEqual(sentencesOf('Net profit fell 68%. Express U.S. Domestic brought in $1.32B. John J. Morris takes over from St. Clair.'), ['Net profit fell 68%.', 'Express U.S. Domestic brought in $1.32B.', 'John J. Morris takes over from St. Clair.']);
+});
+
+test('somebody already in the job is not said to take it over', () => {
+  const quote = 'The Board appointed Jane Doe, currently the Company’s Chief Financial Officer, as the Company’s Chief Operating Officer & Chief Financial Officer.';
+  assert.ok(broken('Jane Doe takes over.', nothing, { id: 'grow', facts: [fact('cfo', { quote })], at: 'card' }).includes('who takes over'));
 });

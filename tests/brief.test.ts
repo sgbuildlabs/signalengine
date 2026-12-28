@@ -83,7 +83,7 @@ test('leadership filings are told apart by whose job it is', () => {
   assert.equal(kind('The Committee approved retention awards for the Chief Executive Officer.'), 'pay');
   assert.equal(kind('Jane Doe was appointed Chief Accounting Officer.'), 'finance_role');
   assert.equal(kind('Jane Doe was appointed Chief Operating Officer.'), 'executive');
-  assert.equal(leadershipKind(undefined), 'executive');
+  assert.equal(leadershipKind(undefined), 'unread');
 });
 
 test('a claim about size is only made when the size is known', () => {
@@ -498,11 +498,12 @@ test('only the newest release speaks for the company', () => {
 
 test('when a new boss starts is read from the date, and never guessed', () => {
   const now = Date.parse('2026-12-28');
-  assert.equal(handover('Ms. Doe will begin as Chief Executive Officer on, January 1, 2027.', now).from, 'January 1');
-  assert.equal(handover('to succeed John Roe following its first-quarter 2027 financial reporting', now).from, 'its first quarter 2027 results');
-  assert.deepEqual(handover('Jane Doe will become Chief Financial Officer, effective as of the Effective Date.', now), { from: null, date: null, pending: true, near: false });
-  assert.deepEqual(handover('Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.', now), { from: null, date: null, pending: false, near: true });
-  assert.equal(handover('following the third-quarter 2026 results', now).from, null, 'those are out');
+  const when = (quote: string) => handover(readLeadership(quote, { published: '2026-12-01' }), now, '2026-12-01');
+  assert.equal(when('Ms. Doe will begin as Chief Executive Officer on, January 1, 2027.').from, 'January 1');
+  assert.equal(when('Jane Doe will succeed John Roe as Chief Financial Officer, following its first-quarter 2027 financial reporting.').from, 'its first quarter 2027 results');
+  assert.deepEqual(when('Jane Doe will become Chief Financial Officer, effective as of the Effective Date.'), { from: null, date: null, pending: true, near: true });
+  assert.deepEqual(when('Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.'), { from: null, date: null, pending: false, near: true });
+  assert.equal(when('Jane Doe will succeed John Roe as Chief Financial Officer, following the third-quarter 2026 results.').from, null, 'those are out');
 });
 
 test('where sales fell is a place or nothing', () => {
@@ -623,11 +624,11 @@ test('a leadership filing is read past dots, pay and other people’s titles', (
     ['ceo', 'The Board has not determined any changes to Mr. Roe’s compensation in connection with his appointment as Chief Executive Officer.'],
     ['ceo', 'The Board appointed the Company’s President, John J. Roe, Jr., to succeed Mr. Poe as President and CEO, effective as of the Transition Date.'],
     ['executive', 'Jane Doe, Executive Vice President, Special Advisor to the Chief Executive Officer, notified the Company of her intention to retire, effective December 31, 2026.'],
-    ['executive', 'Jane Doe, Assistant to the CEO, will retire on January 5, 2027.'],
+    ['unread', 'Jane Doe, Assistant to the CEO, will retire on January 5, 2027.'],
     ['executive', 'The Deputy Chief Executive Officer will retire on January 5, 2027.'],
-    ['executive', 'Under the Separation Agreement, Mr. Roe will continue to receive his current base salary through the Separation Date.'],
-    ['executive', 'Mr. Roe’s separation will be treated as a “Qualifying Termination” for purposes of the Executive Severance Plan.'],
-    ['executive', 'The Chief Executive Officer announced that Jane Doe will retire on January 5, 2027.'],
+    ['pay', 'Under the Separation Agreement, Mr. Roe will continue to receive his current base salary through the Separation Date.'],
+    ['pay', 'Mr. Roe’s separation will be treated as a “Qualifying Termination” for purposes of the Executive Severance Plan.'],
+    ['unread', 'The Chief Executive Officer announced that Jane Doe will retire on January 5, 2027.'],
     ['board', 'John Roe, Chief Executive Officer of the Company, will retire from the Board on January 5, 2027.'],
     ['pay', 'The Committee approved the Executive Severance Plan, which will govern all future separations of its executive officers.'],
   ];
@@ -674,9 +675,9 @@ test('the head of a reported part is named, and a dismissal weighs more', () => 
 });
 
 test('a serious event stops leading after 60 days and then carries its month', () => {
-  for (const code of ['1.05', '4.02']) {
+  for (const [code, most] of [['1.05', 6], ['4.02', 4]] as const) {
     const [fresh, old] = ['2026-12-01', '2026-10-01'].map((d) => factsOf([event(code, d)]).of(EVENT_KINDS[code])!);
-    assert.ok(fresh.points >= 8 && old.points <= 4);
+    assert.ok(fresh.points >= 8 && old.points <= most);
     assert.match(old.title, / in October 2026$/);
   }
 });
@@ -782,4 +783,48 @@ test('when the chart stands for a card, the next important fact takes its place'
   });
   assert.equal(b.exhibit?.stands, 'sales');
   assert.deepEqual(shownFacts(b).map((f) => f.id).sort(), ['e5.022026-12-01', 'net', 'profit']);
+});
+
+const reading = (quote: string, published = '2026-12-01') => readLeadership(quote, { name: 'Acme', legalName: 'ACME, INC.', published });
+test('what would happen, and what a pay plan says, is no change of people', () => {
+  for (const quote of ['If Mr. Roe resigns other than for good reason or is terminated for cause, all unvested PSUs will be forfeited.',
+    'If Mr. Roe’s service as Chief Executive Officer is terminated following a Change in Control, any PSUs shall be deemed earned.',
+    'Upon the retirement of the CEO, Acme may continue to provide office support for three years.',
+    'Further, upon a termination for any reason, other than for cause, the participant will receive pro-rata vesting.',
+    'In the event of a termination by the Company without cause, the Performance Option will vest.', 'Mr. Roe is not expected to be named to any committee of the Board.']) {
+    const read = reading(quote);
+    assert.ok(['pay', 'unread'].includes(read.kind) && !read.how && !read.left && !read.conduct, quote);
+    const b = factsOf([event('5.02', '2026-12-01', quote)]);
+    assert.ok([...b.changes, ...b.more].every((f) => f.quote !== quote || (f.points <= 1 && !/Change|left|dismissed|conduct/.test(f.title))), quote);
+  }
+});
+
+test('the start date is that of the new person in that office', () => {
+  const from = (quote: string) => { const r = reading(quote); return [r.kind, r.successor?.name, handover(r, Date.parse('2026-12-20'), '2026-12-01').from]; };
+  assert.deepEqual(from('On December 1, 2026, the Board elected Jane Q. Doe as President and Chief Operating Officer of Acme, effective January 1, 2027 until February 9, 2027, and as President and Chief Executive Officer, effective as of February 10, 2027.'), ['ceo', 'Jane Q. Doe', 'February 10']);
+  assert.deepEqual(from('The Board appointed Jane Doe as Chief Financial Officer of the Company, effective as of February 3, 2027. Ms. Doe will succeed Ann Roe, who will cease to serve as Chief Financial Officer effective as of February 2, 2027.'), ['cfo', 'Jane Doe', 'February 3']);
+  assert.deepEqual(from('John Roe, Chief Financial Officer of the Company, would retire from his role as Chief Financial Officer in February 2027. The Company expects that Jane Doe will serve as Chief Financial Officer upon Mr. Roe’s retirement.'), ['cfo', 'Jane Doe', 'February 2027']);
+  assert.deepEqual(from('Effective January 4, 2027, Jane Doe will join Acme as Executive Vice President and Chief Financial Officer of Acme, Inc.'), ['cfo', 'Jane Doe', 'January 4']);
+});
+
+test('the office is that of the whole company, and somebody already in it takes nothing over', () => {
+  assert.equal(reading('John Roe resigned from his position as Burger Barn CEO and all other positions with the Company effective September 1, 2026.').kind, 'executive');
+  assert.equal(reading('The Board appointed Jane Doe, currently Acme’s Chief Financial Officer, as Acme’s Chief Operating Officer & Chief Financial Officer, effective as of December 1, 2026.').kind, 'executive');
+  for (const quote of ['John Roe, a member of the Company’s Board of Directors, notified the Company that he will not stand for re-election.', 'The Board has elected Jane Doe to succeed Mr. Roe as Lead Independent Director.',
+    'He was also appointed to serve as a member of the Audit and Risk Committee of the Board, effective January 1, 2027.']) assert.ok(['board', 'unread'].includes(reading(quote).kind), quote);
+  assert.equal(reading('John Roe will step down as Executive Chair of the Board, effective December 31, 2026.').kind, 'executive');
+});
+
+test('leave is not a departure, and a later filing we could not read is mentioned', () => {
+  const quote = 'On December 1, 2026, Acme announced that John Roe, Chair, President and Chief Executive Officer, will take a temporary medical leave from his role.';
+  const { changes, more } = factsOf([event('5.02', '2026-12-01', quote), { ...event('5.02', '2026-12-10'), quote: undefined }]);
+  const f = [...changes, ...more].find((x) => x.kind === 'ceo')!;
+  assert.equal(f.title, 'The chief executive went on leave');
+  assert.match(f.detail!, /We found no filing that reports a return\. We could not read the one from Dec 10/);
+});
+
+test('a second senior departure stands on the card of the first', () => {
+  const both = factsOf([event('5.02', '2026-12-01', 'John Roe, Chief Financial Officer of the Company, announced he was retiring from the Company effective December 31, 2026.'),
+    event('5.02', '2026-10-16', 'Ann Lee, Senior Executive Vice President and General Counsel, will retire from the Company effective December 31, 2026.')]);
+  assert.match(both.of('cfo')!.detail!, /Another senior leader goes too: Ann Lee, by a filing of Oct 16/);
 });

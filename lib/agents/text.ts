@@ -77,3 +77,12 @@ export function aboutTarget(name: string, company: boolean, texts: string[]): bo
   const ordinary = !/[\s,&-]/.test(coreName(name)) && hits.some((h) => h.some((x) => x.lower));
   return hits.map((h) => h.some((x) => !x.lower && (!ordinary || x.cue)));
 }
+
+/** "If Mr. Roe resigns", "upon a termination": what would happen, not what did. */
+const CONDITION = new RegExp([String.raw`\b(?:if|unless|in the event|in case of|other than for|for any reason|regardless of)\b`, String.raw`\bupon (?:an?|any|such) (?:\w+ ){0,3}(?:termination|retirement|resignation|departure|separation|death|change)\b`,
+  String.raw`^(?:\w+, )?upon (?:the |his |her |their )?(?:termination|retirement|resignation|departure|separation|death)\b`].join('|'), 'i');
+/** What a pay plan says about people who leave. */
+const PLAN_TERMS = /\b(?:(?:qualifying|covered|involuntary|constructive) termination|vest(?:s|ed|ing)?|unvested|awards?|(?:stock|share|performance) options?|options|[PR]SUs?|forfeit\w*|clawback|tranche|participants?|good reason|(?:severance|retirement|termination) (?:benefits|provisions)|payments and benefits|terms (?:and conditions )?of)\b/i;
+export const isConditional = (sentence: string) => CONDITION.test(sentence);
+/** Nobody comes or goes in such a sentence, whatever its verbs. */
+export const isHypothetical = (sentence: string) => isConditional(sentence) || PLAN_TERMS.test(sentence);

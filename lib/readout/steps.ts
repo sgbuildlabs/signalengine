@@ -187,6 +187,14 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
   new_boss: (k) => {
     const b = k.boss!;
     const change = `a change of ${b.role}`;
+    if (!b.arrives && (b.from || b.pending)) return {
+      who: `${b.holder ? `${b.holder}, the ${b.role}` : `The current ${b.role}`}${b.from ? ` until ${b.from}` : ''}. We read no name for a successor.`,
+      say: `“Is ${AREA} something to settle before the ${b.role} leaves, or a matter for the next one?”`, stop: 'you are told to wait. Ask for a date, and come back then.',
+      buy: 'Ask who will stand behind the promises made to you.', write: 'Anything you were only told.',
+      find: 'Who is to take over, and when.', careful: 'Do not expect a new direction before there is a new name.',
+      ask: `“What should this team finish before the ${b.role} leaves?”`, avoid: 'Do not guess who gets the job.',
+      wonder: 'Who takes over, and what will that person change?',
+    };
     if (!b.arrives) return {
       who: `Someone in the ${b.role}’s office. We read no name for a successor.`,
       say: `“With ${change}, who decides about ${AREA} for now?”`, stop: 'nobody can decide yet. Ask for a date, and come back then.',
@@ -196,13 +204,21 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       wonder: 'Who takes over, and what will that person change?',
     };
     const ahead_ = b.from || b.pending;
+    if (b.interim) return {
+      who: b.from ? `The current ${b.role} until ${b.from}. After that, the interim one’s team.` : `Someone who reports to the interim ${b.role}.`,
+      say: `“Can ${AREA} be decided under the interim ${b.role}, or does it wait for a permanent one?”`, stop: 'you are told to wait. Ask for a date, and come back then.',
+      buy: 'Ask if promises made to you will still stand under a permanent successor.', write: 'Anything you were only told.',
+      find: 'Who gets the job for good, and when.', careful: 'Do not expect a new direction before there is a permanent name.',
+      ask: `“Which decisions of this team wait until there is a permanent ${b.role}?”`, avoid: 'Do not guess who gets the job.',
+      wonder: 'Who gets the job for good, and what will that person change?',
+    };
     return {
       who: b.from ? `The current ${b.role} until ${b.from}. After that, the new one’s team.` : b.pending ? `The team of the current ${b.role}. Ask when the handover is; we could not read the date.` : `Someone who reports to the new ${b.role}.`,
       say: ahead_ ? `“With ${change}${b.from ? ` planned for ${b.from}` : ''}, is ${AREA} something to settle now or to bring to the new person?”` : `“Has the new ${b.role} changed what matters in ${AREA}?”`,
       stop: 'you are told to wait. Ask for a date, and come back then.',
       buy: 'Ask if promises made to you still stand under the new person.', write: 'Anything you were only told.',
       find: `What the new ${b.role} did in the last job.`, careful: 'Do not expect a new direction right away.',
-      ask: ahead_ ? `“What should this team finish before the new ${b.role} starts?”` : `“What has the new ${b.role} asked this team for so far?”`, avoid: 'Do not open with why the last one left.',
+      ask: ahead_ ? `“What should this team finish before the new ${b.role} starts?”` : `“What has the new ${b.role} asked this team for so far?”`, avoid: ahead_ ? 'Do not open with why the current one goes.' : 'Do not open with why the last one left.',
       wonder: 'What will the new person stop?',
     };
   },

@@ -93,3 +93,13 @@ test('a finished sale or split is quoted before what the business once was', () 
 test('a plan is quoted by its size, not by savings told before', () => {
   assert.match(item('2.05', 'The Company has previously communicated that it is pursuing $2 billion in cost savings.', 'The Company will close 40 stores and expects charges of $90 million.')!, /^The Company will close 40 stores/);
 });
+
+test('a leadership filing is quoted for what happened, not for what would happen or for a pronoun', () => {
+  const item = (...p: string[]) => itemQuote(htmlToText(filing('5.02', p.map((x) => `<p>${x}</p>`).join(''))), '5.02');
+  const news = 'On December 1, 2026, Example Corp appointed Jane Doe as Executive Vice President, Merchandising.';
+  assert.ok(item('If Mr. Roe resigns as Chief Executive Officer or is terminated for cause, all awards will be forfeited.', news)?.startsWith(news));
+  assert.equal(item('In the event of a termination of the Chief Executive Officer without cause, the options will vest.'), null);
+  assert.equal(item('Mr. Roe is not expected to be named to any committee of the Board.'), null);
+  assert.doesNotMatch(item('On December 1, 2026, the Board elected John Roe as a director.', 'He was also appointed to serve as a member of the Audit Committee of the Board, effective January 1, 2027.') ?? '', /^He /);
+  assert.match(item('On December 1, 2026, John Roe, an officer of Example! Brands, Inc., resigned from his position as Burger Barn CEO.')!, /^On December 1/);
+});
