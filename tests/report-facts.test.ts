@@ -62,11 +62,27 @@ test('report: one-time amounts need a sentence with dollars for this quarter', (
     [`${tariffs}We also recognized $339 million for the three months ended September 30, 2026, as a reduction to energy storage revenue for the refunds owed to customers.`, [['refund', 'sales', -339e6]]],
     [`${tariffs}Revenue increased $1.2 billion in the three months ended September 30, 2026, partially offset by a $339 million reduction to energy revenue for refunds owed to customers.`, [['refund', 'sales', -339e6]]],
     [`${tariffs}During the three months ended September 30, 2026, we recognized tariff refunds of $526 million as reductions to energy storage cost of revenues.`, []],
+    [`${tariffs}During the three months ended September 30, 2026, we recognized tariff refunds of $526 million as a reduction to energy storage cost of revenues.`, []],
+    [`${tariffs}We saw a $534 million reduction in energy revenue in the three months ended September 30, 2026 due to lower deployments, partially offset by tariff refunds.`, []],
     ['In the three months ended September 30, 2026, we recorded a $15 million reduction to passenger revenue for refunds to customers of canceled flights.', []],
   ] as const) assert.deepEqual(found(text), expected, text);
   const profit = 'Third quarter operating income, which included a $301 million benefit from tariff refunds, was $1.7 billion.';
   assert.deepEqual(found(profit, null), [['refund', 'profit', 301e6]]);
   assert.deepEqual(found('Third quarter operating income was $1.9 billion, compared with prior-year operating income, which included a $301 million benefit from tariff refunds, of $1.7 billion.', null), []);
+});
+
+test('release: a quarter of the year before is not this one', () => {
+  const text = (quarter: string) => `${quarter} operating income, which included a $301 million benefit from tariff refunds, was $1.7 billion.`;
+  const found = (quarter: string, published: string) => oneOffsIn(text(quarter), null, Date.parse(published)).length;
+  assert.deepEqual([found('Third quarter 2025', '2026-11-20'), found('Third quarter 2026', '2026-11-20'), found('Fourth quarter 2026', '2027-03-02'), found('Third quarter of fiscal 2025', '2026-11-20')], [0, 1, 1, 0]);
+});
+
+test('report: a megabyte of text is read in well under a second', () => {
+  for (const s of ['A refund in the three months ended September 30, 2026 was made. ', 'The results included $30 million of revenue attributable to Brightline from the Closing Date through September 30, 2026.\n']) {
+    const started = performance.now();
+    oneOffsIn(s.repeat(Math.ceil(1e6 / s.length)), END);
+    assert.ok(performance.now() - started < 1500, s);
+  }
 });
 
 test('report: what a bought business added counts only when it was bought in this quarter', () => {

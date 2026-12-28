@@ -72,14 +72,16 @@ function byQuarter(points: HistoryPoint[], opts: { title: string; note: string; 
 }
 
 /** A point is worked out, so only its own page can have a chart. `summary` is the line above it, which it must not repeat. */
-export function exhibitOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string): Exhibit | null {
+export function exhibitOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string, /** The page has one card, so the chart replaces nothing. */ alone = false): Exhibit | null {
   const x = chartOf(r, id, k, facts, summary);
   const hidden = x && facts.find((f) => f.id === x.stands);
-  if (!x || !hidden) return x;
+  if (!x || !hidden || alone) return x;
   // The card it replaces may hold a warning. It moves under the title.
   const middle = hidden.kind === 'peers' && k.peers ? `The middle one of ${k.peers.of} other ${k.peers.group} ${grew(k.peers.median)}.` : null;
   const slowing = / ((?:A year ago it was growing|The quarter before, it grew) .*)$/.exec(hidden.detail ?? '')?.[1];
-  const extra = [middle, slowing, hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t));
+  const market = hidden.kind === 'peers' && /market does not explain/.test(summary);
+  // The bars of the last quarters show the slowdown themselves.
+  const extra = [middle, x.form === 'rows' && slowing?.replace(/\bit (was growing|grew)\b/, `${k.name} $1`), !market && hidden.soWhat].filter((t): t is string => !!t && !x.note.includes(t) && !summary.includes(t));
   return { ...x, note: [x.note, ...extra].join(' ') };
 }
 function chartOf(r: RunRecord, id: Diagnosis | null, k: Known, facts: Fact[], summary: string): Exhibit | null {

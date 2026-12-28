@@ -148,9 +148,30 @@ test('steps follow which side is weaker', () => {
   assert.doesNotMatch(text, /side that grows|The rest is growing|Money is tighter/);
 });
 
+test('steps and signs do not deny a fall, and do not call growth trouble', () => {
+  const all = (total: number, rest: string) => ['sell', 'buy', 'compete', 'general'].map((goal) => { const b = buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', cik: '0000000001' }, raw_signals: [], series: [], rules: 2,
+    evidence: [filed, figure('sales', total, 100), release({ said: [says('comparable', `Excluding contributions from Comirnaty and Paxlovid, revenues for the third quarter ${rest} operationally.`)] })] } as unknown as RunRecord, goal as 'sell'); return [...b.steps, ...b.signs].map((x) => x.text).join(' '); }).join(' ');
+  const down = all(92, 'declined 3%');
+  assert.match(down, /shrinking either way/);
+  assert.doesNotMatch(down, /easy to prove wrong|That figure falls too/);
+  const up = all(115, 'grew 7%');
+  assert.match(up, /It grew only 7% without Comirnaty and Paxlovid/);
+  assert.doesNotMatch(up, /trouble|not growing\./);
+});
+
+test('a place we worked out is not put in the company’s mouth', () => {
+  const b = buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', cik: '0000000001' }, raw_signals: [], series: [], rules: 2,
+    evidence: [filed, figure('sales', 94, 100, { parts: parts([['US', 50, 60], ['Europe', 44, 40]], { by: 'region' }) })] } as unknown as RunRecord, 'sell');
+  const text = [b.exhibit?.note, ...b.changes.map((f) => f.soWhat), ...b.steps.map((x) => x.text)].join(' ');
+  assert.match(text, /responsible for US\. That is where sales fell most/);
+  assert.doesNotMatch(text, /company itself points|it says sales fell/);
+});
+
 test('deals: one that closed later explains nothing, and two are not mixed up', () => {
   const sold = page([figure('sales', 94, 100), announced('2.01', 'On December 1, 2026, the Company completed the sale of its Sikorsky business.', '2026-12-02')]);
   assert.doesNotMatch(sold.summary, /Sikorsky/);
+  const later = page([figure('sales', 161, 100), announced('2.01', 'On November 14, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-11-16')]);
+  assert.doesNotMatch(JSON.stringify([later.changes, later.exhibit]), /may come from the business it bought/);
   const once: OneOff[] = [{ what: 'bought', on: 'sales', amount: 5e6, name: 'Cursor', text: '' }];
   const two = page([figure('sales', 130, 100, { one_offs: once }), announced('2.01', 'On November 19, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-11-20'), announced('2.01', 'On August 14, 2026, Merger Sub merged with and into Cursor, which completed the merger.', '2026-08-14')]);
   const titles = [...two.changes, ...two.more].filter((f) => f.kind === 'deal').map((f) => [f.url.slice(-10), f.title]);
@@ -161,7 +182,7 @@ test('chart: what the replaced card warned about moves into the note', () => {
   const split = parts([['Air', 70, 50], ['Land', 40, 45]]);
   const b = page([figure('sales', 110, 95, { parts: split })], growth([45, 44, 42, 40, 30, 15.8]));
   assert.equal(b.exhibit!.stands, 'sales');
-  assert.match(b.exhibit!.note, /A year ago it was growing 44%/);
+  assert.match(b.exhibit!.note, b.changes.length > 1 ? /A year ago Acme was growing 44%/ : /by division\.$/);
   assert.equal(shownFacts(b).some((f) => f.id === 'sales'), b.changes.length < 2);
   assert.equal(page([figure('sales', 110, 100)], growth([1850, 4, 7, 6, 5, 10])).exhibit!.bars[0].text, '>10×');
 });

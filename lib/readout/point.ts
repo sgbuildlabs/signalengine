@@ -71,6 +71,8 @@ export interface Known {
   counted: 'left' | 'joined' | 'week' | null;
   /** Places the company itself names for a fall. */
   where: string | null;
+  /** The company named the place. Otherwise it is the part that fell most. */
+  whereSaid: boolean;
   plan: { cost: string | null; savings: string | null; until: string | null; /** "Cologne Niehl plant", when the plan is about that one place. */ site: string | null } | null;
   /** Whether it keeps a smaller or larger share of what it sells, unless a one-off explains it. */
   kept: 'less' | 'more' | null;
@@ -217,6 +219,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   const reasons = covered ? allCauses(reason) : '';
   const usable = (c: string) => c.length >= 8 && c.length <= 90 && !/[$\d“”"]|continu|strong|solid|momentum|execution|compan|segment|\bour\b|^(?:the )?growth (?:in|across|of)\b/i.test(c);
   const plainly = usable(reasons) ? reasons : !/ and /i.test(allCauses(reason).slice(cause.length, cause.length + 5)) && usable(cause) ? cause : null;
+  const named = covered ? placesOf(said(r, 'regions')) ?? placesOf(reason) : null;
   const fitting = shorten(reasons, 24);
   const item = !fresh ? r.evidence.find((e) => e.figure?.kind === 'sales' && e.figure.end !== null) : undefined;
   const f = item?.figure;
@@ -257,7 +260,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     cause: plainly,
     // Losing a part cannot explain growth, and buying one cannot explain a fall.
     counted: change === null ? null : WEEK.test(cause) ? 'week' : change < 0 && LEFT.test(cause) ? 'left' : change > 0 && !LEFT.test(cause) && JOINED.test(cause) ? 'joined' : null,
-    where: (covered ? placesOf(said(r, 'regions')) ?? placesOf(reason) : null) ?? weakestPart(item?.parts ?? null),
+    where: named ?? weakestPart(item?.parts ?? null), whereSaid: named !== null,
     plan: plan ? { cost: amountIn(said(r, 'plan_cost')), savings: amountIn(said(r, 'plan_savings')), until: stillAhead(lastYear(said(r, 'plan_when')), now), site } : null,
     // Sales up and profit down says it too, however small the share is.
     kept: gap <= -1 || (opposite && gap < 0) ? 'less' : gap >= 1 ? 'more' : null,
@@ -344,7 +347,8 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
     if (once) return once;
     if (id === 'new_sites') return 'The growth is in new openings, so that is where the spending is.';
     if (k.like?.how === 'existing' && f.change! <= -1 && k.like.change < f.change! - 1) return `At existing locations the fall was bigger: ${pct(k.like.change)}.`;
-    if (k.where && f.change! < 0) return `The company itself points at ${k.where}.`;
+    // A place we picked from the split is on the chart already.
+    if (k.where && k.whereSaid && f.change! < 0) return `The company itself points at ${k.where}.`;
     if (bought && f.change! >= 30) return 'Part of this may come from the business it bought.';
   }
   if (f.kind === 'restructuring' && k.plan) {
@@ -448,7 +452,7 @@ function signsOf(id: Diagnosis, k: Known): Sign[] {
     case 'thin': return two(k.kept === 'less' ? 'If profit grows slower than sales again, the squeeze is not over.' : 'See whether costs still grow faster than sales.', 'A one-off cost behind the drop. Then the problem goes away by itself.');
     case 'lag': return two('If it grows as fast as its field, the gap is closing.', 'Its field slows down too. Then the gap closes without a change on its side.');
     case 'grow': return two(forecast ?? 'If growth slows a lot, this reading no longer holds.', 'A plan to cut costs in spite of growth. Then the money is going somewhere else.');
-    case 'recount': case 'new_sites': return two(`Compare the figure ${id === 'new_sites' ? 'for existing locations' : k.like?.words.replace(/^at /, 'for ') ?? 'without the change'} again, not the total.`, 'That figure falls too. Then the change in what is counted is not the whole story.');
+    case 'recount': case 'new_sites': return two(`Compare the figure ${id === 'new_sites' ? 'for existing locations' : k.like?.words.replace(/^at /, 'for ') ?? 'without the change'} again, not the total.`, (k.like?.change ?? 1) < 0 ? 'That figure falls faster. Then the business itself is getting weaker.' : 'That figure falls too. Then the change in what is counted is not the whole story.');
     case 'new_boss': return k.boss?.pending ? [{ text: 'A filing with the start date. Until then the old plans stand.', date: null }, { text: 'Somebody else is named. Then the handover is not going to plan.', date: null }] : k.boss?.from ? [{ text: `The new ${k.boss.role} starts, planned for ${k.boss.from}.`, date: k.boss.date }, { text: 'The start date moves or somebody else is named. Then the handover is not going to plan.', date: null }] : two(`Listen for what the new ${k.boss?.role ?? 'person'} puts first.`, 'More departures in the same team. Then the change is bigger than one job.');
     case 'loss': return two('See whether the loss got smaller or bigger.', 'New borrowing or a sale of part of the business.');
     case 'trouble': case 'new_owner': case 'deal': return two('Look for the cost and the timetable.', 'A new filing with the SEC. Check this page again when there is one.');
@@ -496,7 +500,7 @@ export function pointOf(k: Known, facts: Fact[], now: number): Point | null {
     // Next to a listed company's sales, a grant of a few million is nothing.
     && !(f.kind === 'grants' && k.sales && (f.amount ?? 0) < 1e8)).sort((a, b) => weight(b) - weight(a));
   const top = ranked.filter((f, i) => !(people.has(f.kind) && ranked.slice(0, i).some((x) => people.has(x.kind)))).slice(0, 3).map((f) => {
-    const shown = { ...f, soWhat: soOf(f, id, k, facts.some((x) => x.kind === 'deal' && /acquisition|merger/i.test(`${x.title} ${x.quote}`))) };
+    const shown = { ...f, soWhat: soOf(f, id, k, facts.some((x) => x.kind === 'deal' && /acquisition|merger/i.test(`${x.title} ${x.quote}`) && ((x.quote && dealOf(x.quote, x.published ?? '', x.url)?.date) || x.date || '').slice(0, 10) <= (k.sales?.date ?? '9').slice(0, 10))) };
     if (f.kind === 'deal' && k.deal?.name && f.url === k.deal.url) shown.title = k.deal.what === 'left' ? `${k.deal.name} left the company` : `Bought ${k.deal.name}`;
     if (f.id !== 'sales') return shown;
     // Growth a year ago was that of a differently built company.

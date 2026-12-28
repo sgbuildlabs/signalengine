@@ -653,7 +653,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const old = changes.find((f) => f.period && f.date && isOld(f.date, now));
   const warning = old && `${old.period === 'year' ? 'These are yearly figures.' : `These figures are from the quarter to ${day(old.date!)}, the newest we could read.`} Check recent news for what has happened since.`;
   const summary = !found ? quietSummary : leads ? study!.why : [`${found.sure.reading[0].toUpperCase()}${found.sure.reading.slice(1)}`, ...(warning ? [warning] : [])].join(' ');
-  const exhibit = person || topic ? null : exhibitOf(r, leads ? null : point?.id ?? null, reader, leads ? facts : changes.some((c) => c.id === 'sales') ? [...changes, ...facts] : [], summary);
+  const exhibit = person || topic ? null : exhibitOf(r, leads ? null : point?.id ?? null, reader, leads ? facts : changes.some((c) => c.id === 'sales') ? [...changes, ...facts] : [], summary, !leads && changes.length < 2);
   const steps = point && !leads ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
   const results = r.evidence.find((e) => e.event === '2.02');
   const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook').map((x) => x.text).slice(0, 3);

@@ -213,36 +213,42 @@ function quarterAmount(sentence: string, money: RegExp): number | null {
   return amountOf(m[1], m[2]);
 }
 
-/** The amount has to belong to the reduction, not to the total next to it. */
+/** The amount has to belong to the refund: not to costs, not to the total next to it, and not to a fall with several causes. */
+const REVENUE_LINE = String.raw`(?:(?!\bcosts?\b)[^.;$]){0,60}\brevenues? for (?:the |these |those )?(?:\w+ ){0,3}refunds?\b`;
 const REDUCTION = [
-  String.raw`${MONEY}(?: (?:for|in|during) the three (?:and \w+ )?months ended \w+ \d+, \d{4})?,? as a reduction (?:to|of|in) [^.;$]{0,60}\brevenues?\b`,
-  String.raw`${MONEY} reduction (?:to|of|in) [^.;$]{0,60}\brevenues?\b`,
-  String.raw`\breduction (?:to|of|in) [^.;$]{0,60}\brevenues? of ${MONEY}`,
+  String.raw`${MONEY}(?: (?:for|in|during) the three (?:and \w+ )?months ended \w+ \d+, \d{4})?,? as a reduction (?:to|of|in) ${REVENUE_LINE}`,
+  String.raw`${MONEY} reduction (?:to|of|in) ${REVENUE_LINE}`,
 ];
 const DUTIES = /tariff|IEEPA|customs dut|import dut/i;
 /**
  * Refunds of import duties, credits taken back and bought businesses, only where a sentence gives the dollars for the quarter.
- * `end` is the last day of the quarter a report is about. A results release is about one quarter and has none.
+ * `end` is the last day of the quarter a report is about. A results release has none, and `published` tells which year it can be about.
  */
-export function oneOffsIn(text: string, end: string | null): OneOff[] {
+export function oneOffsIn(text: string, end: string | null, published: number | null = null): OneOff[] {
   const out: OneOff[] = [];
   const add = (o: OneOff | null) => { if (o && o.amount !== 0 && !out.some((x) => x.what === o.what && x.on === o.on && x.name === o.name && Math.abs(x.amount) === Math.abs(o.amount))) out.push(o); };
   const lines = text.split('\n');
+  /** The day each bought business came in. Read once: a report runs to megabytes. */
+  let closings: Array<{ line: string; day: string }> | null = null;
+  /** A quarter with a year next to it can be last year's. The fourth is reported in the year after. */
+  const otherYear = (s: string) => published !== null && [...s.matchAll(/\b(first|second|third|fourth)[- ]quarter (?:of )?(?:fiscal (?:year )?)?(20\d\d)\b/gi)].some((m) => Number(m[2]) < new Date(published).getUTCFullYear() - (/fourth/i.test(m[1]) ? 1 : 0));
   for (const line of lines) {
     if (!/refund|\breversed\b|attributable to/i.test(line)) continue;
+    const duties = /refund/i.test(line) && DUTIES.test(line);
     for (const s of sentences(line)) {
       if (s.length > 700) continue;
       const bought = end && /revenues? attributable to ([A-Z][\w&.-]*(?: [A-Z][\w&.-]*)?) from the (?:Closing|Acquisition) Date through/.exec(s);
       if (bought) {
         const m = new RegExp(MONEY).exec(s);
         // The amount runs from the day it closed. Only when that day is in the quarter is it the quarter's.
-        const closed = lines.filter((l) => l.includes(bought[1])).map((l) => /\b(?:On|on|of) ([A-Z][a-z]+ \d{1,2}, 20\d\d),? \((?:the )?["“](?:Closing|Acquisition) Date["”]\)/.exec(l)?.[1]).find(Boolean);
+        closings ??= lines.flatMap((l) => { const day = /\b(?:On|on|of) ([A-Z][a-z]+ \d{1,2}, 20\d\d),? \((?:the )?["“](?:Closing|Acquisition) Date["”]\)/.exec(l)?.[1]; return day ? [{ line: l, day }] : []; }).slice(0, 20);
+        const closed = closings.find((c) => c.line.includes(bought[1]))?.day;
         const late = closed ? (Date.parse(end) - Date.parse(`${closed} UTC`)) / 86_400_000 : -1;
         if (m && late >= 0 && late <= 95 && s.includes(`through ${written(end)}`)) add({ what: 'bought', on: 'sales', amount: amountOf(m[1], m[2]), name: bought[1], text: s });
         continue;
       }
       // A report tells what came once a year ago too, so the sentence has to name this quarter.
-      if (end ? !ofQuarter(end).test(s) : !NAMED_QUARTER.test(s) && !/three months ended/i.test(s)) continue;
+      if (end ? !ofQuarter(end).test(s) : !NAMED_QUARTER.test(s) && !/three months ended/i.test(s) || otherYear(s)) continue;
       const of = (what: OneOff['what'], on: OneOff['on'], money: string, sign: 1 | -1) => {
         const amount = quarterAmount(s, new RegExp(money, 'i'));
         if (amount !== null) add({ what, on, amount: sign * amount, text: s });
@@ -251,7 +257,7 @@ export function oneOffsIn(text: string, end: string | null): OneOff[] {
       const profit = /\boperating (?:income|profit)\b[^.]{0,20}\bincluded\b/i.exec(s);
       // What follows "compared with" is about the year before.
       if (profit && !/\b(?:compared|versus|against|prior|previous|last|year[- ]ago)\b/i.test(s.slice(0, profit.index + profit[0].length))) of('refund', 'profit', String.raw`included an? ${MONEY} (?:benefit|gain) (?:from|related to) (?:the )?(?:IEEPA )?(?:tariff|dut(?:y|ies)|customs) refunds?`, 1);
-      if (/\brefunds?\b/i.test(s) && DUTIES.test(line) && !/cost of [^.;]{0,30}revenues?[^.;]{0,30}refund/i.test(s)) REDUCTION.some((money) => of('refund', 'sales', money, -1));
+      if (/\brefunds?\b/i.test(s) && duties) REDUCTION.some((money) => of('refund', 'sales', money, -1));
       of('credits', 'sales', String.raw`\breversed ${MONEY} of [^.;]{0,50}credits? revenue`, -1);
     }
   }

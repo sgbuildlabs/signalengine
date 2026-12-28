@@ -346,7 +346,7 @@ async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boole
       // A total that cannot be this company's quarter means the release was misread, so none of it is used.
       if (sales && !plausible(sales.value ?? amountIn(sales.quote), quarters.at(-1)?.value ?? null)) return e;
       if (statement) onStatement?.(statement, published);
-      const [traffic, oneOffs, adjusted] = [trafficIn(words), oneOffsIn(words, null).filter((o) => o.on === 'profit'), profit ? adjustedProfit(words, profit.value, profit.prior) : null];
+      const [traffic, oneOffs, adjusted] = [trafficIn(words), oneOffsIn(words, null, published).filter((o) => o.on === 'profit'), profit ? adjustedProfit(words, profit.value, profit.prior) : null];
       if (!sales && said.length === 0 && !traffic) return e;
       const read = { ...e, url: folder + encodeURIComponent(file), ...(said.length > 0 && { said }), ...(traffic && { traffic }), ...(oneOffs.length > 0 && { one_offs: oneOffs }), ...(adjusted && { adjusted }) };
       if (!sales) return read;
