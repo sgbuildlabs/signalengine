@@ -1,3 +1,4 @@
+import { RULES } from '@/lib/catalog/rules';
 import { defaultHttp, outcomeOf, resolveEntity, runAgents } from '@/lib/agents';
 import { pageFor } from '@/lib/agents/entity';
 import type { HttpClient } from '@/lib/agents/http';
@@ -91,7 +92,7 @@ export async function executeRun(input: {
     run_id: runId, parent_run_id: input.parentRunId ?? null, modification: null, mission, entity,
     evidence_mode: input.evidenceMode, storage_mode: input.storageMode, status: 'completed',
     created_at: now.toISOString(), completed_at: new Date().toISOString(),
-    sources, raw_signals, series, evidence, memory_before: memory, model, readout,
+    sources, raw_signals, series, evidence, memory_before: memory, model, readout, rules: RULES,
   };
   // The caller emits `done` once the record is safely stored.
   await tail;

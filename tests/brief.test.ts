@@ -19,7 +19,7 @@ test('real companies get a headline about something that happened', () => {
   const headline = (k: string) => buildBrief(records[k]).headline;
   assert.equal(headline('nike'), 'Nike is restructuring while its sales fall 11%');
   assert.equal(headline('starbucks'), 'Starbucks is restructuring while its sales fall 4.5%');
-  assert.equal(headline('jpmorgan'), 'JPMorgan is changing its finance chief while its sales grow 8.1%');
+  assert.equal(headline('jpmorgan'), 'JPMorgan’s revenue grew 8.1% last quarter', 'the new finance chief is months away');
   assert.equal(headline('kroger'), 'Kroger’s revenue grew 3% last quarter');
   assert.equal(headline('unilever'), 'Unilever’s sales fell 3.8% in 2025, yet it keeps more of what it sells');
   assert.equal(headline('stripe'), 'No US company filings found for Stripe');
@@ -30,12 +30,12 @@ test('every brief stays short, plain and sourced', () => {
   for (const r of all) for (const goal of Object.keys(GOALS) as Goal[]) {
     const b = buildBrief(r, goal);
     assert.ok(b.headline.split(' ').length <= 18, b.headline);
-    assert.ok(b.changes.length <= 4 && b.tiles.length <= 3 && b.news.length <= 5);
+    assert.ok(b.changes.length <= (b.study === 'leads' ? 6 : 3) && b.tiles.length <= 3 && b.news.length <= 5);
     assert.equal(new Set(b.steps.map((x) => x.label)).size, b.steps.length);
     if (b.sure) assert.ok(b.steps.length >= 2 && b.steps.length <= 4 && b.signs.length > 0, b.name);
     for (const f of [...b.changes, ...b.more]) { assert.match(f.url, /^https:\/\//); assert.ok(f.date, f.title); }
     for (const t of b.tiles) assert.match(t.url, /^https:\/\//);
-    const ours = [b.headline, b.summary, b.gap ?? '', ...b.changes.flatMap((f) => [f.title, f.detail ?? '', f.soWhat ?? '']), ...b.tiles.flatMap((t) => [t.label, t.value, t.before ?? '', t.period]), ...b.steps.map((x) => x.text), ...b.signs.map((x) => x.text), b.sure?.why ?? '', b.sure?.unknown ?? ''].join('\n');
+    const ours = [b.headline, b.summary, b.gap ?? '', ...b.changes.flatMap((f) => [f.title, f.detail ?? '', f.soWhat ?? '']), ...b.tiles.flatMap((t) => [t.label, t.value, t.before ?? '', t.period]), ...b.steps.map((x) => x.text), ...b.signs.map((x) => x.text), b.sure?.numbers.why ?? '', b.sure?.ours.why ?? '', b.sure?.unknown ?? ''].join('\n');
     assert.doesNotMatch(ours, BANNED);
     assert.match(briefToMarkdown(b, r), /^# .+\n/);
   }
@@ -381,10 +381,11 @@ test('amounts and changes are read as written', () => {
 });
 
 test('its field is only blamed or credited when the figures say so', () => {
-  const peers = (own: number, median: number) => record('PEERS', `Acme's sales fell 8% in the quarter around September 2026, while the middle company of 31 other clothing brands grew ${median}%`, { kind: 'peers', value: own, prior: median, unit: 'percent', of: 31, until: '2026-09-30' });
+  const peers = (own: number, median: number) => record('PEERS', `Acme's sales fell 8% in the quarter around September 2026, while the middle company of 31 other clothing brands grew ${median}%`, { kind: 'peers', value: own, prior: median, weighted: median, unit: 'percent', of: 31, until: '2026-09-30' });
   const own = company([release(-8, []), peers(-8, 3)]);
   assert.equal(own.headline, 'Acme’s sales fell 8% while its field grew 3%');
-  assert.match(own.summary, /losing ground/);
+  assert.match(own.summary, /field grew 3%, so the market does not explain the fall/);
+  assert.equal(company([release(-8, []), record('PEERS', 'Sales fell 8%, while the middle company of 9 other clothing brands grew 3%', { kind: 'peers', value: -8, prior: 3, unit: 'percent', of: 9, until: '2026-09-30' })]).headline, 'Acme’s revenue fell 8% last quarter', 'without knowing where most of the money went, its field is not blamed');
   const field = company([release(-8, []), peers(-8, -7)]);
   assert.match(field.headline, /and so did most of its field/);
   assert.match(field.changes.find((f) => f.kind === 'peers')!.soWhat!, /the market, not the company/);
@@ -392,8 +393,11 @@ test('its field is only blamed or credited when the figures say so', () => {
 });
 
 test('a new boss who has not started does not decide yet', () => {
-  const b = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe will succeed John Roe as Chief Financial Officer of the Company, following its first-quarter 2027 results.')]);
-  assert.match(b.steps[0].text, /The current finance chief until its first quarter 2027 results/);
+  const b = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe will succeed John Roe as Chief Financial Officer of the Company, following its fourth-quarter 2026 results.')]);
+  assert.match(b.steps[0].text, /The current finance chief until its fourth quarter 2026 results/);
+  const later = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe will succeed John Roe as Chief Financial Officer of the Company, following its first-quarter 2027 results.')]);
+  assert.equal(later.headline, 'Acme’s revenue grew 8% last quarter', 'a change months away is not the point of the page');
+  assert.ok(later.changes.some((f) => f.kind === 'cfo'));
   const started = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.')]);
   assert.doesNotMatch(text(started), /until December/);
 });
@@ -405,7 +409,7 @@ test('a private company leads with money before talk', () => {
   assert.match(b.steps[0].text, /manages grants/);
   const talk = company([record('LOBBYING', 'Acme reported lobbying on “Stablecoins” in the first quarter of 2026', { kind: 'lobbying', words: ['Stablecoin rules for banks'] }, { highlight: 'new' })]);
   assert.match(talk.summary, /not what it will spend/);
-  assert.equal(talk.sure!.word, 'Thin');
+  assert.equal(talk.sure!.ours.word, 'Thin');
 });
 
 test('a subject with money, winners and dates says where to start; talk alone says so', () => {
@@ -430,23 +434,25 @@ test('a person gets a description and nothing else, and a shared name says so', 
 });
 
 test('no advice is repeated between companies in different situations', () => {
-  const lines = ['nike', 'jpmorgan', 'unilever', 'mayo-clinic', 'walmart', 'kroger'].map((k) => new Set(buildBrief(records[k], 'sell').steps.filter((x) => x.label !== 'When').map((x) => x.text)));
+  // JPMorgan and Walmart are both simply growing, so only one of them is here.
+  const lines = ['nike', 'unilever', 'mayo-clinic', 'walmart', 'kroger'].map((k) => new Set(buildBrief(records[k], 'sell').steps.filter((x) => x.label !== 'When').map((x) => x.text)));
   for (const [i, a] of lines.entries()) for (const b of lines.slice(i + 1)) assert.ok(![...a].some((x) => b.has(x)), [...a].join(' | '));
 });
 
 test('a figure without deals or a named product is used as the company gives it, and a better one is good news', () => {
   const honeywell = company([release(1, [['sales_reason', 'The company reported third-quarter sales of $5.0 billion, up 1% reported and 7% organic, driven by broad-based strength.']])]);
   assert.equal(honeywell.headline, 'Acme’s revenue grew 1%, but 7% without deals and currency');
-  assert.match(honeywell.summary, /healthier/);
+  assert.match(honeywell.summary, /Deals and currency took about 6 points off its growth/);
   const pfizer = company([release(0.2, [['comparable', 'Excluding contributions from Comirnaty and Paxlovid, revenues for the third quarter grew 7% operationally.']])]);
   assert.match(pfizer.headline, /7% without Comirnaty and Paxlovid/);
   assert.doesNotMatch(text(pfizer), /existing locations|openings/);
 });
 
 test('growth far behind its field is told as a gap, not as growth', () => {
-  const b = company([release(3.9, []), record('PEERS', "Acme's sales grew 4% in the quarter around September 2026, while the middle company of 34 other aerospace and defense companies grew 14%", { kind: 'peers', value: 3.9, prior: 14, unit: 'percent', of: 34, until: '2026-09-30' })]);
+  const b = company([release(3.9, []), record('PEERS', "Acme's sales grew 4% in the quarter around September 2026, while the middle company of 34 other aerospace and defense companies grew 14%", { kind: 'peers', value: 3.9, prior: 14, weighted: 12, unit: 'percent', of: 34, until: '2026-09-30' })]);
   assert.equal(b.headline, 'Acme’s sales grew 3.9% while its field grew 14%');
   assert.match(b.steps.find((x) => x.label === 'Say')!.text, /The middle company in your field grew 14%/);
+  assert.doesNotMatch(text(b), /customers come|wins customers|losing (?:ground|customers)/, 'the figures do not say why');
   const fact = b.changes.find((f) => f.kind === 'peers')!;
   assert.equal(fact.title, 'The middle company in its field grew 14%, Acme grew 3.9%');
   assert.match(fact.detail!, /34 other aerospace and defense companies/);
@@ -491,8 +497,8 @@ test('when a new boss starts is read from the date, and never guessed', () => {
   const now = Date.parse('2026-12-28');
   assert.equal(handover('Ms. Doe will begin as Chief Executive Officer on, January 1, 2027.', now).from, 'January 1');
   assert.equal(handover('to succeed John Roe following its first-quarter 2027 financial reporting', now).from, 'its first quarter 2027 results');
-  assert.deepEqual(handover('Jane Doe will become Chief Financial Officer, effective as of the Effective Date.', now), { from: null, date: null, pending: true });
-  assert.deepEqual(handover('Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.', now), { from: null, date: null, pending: false });
+  assert.deepEqual(handover('Jane Doe will become Chief Financial Officer, effective as of the Effective Date.', now), { from: null, date: null, pending: true, near: false });
+  assert.deepEqual(handover('Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.', now), { from: null, date: null, pending: false, near: true });
   assert.equal(handover('following the third-quarter 2026 results', now).from, null, 'those are out');
 });
 
@@ -551,7 +557,7 @@ test('the web study leads where records make no point, and only adds where they 
     if (!b.topic && plain.sure && r.entity.cik) {
       assert.deepEqual([b.study, b.headline, b.steps.length, b.web.length], ['adds', plain.headline, plain.steps.length, 4]);
     } else {
-      assert.deepEqual([b.study, b.headline, b.changes.length, b.web.length, b.sure?.word], ['leads', STUDY.headline, 4, 0, 'Fair']);
+      assert.deepEqual([b.study, b.headline, b.changes.length, b.web.length, b.sure?.ours.word], ['leads', STUDY.headline, 4, 0, 'Fair']);
       assert.deepEqual(buildBrief({ ...r, research: STUDY }, 'sell').steps.map((s) => s.label), b.topic ? ['Ask', 'Check'] : ['Offer', 'Ask', 'Check']);
       assert.ok(plain.changes.every((f) => b.more.some((m) => m.id === f.id)), 'what the records said is still on the page');
     }

@@ -18,7 +18,11 @@ test('the example shows a whole brief in plain words', async ({ page }) => {
   await openExample(page);
   await expect(h1(page)).toContainText('Northwind Retail');
   await expect(page.getByText('This is an example with a made-up company.')).toBeVisible();
-  for (const name of ['Why we say this', 'Do this', 'How sure we are', 'Look again when', 'Key numbers', 'Recent news', 'Who they are']) await expect(page.getByRole('heading', { name })).toBeVisible();
+  for (const name of ['Why we say this', 'Do this', 'How sure we are', 'Look again when']) await expect(page.getByRole('heading', { name })).toBeVisible();
+  for (const name of ['Key numbers', 'Recent news', 'Who they are']) await expect(page.locator('.further summary', { hasText: name })).toBeVisible();
+  await expect(page.locator('.exhibit')).toBeVisible();
+  await page.locator('.exhibit summary').click();
+  expect(await page.locator('.exhibit tbody tr').count()).toBeGreaterThanOrEqual(2);
   expect(await page.locator('.changes ol > li').count()).toBeGreaterThanOrEqual(2);
   expect(await page.locator('.questions dt').count()).toBeGreaterThanOrEqual(2);
   expect(await page.locator('main').innerText()).not.toMatch(/z-score|sigma|ephemeral|supabase|mission|EWMA|CUSUM|undefined|NaN|\[object/i);
@@ -38,7 +42,7 @@ test('a name or a sentence is enough, and the reason for asking picks what to do
 test('an industry or a topic works as well as a company', async ({ page }) => {
   await page.goto('/');
   await search(page, 'Renewable energy');
-  await expect(page.getByRole('heading', { name: 'What it is' })).toBeVisible();
+  await expect(page.locator('.further summary', { hasText: 'What it is' })).toBeVisible();
   await expect(page.locator('.goal')).toHaveCount(0);
 });
 
@@ -186,6 +190,7 @@ test('news is fetched for a real brief, credited, and never saved', async ({ pag
   });
   await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, headlines: [{ title: 'Northwind Retail opens a store', url: 'https://www.news.example/a', date: '2026-12-20T00:00:00.000Z' }] } }));
   await page.reload();
+  await page.locator('.further summary', { hasText: 'Recent news' }).click();
   await expect(page.getByText('Northwind Retail opens a store')).toBeVisible();
   await expect(page.getByText(/Parallel web search/)).toHaveCount(1);
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('opens a store');
@@ -276,7 +281,8 @@ test('a question gets one web study of the whole question, kept with the brief',
   await expect(page.locator('main')).not.toContainText('IT services');
   go();
   await expect(h1(page)).toHaveText(STUDY.headline);
-  await expect(page.locator('.changes ol > li')).toHaveCount(6);
+  await expect(page.locator('.changes ol > li')).toHaveCount(3);
+  await expect(page.locator('.further summary', { hasText: 'More from the web' })).toContainText('3');
   await expect(page.locator('.questions')).toContainText('Set a low cap');
   await expect(page.getByText('An AI read the pages')).toBeVisible();
   await expect(page.locator('.news')).toHaveCount(0);

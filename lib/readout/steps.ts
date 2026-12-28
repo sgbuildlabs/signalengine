@@ -1,5 +1,6 @@
 import type { Fact } from './brief';
 import type { Goal } from './brief-copy';
+import { triggerOf } from './exhibit';
 import { against, ahead, behind, type Diagnosis, type Known, type Point } from './point';
 import { DAY, grew, list, pct, shortDay } from './words';
 
@@ -52,7 +53,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
     say: `“Sales were down ${pct(k.sales!.change)} ${k.sales!.when}${behind(k) ? ', more than in the rest of your field' : ''}. Is money for ${AREA} protected this year, or under review?”`,
     stop: 'the answer is “under review” and nobody can give you a date.',
     buy: 'Ask if prices, stock or service levels will change while sales are down.', write: 'A fixed price and notice before anything you rely on is dropped.',
-    find: k.where ? `What went wrong in ${k.where}, and who picked up those customers.` : 'Which product or region the fall comes from. The quarterly report splits it.', careful: against(k) === 'field' && k.peers!.median < 0 ? 'Its field is down too, so this is not a sign of weakness against you.' : 'Do not assume you are the one who won those customers.',
+    find: k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from. The quarterly report splits it.', careful: against(k) === 'field' && k.peers!.median < 0 ? 'Its field is down too, so this is not a sign of weakness against you.' : 'Do not assume you are the one who won those customers.',
     ask: '“What would have to happen this year for this team to call it a good one?”', avoid: 'Do not offer a diagnosis of the fall. Ask how the team sees it.',
     wonder: 'Is this a bad quarter, or a product people want less?',
   }),
@@ -105,10 +106,10 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
     wonder: 'What happens to growth when it runs out of places to open?',
   }),
   thin: (k) => ({
-    who: 'Operations or finance, because the problem is cost and not demand.',
-    say: `“Sales are ${k.sales!.change < 1 ? 'flat and profit is down' : `up ${pct(k.sales!.change)}, but profit is not keeping up`}. Which cost in ${AREA} would you most like to stop growing?”`,
+    who: 'Operations or finance. They see which costs grew.',
+    say: `“Sales are ${k.sales!.change < 1 ? 'flat and profit is down' : `${k.sales!.change < 0 ? 'down' : 'up'} ${pct(k.sales!.change)}, ${k.kept === 'less' ? 'but profit is not keeping up' : `and costs are up ${pct(k.costs!)}`}`}. Which cost in ${AREA} would you most like to stop growing?”`,
     stop: 'your offer adds cost before it saves any.',
-    buy: 'Ask now what it plans to charge at your next renewal. It earns less on each sale.', write: 'A cap on increases before the current term ends.',
+    buy: 'Ask now what it plans to charge at your next renewal.', write: 'A cap on increases before the current term ends.',
     find: 'Whether it is giving up margin to win customers, or just paying more for supplies.', careful: 'Do not start a price fight before you know which one it is.',
     ask: '“Where is the company watching costs most closely?”', avoid: 'Do not sell yourself only on growth. Bring an example of getting more from less.',
     wonder: 'Is it buying growth, or has its business become more expensive to run?',
@@ -131,13 +132,13 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Play> = {
     wonder: k.cause ? `How long can ${k.cause} carry the growth?` : 'More customers, or higher prices?',
   }),
   lag: (k) => ({
-    who: 'Whoever is responsible for sales or for the customers. The gap to its field is their problem.',
+    who: 'Whoever is responsible for sales in the part of the business you serve.',
     say: `“The middle company in your field grew ${pct(k.peers!.median)}, and you ${Math.abs(k.sales!.change) < 1 ? 'stood still' : `${grew(k.sales!.change)}`}. Is ${AREA} part of closing that gap?”`,
     stop: 'they see no gap. Then it is not a problem anyone there is paid to solve.',
-    buy: 'Its field is growing faster. Get a second quote before you renew.', write: 'The better price or service, for the whole term.',
-    find: 'What the faster ones offer that it does not.', careful: 'Expect an answer from it: a price cut, a new product or a purchase.',
-    ask: '“What is this team doing differently from a year ago to win customers?”', avoid: 'Do not lead with the comparison. Ask first how they see the market.',
-    wonder: 'Is it losing customers, or are the others in a better part of the market?',
+    buy: 'Ask whether delivery dates or terms will change. Its field is growing faster.', write: 'Delivery dates and service, for the whole term.',
+    find: 'Where the faster ones grow, and whether it sells there.', careful: 'Do not assume its customers went to you or to anyone else. The figures do not say.',
+    ask: '“What does this team expect to change in the next 12 months?”', avoid: 'Do not lead with the comparison. Ask first how they see the market.',
+    wonder: 'Are the faster ones in a better part of the market, or doing something it is not?',
   }),
   new_boss: (k) => ({
     who: k.boss?.from ? `The current ${k.boss.role} until ${k.boss.from}. After that, the new one’s team.` : k.boss?.pending ? `The team of the current ${k.boss.role}. Ask when the handover is; we could not read the date.` : `Someone who reports to the new ${k.boss?.role}.`,
@@ -254,6 +255,6 @@ export function stepsFor(point: Point, k: Known, goal: Goal, now: number): Step[
     case 'buy': return [row('Check first', p.buy), row('Get in writing', p.write), row('Look again', k.next ? `Around ${shortDay(k.next)}, when new results come out.` : 'Before your next renewal.')];
     case 'compete': return [row('Find out', p.find), row('Be careful', p.careful), row('Look again', point.signs[0]?.text ?? 'In a month.')];
     case 'join': return [row('Ask', p.ask), row('Avoid', p.avoid), row('Read', 'The first link below, before you talk to them.')];
-    default: return [row('The open question', p.wonder), row('We do not know', point.sure.unknown.replace(/^./, (c) => c.toUpperCase()))];
+    default: return [row('The open question', p.wonder), row('What would change our view', triggerOf(point.id, k) ?? point.signs.at(-1)?.text ?? point.signs[0].text)];
   }
 }

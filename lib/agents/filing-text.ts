@@ -1,7 +1,7 @@
 /** Pulls the sentence that matters out of a company's own filing, so a reader sees what was said and not just what kind of form it was. */
 
 const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', reg: '', trade: '', copy: '', middot: '•', bull: '•', hellip: '…' };
-const decode = (s: string) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (whole, code: string) => {
+export const decode = (s: string) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (whole, code: string) => {
   if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? whole;
   const n = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : Number(code.slice(1));
   return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ';

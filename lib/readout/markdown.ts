@@ -9,7 +9,7 @@ export function briefToMarkdown(b: Brief, r: RunRecord, reader?: string): string
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
   const day = (iso: string | null) => (iso ? `, ${iso.slice(0, 10)}` : '');
   const line = (l: Line) => `${link(l.text, l.url)} (${l.source}${day(l.date)})`;
-  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.names?.length && f.kind !== 'peers' && `${f.names.slice(0, 4).map((n) => `${n.url ? link(n.name, n.url) : n.name}${n.note ? ` (${n.note})` : ''}`).join('; ')}.`, f.quote && !f.title.includes(f.quote) && `“${f.quote}”`, f.soWhat && `So: ${f.soWhat}`, `(${[`${link(f.source, f.url)}${day(f.published)}`, ...(f.also ?? []).map((s) => link(s.label, s.url))].join('; ')})`].filter(Boolean).join(' ');
+  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.names?.length && `${f.names.slice(0, 4).map((n) => `${n.url ? link(n.name, n.url) : n.name}${n.note ? ` (${n.note})` : ''}`).join('; ')}.`, f.quote && !f.title.includes(f.quote) && `“${f.quote}”`, f.soWhat && `So: ${f.soWhat}`, `(${[`${link(f.source, f.url)}${day(f.published)}`, ...(f.also ?? []).map((s) => link(s.label, s.url))].join('; ')})`].filter(Boolean).join(' ');
   const news = section('Recent news', b.news.map(line));
   return [
     `# ${b.headline}`,
@@ -19,12 +19,13 @@ export function briefToMarkdown(b: Brief, r: RunRecord, reader?: string): string
     b.asked && `Asked: “${b.asked}”\n`,
     r.evidence_mode === 'demo' ? '> Example with a made-up company. Not real evidence.\n' : '',
     `${b.summary}\n`,
+    b.exhibit && `## ${b.exhibit.title}\n${b.exhibit.note}\n\n${[b.exhibit.table.head, b.exhibit.table.head.map(() => '---'), ...b.exhibit.table.rows].map((row) => `| ${row.map((c) => c.replaceAll('|', '/')).join(' | ')} |`).join('\n')}\n\n(${link(b.exhibit.source.label, b.exhibit.source.url)}${day(b.exhibit.source.date)})\n`,
     // The same order as the page: without facts from records, the news comes first.
-    section(reader && !b.topic ? `Do this (${reader.toLowerCase()})` : 'Do this', b.steps.map((x) => `**${x.label}:** ${x.text}`)),
+    section(b.stepsTitle === 'Do this' && reader && !b.topic ? `Do this (${reader.toLowerCase()})` : b.stepsTitle, b.steps.map((x) => `**${x.label}:** ${x.text}`)),
     b.changes.length > 0 ? section('Why we say this', b.changes.map(fact)) : news,
-    section('What else is going on (found on the web and written by an AI)', b.web.map(fact)),
-    b.sure && section('How sure we are', [`**${b.sure.word}:** ${b.sure.why}.`, ...(b.sure.unknown ? [b.study === 'leads' ? `**Still open:** ${b.sure.unknown}` : `**We do not know** ${b.sure.unknown}`] : [])]),
+    b.sure && section('How sure we are', [`**The facts, ${b.sure.numbers.word.toLowerCase()}:** ${b.sure.numbers.why}.`, `**Our reading, ${b.sure.ours.word.toLowerCase()}:** ${b.sure.ours.why}.`, b.sure.unknown].filter(Boolean)),
     section('Look again when', b.signs.map((x) => `${x.text}${x.url ? ` (${link('source', x.url)})` : ''}`)),
+    section('What else is going on (found on the web and written by an AI)', b.web.map(fact)),
     b.outlook && section(`What ${b.name} says comes next`, b.outlook.lines.map((x) => `“${x}” (${link('Results release', b.outlook!.url)}${day(b.outlook!.date)})`)),
     section('Key numbers', b.tiles.map((t) => `${t.label}: **${t.value}**${t.before ? `, ${t.before}` : ''}. ${t.period}.`)),
     b.changes.length > 0 && news,

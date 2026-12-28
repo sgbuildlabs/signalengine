@@ -1,4 +1,5 @@
 import { isCompany, SOURCES, TOO_SHORT } from '@/lib/catalog/sources';
+import { RULES } from '@/lib/catalog/rules';
 import type { EvidenceItem, HistoryPoint, RunRecord, SourceId } from '@/lib/types/contracts';
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
@@ -6,6 +7,7 @@ import { readable, webFacts, webSigns, webSteps, webSure } from './web';
 import { DAY, day, midSentence, money, pct, possessive, rise, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
 import { amountIn, lastYear, stillAhead, learn, pointOf, said, type Sign, type Sure } from './point';
+import { type Exhibit, exhibitOf } from './exhibit';
 import { recordFacts } from './records';
 import { type Step, stepsFor } from './steps';
 import { topicPoint } from './topic';
@@ -60,7 +62,7 @@ export interface Fact {
   words?: string[];
   due?: { text: string; date: string };
 }
-export interface Tile { id: string; label: string; value: string; before: string | null; period: string; tone: Tone; trend: { points: HistoryPoint[]; unit: string; /** What the bars show, with the first and last of them. */ label: string } | null; url: string }
+export interface Tile { id: string; label: string; value: string; before: string | null; period: string; tone: Tone; url: string }
 export interface Line { text: string; source: string; url: string; date: string | null }
 /**
  * How much the records could tell us about this name. Finding nothing, having nothing to look in, getting no answer and
@@ -92,6 +94,11 @@ export interface Brief {
   changes: Fact[];
   /** What to do with it. The only part that depends on why the reader is looking. */
   steps: Step[];
+  /** Advice for somebody with a purpose, or a reading for somebody without. */
+  stepsTitle: 'Do this' | 'Our read';
+  exhibit: Exhibit | null;
+  /** Collected before the page learned to read what it shows now. */
+  older: boolean;
   sure: Sure | null;
   /** `leads`: the headline, the steps and the facts come from the web study. `adds`: they come from records and `web` stands next to them. */
   study: 'leads' | 'adds' | null;
@@ -485,9 +492,6 @@ function industry(r: RunRecord): Condition[] {
 
 function tilesOf(r: RunRecord): Tile[] {
   const out: Tile[] = [];
-  /** Bars often show something other than the big number above them, so they say what, and from where to where. */
-  const captioned = (label: string, points: HistoryPoint[], say: (v: number) => string) => `${label}, last ${points.length} quarters: from ${say(points[0].value)} to ${say(points.at(-1)!.value)} now`;
-  const growthTrend = (all: HistoryPoint[]) => { const points = all.slice(-9); return { points, unit: '%', label: captioned('Growth on a year earlier', points, signed) }; };
   const fresh = freshResults(r);
   const growth = signalOf(r, 'revenue_growth');
   const past = [...historyOf(r, 'revenue_growth'), ...(growth ? [{ ts: growth.timestamp, value: growth.raw_value }] : [])];
@@ -496,32 +500,28 @@ function tilesOf(r: RunRecord): Tile[] {
   if (fresh?.figure?.change != null) {
     const v = fresh.figure.change;
     out.push({ id: 'sales', label: 'Revenue on a year earlier', value: signed(v), before: past.length ? `${signed(past.at(-1)!.value)} the quarter before` : null, period: `Latest quarter, announced ${day(fresh.published_at!)}`, tone: tone(v),
-      trend: past.length ? growthTrend([...past, { ts: fresh.published_at!, value: v }]) : null, url: fresh.url });
+      url: fresh.url });
   } else if (sales?.figure && sales.figure.value !== null) {
     const f = sales.figure;
     out.push({ id: 'sales', label: `Revenue in the ${f.period}`, value: money(f.value!, f.currency), before: f.change === null ? null : `${signed(f.change)} on a year earlier`, period: `To ${day(f.end!)}`, tone: tone(f.change ?? 0),
-      trend: past.length > 3 && f.period === 'quarter' ? growthTrend(past) : null, url: sales.url });
+      url: sales.url });
   } else if (growth) {
     out.push({ id: 'sales', label: 'Revenue on a year earlier', value: signed(growth.raw_value), before: past.length > 1 ? `${signed(past.at(-2)!.value)} the quarter before` : null, period: `Quarter to ${day(growth.timestamp)}`, tone: tone(growth.raw_value),
-      trend: past.length > 3 ? growthTrend(past) : null, url: growth.source_url ?? '' });
+      url: growth.source_url ?? '' });
   }
   const profit = figureOf(r, 'operating_profit') ?? figureOf(r, 'pretax_profit');
   if (profit?.figure?.value != null) {
     const f = profit.figure;
-    const margin = signalOf(r, 'operating_margin');
-    const points = margin && f.kind === 'operating_profit' ? [...historyOf(r, 'operating_margin'), { ts: margin.timestamp, value: margin.raw_value }].slice(-9) : [];
     out.push({ id: 'profit', label: f.kind === 'operating_profit' ? 'Operating profit' : 'Profit before tax', value: money(f.value!, f.currency).replace('-', '−'), before: f.change === null || f.value! < 0 || f.prior! < 0 ? (f.prior === null ? null : `${profitText(f.prior, f.currency)} a year earlier`.replace(/^a /, 'A ')) : `${signed(f.change)} on a year earlier`,
       period: `${f.period === 'quarter' ? 'Quarter' : 'Year'} to ${day(f.end!)}${fresh ? ', before the latest results' : ''}${f.gain ? '. Includes a one-time gain' : ''}`, tone: f.prior === null || (f.value! < 0 && f.value! >= f.prior) ? 'ask' : f.value! >= f.prior ? 'good' : 'hard',
-      trend: points.length > 3 ? { points, unit: '%', label: captioned('Share of revenue', points, (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`) } : null, url: profit.url });
+      url: profit.url });
   }
   const contracts = figureOf(r, 'contracts');
   // A sliver of a large company's income is not one of its key numbers.
   if (contracts?.figure?.value != null && contracts.figure.value >= 1e6 && (sales ? contractsMatter(r) : true)) {
     const f = contracts.figure;
-    const s = signalOf(r, 'federal_awards');
-    const points = s ? [...historyOf(r, 'federal_awards'), { ts: s.timestamp, value: s.raw_value }].slice(-9) : [];
     out.push({ id: 'contracts', label: 'US government contracts', value: money(f.value!, 'USD'), before: f.change === null ? null : `${signed(f.change)} on the year before`, period: `Year to ${day(f.end!)}`, tone: f.change === null ? 'ask' : tone(f.change),
-      trend: points.length > 3 ? { points, unit: ' million dollars', label: captioned('Total for the 12 months to each quarter', points, (v) => money(v * 1e6, 'USD')) } : null, url: contracts.url });
+      url: contracts.url });
   }
   return out;
 }
@@ -653,6 +653,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const old = changes.find((f) => f.period && f.date && isOld(f.date, now));
   const warning = old && `${old.period === 'year' ? 'These are yearly figures.' : `These figures are from the quarter to ${day(old.date!)}, the newest we could read.`} Check recent news for what has happened since.`;
   const summary = !found ? quietSummary : leads ? study!.why : [`${found.sure.reading[0].toUpperCase()}${found.sure.reading.slice(1)}`, ...(warning ? [warning] : [])].join(' ');
+  const exhibit = person || topic ? null : exhibitOf(r, leads ? null : point?.id ?? null, reader, leads ? facts : changes.some((c) => c.id === 'sales') ? [...changes, ...facts] : [], summary);
   const steps = point && !leads ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
   const results = r.evidence.find((e) => e.event === '2.02');
   const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook').map((x) => x.text).slice(0, 3);
@@ -670,7 +671,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const own = topic ? [] : tilesOf(r).map((t) => ({ ...t, tone: changes.find((f) => f.id === t.id)?.tone ?? t.tone }));
   // The number in the headline comes first among the key numbers.
   const public_ = changes[0]?.amount && !own.some((t) => t.id === changes[0].id) && !topic ? changes[0] : null;
-  const tiles: Tile[] = [...(public_ ? [{ id: public_.id, label: public_.kind === 'grants' ? 'US government grants' : 'US government contracts', value: money(public_.amount!), before: public_.move == null ? null : `${signed(public_.move)} on the year before`, period: public_.date ? `Year to ${day(public_.date)}` : 'Latest year', tone: public_.tone, trend: null, url: public_.url }] : []), ...own].slice(0, 3);
+  const tiles: Tile[] = [...(public_ ? [{ id: public_.id, label: public_.kind === 'grants' ? 'US government grants' : 'US government contracts', value: money(public_.amount!), before: public_.move == null ? null : `${signed(public_.move)} on the year before`, period: public_.date ? `Year to ${day(public_.date)}` : 'Latest year', tone: public_.tone, url: public_.url }] : []), ...own].slice(0, 3);
   const suppliers = topic ? null : suppliersOf(r, name);
 
   const newest = r.evidence.filter((e) => e.source === 'EDGAR' && !e.figure).sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))[0];
@@ -693,7 +694,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   /** The SEC knows a registered company, even when it holds nothing we can use. */
   const knownThere = (id: SourceId) => id === 'EDGAR' && isRegistered(r);
   return {
-    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, steps, sure: found?.sure ?? null, signs: found?.signs ?? [], study: study ? (leads ? 'leads' : 'adds') : null, web: leads ? [] : web, asked: r.mission.question && r.mission.question.toLowerCase() !== name.toLowerCase() ? r.mission.question : null, parent: r.entity.parent ?? null, outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
+    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, steps, exhibit, stepsTitle: point && !leads && goal === 'general' ? 'Our read' : 'Do this', older: r.evidence_mode === 'live' && !person && !topic && (r.rules ?? 1) < RULES, sure: found?.sure ?? null, signs: found?.signs ?? [], study: study ? (leads ? 'leads' : 'adds') : null, web: leads ? [] : web, asked: r.mission.question && r.mission.question.toLowerCase() !== name.toLowerCase() ? r.mission.question : null, parent: r.entity.parent ?? null, outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
     filing: noFigures && newest ? { ...line(newest), text: newest.title.replace(/^.*?: /, '') } : null,
     recheck: !notConnected(r) && ((coverage === 'unanswered' && !leads) || failed.some((id) => id === 'EDGAR' || (id === 'WIKIMEDIA' && !about?.text) || (id === 'USASPENDING' && !topic) || (topic && !leads && TOPIC_SOURCES.includes(id)))),
     sources: { tooShort, used: answered.filter(uses), other: [...answered.filter((id) => !uses(id)), ...nothing.filter(knownThere)], empty: nothing.filter((id) => !knownThere(id) && id !== 'SECTOR'), failed, noIndustry: nothing.includes('SECTOR') },

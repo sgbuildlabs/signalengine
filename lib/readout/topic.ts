@@ -48,8 +48,8 @@ export function topicPoint(name: string, facts: Fact[], now: number): (Omit<Poin
   if (signs.length < 2) signs.push({ text: spending ? 'Contract money falls next year. Then the interest is fading, whatever is being said.' : 'A contract, a grant or a rule with a date. Any of these would show commitment, not only talk.', date: null });
   return {
     headline: best.lead!, facts: top, steps, signs,
-    sure: { word, why: `${top.length === 1 ? 'one fact' : `${top.length} facts`} from ${origins.length === 1 ? 'one source' : `${origins.length} separate sources`}${newest ? `, ${top.length === 1 ? '' : 'the newest '}from ${monthYear(new Date(newest).toISOString())}` : ''}`,
-      reading: shrinking ? 'public money for this is shrinking. Check what is left before you build on it.' : spending ? 'somebody is paying for this now, so there are buyers to talk to.' : talk ? 'people talk about it. We have no record of who pays for it, which says nothing about private buyers.' : ruled ? 'a rule makes people act, with or without a budget.' : 'work is under way. These records do not show who pays for it.',
-      unknown: spending ? 'what private companies spend on it. These records only show public money.' : 'what private companies spend on it.' },
+    sure: { numbers: { word, why: `${top.length === 1 ? 'one fact' : `${top.length} facts`} from ${origins.length === 1 ? 'one source' : `${origins.length} separate sources`}${newest ? `, ${top.length === 1 ? '' : 'the newest '}from ${monthYear(new Date(newest).toISOString())}` : ''}` }, ours: { word: talk || top.length < 2 ? 'Thin' : 'Fair', why: 'we worked it out from these records. None of them says it' },
+      reading: shrinking ? 'Public money for this is shrinking. Check what is left before you build on it.' : spending ? 'Somebody is paying for this now, so there are buyers to talk to.' : talk ? 'People talk about it. We have no record of who pays for it, which says nothing about private buyers.' : ruled ? 'A rule makes people act, with or without a budget.' : 'Work is under way. These records do not show who pays for it.',
+      unknown: spending ? 'We do not know what private companies spend on it. These records only show public money.' : 'We do not know what private companies spend on it.' },
   };
 }

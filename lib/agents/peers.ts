@@ -21,6 +21,8 @@ export const loadPeers = () => (loaded ??= readFile(join(process.cwd(), 'data', 
   .catch((e: unknown) => { loaded = undefined; throw e; }));
 
 const MIN_OTHERS = 8;
+/** Fewer than that have no middle worth quoting, but they can still be named. */
+const MIN_NAMED = 5;
 /** Older figures say little about now. */
 const MAX_AGE_DAYS = 300;
 /** A company a twentieth of the size is in another business, whatever its industry code says. */
@@ -66,31 +68,37 @@ export const peerGrowth = (load: () => Promise<PeerData>): Agent => async (ctx) 
   const own = rows.find((r) => r.id === cik)!;
   const comparable = rows.filter((r) => r !== own && r.sales >= own.sales / SIZE);
   const all = sum(comparable);
-  const at = data.quarters.findIndex((q, i) => {
+  const quarterWith = (least: number) => data.quarters.findIndex((q, i) => {
     const { end } = span(q);
     return end <= Number(ctx.now) && Number(ctx.now) - end <= MAX_AGE_DAYS * DAY && typeof own.growth[i] === 'number'
-      && comparable.filter((r) => typeof r.growth[i] === 'number').length >= MIN_OTHERS
+      && comparable.filter((r) => typeof r.growth[i] === 'number').length >= least
       && sum(comparable.filter((r) => typeof r.growth[i] === 'number')) >= MIN_SHARE * all;
   });
+  const enough = quarterWith(MIN_OTHERS);
+  const at = enough >= 0 ? enough : quarterWith(MIN_NAMED);
   if (at < 0) throw new AgentIssue('no_results', 'no recent quarter with enough comparable companies');
   if (own.growth[at]! > TAKEOVER) throw new AgentIssue('no_results', 'growth this fast mostly comes from a purchase');
   const others = comparable.flatMap((r) => { const value = r.growth[at]; return typeof value === 'number' ? [{ id: r.id, sales: r.sales, value }] : []; })
     .sort((a, b) => b.sales - a.sales);
   const value = own.growth[at]!;
-  const prior = tenth(median(others.map((o) => o.value)));
+  const prior = enough >= 0 ? tenth(median(others.map((o) => o.value))) : null;
 
   const steady = others.filter((o) => o.value <= TAKEOVER && o.value > -100);
   const weighted = tenth((sum(steady) / steady.reduce((n, o) => n + o.sales / (1 + o.value / 100), 0) - 1) * 100);
   const largest = others.filter((o) => o.value <= TAKEOVER).slice(0, LARGEST);
   const fastest = others.slice(0, Math.ceil(others.length / 2)).filter((o) => o.value <= TAKEOVER).sort((a, b) => b.value - a.value).slice(0, FASTEST);
+  // Enough of them for a comparison by name, the next largest filling up.
+  const named = [...new Set([...largest, ...fastest])].filter((o) => data.names[o.id]);
+  for (const o of others) if (named.length < MIN_NAMED && o.value <= TAKEOVER && data.names[o.id] && !named.includes(o)) named.push(o);
+  if (prior === null && named.length < MIN_NAMED) throw new AgentIssue('no_results', 'too few comparable companies we can name');
   const { start, end } = span(data.quarters[at]);
   const month = new Date(end).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const mine = `${owner(coreName(entity.name))} sales ${moved(value)} in the quarter around ${month}`;
   return output(ctx, [], [{
-    ...evidence('PEERS', `${cik}-${data.quarters[at]}`, `${mine}, while the middle company of ${others.length} other ${group.name} ${moved(prior)}`, page(cik), new Date(end).toISOString()),
+    ...evidence('PEERS', `${cik}-${data.quarters[at]}`, prior === null ? `${mine}, next to ${others.length} other ${group.name}` : `${mine}, while the middle company of ${others.length} other ${group.name} ${moved(prior)}`, page(cik), new Date(end).toISOString()),
     record: {
-      kind: 'peers', value, prior, ...(Number.isFinite(weighted) && { weighted }), unit: 'percent', of: others.length, since: isoDate(start), until: isoDate(end),
-      names: [...new Set([...largest, ...fastest])].filter((o) => data.names[o.id]).map((o) => ({ name: data.names[o.id], value: o.value, url: page(o.id) })),
+      kind: 'peers', value, prior, ...(prior !== null && Number.isFinite(weighted) && { weighted }), unit: 'percent', of: others.length, since: isoDate(start), until: isoDate(end),
+      names: named.map((o) => ({ name: data.names[o.id], value: o.value, url: page(o.id) })),
     },
   }], [], others.length + 1);
 };

@@ -69,6 +69,38 @@ export interface EvidenceItem {
   results_dates?: string[];
   /** What a public record counts, lists or puts a date on. */
   record?: PublicRecord;
+  /** How the total splits up, now and a year earlier, as the report tags it. */
+  parts?: Parts;
+  /** Amounts that came once, each with the sentence that gives it. */
+  one_offs?: OneOff[];
+  /** Operating profit as the company adjusts it, kept only when it adjusted nothing this time. */
+  adjusted?: { value: number; prior: number };
+  /** Visits and spend per visit on a year earlier, in percent. */
+  traffic?: { visits: number; spend: number };
+}
+export interface Part { name: string; value: number; prior: number }
+export interface Parts {
+  by: 'segment' | 'region' | 'product';
+  period: 'quarter' | 'year';
+  /** Last day of the period. */
+  end: string;
+  currency: string;
+  total: number;
+  before: number;
+  list: Part[];
+  /** The part this page is about, when it is a division. */
+  own?: string;
+}
+export interface OneOff {
+  /** A refund of import duties, credits taken back, or a business it bought. */
+  what: 'refund' | 'credits' | 'bought';
+  on: 'sales' | 'profit';
+  /** What it added to the figure in the quarter. Below zero when it lowered it. */
+  amount: number;
+  /** The business that was bought. */
+  name?: string;
+  /** The sentence that says so. */
+  text: string;
 }
 export interface Said {
   /** `sales_reason` is about the whole company; the plan ones come from a restructuring filing. */
@@ -100,7 +132,7 @@ export interface PublicRecord {
   due?: { what: 'comments_close' | 'takes_effect' | 'applications_close' | 'contract_ends'; date: string };
 }
 export interface Figure {
-  kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts';
+  kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts' | 'backlog' | 'gross_profit' | 'net_result';
   /** Missing when the source gave only the change. */
   value: number | null;
   prior: number | null;
@@ -399,6 +431,8 @@ export interface RunRecord {
   memory_before: EntityMemory;
   model: ModelRunResult;
   readout: Readout;
+  /** Which reading rules it was collected under. Missing on briefs from before they were counted. */
+  rules?: number;
   /** A cited web study, written by an AI. Added by the reader's browser once it arrives. */
   research?: Research;
 }

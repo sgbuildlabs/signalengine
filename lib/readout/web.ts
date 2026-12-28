@@ -27,8 +27,8 @@ export function webSure(w: Research): Sure {
   const newest = w.findings.map((f) => f.date ?? '').sort().at(-1);
   // An AI read the pages, so this is never called solid.
   return {
-    word: sites >= 4 && w.findings.length >= 4 ? 'Fair' : 'Thin', reading: w.why, unknown: w.unknown,
-    why: `${w.findings.length} findings from ${sites === 1 ? 'one website' : `${sites} websites`}${newest ? `, the newest from ${monthYear(`${newest}T00:00:00Z`)}` : ''}. An AI read the pages and wrote this, so open the source before you rely on it`,
+    reading: w.why, unknown: w.unknown && `Still open: ${w.unknown}`, ours: { word: sites >= 4 && w.findings.length >= 4 ? 'Fair' : 'Thin', why: 'an AI read the pages and wrote this. Open the source before you rely on it' },
+    numbers: { word: sites >= 4 && w.findings.length >= 4 ? 'Fair' : 'Thin', why: `${w.findings.length} findings from ${sites === 1 ? 'one website' : `${sites} websites`}${newest ? `, the newest from ${monthYear(`${newest}T00:00:00Z`)}` : ''}` },
   };
 }
 const fullDay = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });

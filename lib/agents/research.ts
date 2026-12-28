@@ -59,7 +59,12 @@ export function researchRequest(s: ResearchSubject, now: Date) {
     s.topic ? '' : 'If it is a division or a brand, report on it and not on its parent. Where only a figure for the parent exists, say that it is the parent’s.',
     'Use what is new in the last 12 months, newest and weightiest first. Prefer company releases, filings, regulators, courts, standards and research papers, then major news. Avoid aggregators, share tips and marketing pages.',
     'Rank a finding by how far its source can be trusted. The headline must rest on the strongest sources. Where a study is small, a preprint or not reviewed, say so and give its size. Leave out self-published experiments.',
+    s.topic ? '' : 'Include deals it tried, dropped or closed. When only news reports something, write "reported, not confirmed".',
+    s.topic ? '' : 'For a letter from a regulator, say who else got it and whether a violation is charged. For a customer’s complaint or a lawsuit, say whose claim it is and how large it is.',
+    s.topic ? '' : 'If its shares are not traded, take at least 2 findings from independent news. Name a rival only with a figure for the same measure and period.',
+    s.question ? 'Give the answer itself in the headline. Name the countries whose rules your findings cover.' : '',
     'State only what a source says. Cite a source for every finding. Never invent or estimate a figure, a date or a name.',
+    'In actions, use only figures and dates that stand in your findings. Say what each one measures and whose it is. Keep words that limit a figure, such as "added", "up to" or "in China".',
     s.topic ? '' : 'Every action is for a person outside the organization. Never tell them to do its own work or to question its internal staff.',
     'Write in plain US English, without jargon, filler, praise or advice on investing.',
     'If the subject is a private person, set subject_kind to private_person and leave every list empty.',
@@ -94,6 +99,14 @@ const clean = (v: string, most: number) => {
   return t.length <= most ? t : `${t.slice(0, most).replace(/\s+\S*$/, '')}…`;
 };
 const dayOf = (v: string) => (/^\d{4}-\d\d-\d\d$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v) ? v : null);
+
+const NUMBER = /\$?\d[\d,]*(?:\.\d+)?%?/g;
+/** The figures in a step that no finding has. A date counts when its day and year do. */
+export function strangeFigures(step: string, known: string): string[] {
+  const plain = (v: string) => v.replace(/[$,%]/g, '');
+  const have = new Set((known.match(NUMBER) ?? []).map(plain));
+  return (step.match(NUMBER) ?? []).filter((n) => !have.has(plain(n)));
+}
 
 /** Keeps what a page stands behind. A finding without a link, a date that has passed and a study of a private person are dropped. */
 export function readResearch(reply: unknown, now: Date): Research | null {
@@ -146,11 +159,14 @@ export function readResearch(reply: unknown, now: Date): Research | null {
     if (sources.length === 0 || !date || guessed || date <= today || Date.parse(date) - Number(now) > 730 * DAY) return [];
     return [{ text: clean(w.text, 200).replace(/\.$/, ''), date, url: sources[0].url }];
   }).sort((x, y) => x.date.localeCompare(y.date)).slice(0, 3);
+  const spelled = (iso: string) => `${iso} ${new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`;
+  // The headline and the reason have no source of their own, so a figure only they give does not count.
+  const known = [...findings.flatMap((f) => [f.title, f.detail, f.date ? spelled(f.date) : '']), ...watch.flatMap((w) => [w.text, spelled(w.date)])].join(' ');
   return {
     headline: clean(a.data.headline, 160).replace(/\.$/, ''), why: clean(a.data.why, 420), findings, watch, unknown: clean(a.data.unknown, 260), made_at: now.toISOString(),
     actions: a.data.actions.flatMap((x) => {
       const reader = FOR.find((r) => r === x.reader);
-      return reader && x.label.trim() && x.text.trim() ? [{ reader, label: clean(x.label, 40).replace(/[.:]$/, ''), text: clean(x.text, 320) }] : [];
+      return reader && x.label.trim() && x.text.trim() && strangeFigures(`${x.label} ${x.text}`, known).length === 0 ? [{ reader, label: clean(x.label, 40).replace(/[.:]$/, ''), text: clean(x.text, 320) }] : [];
     }).slice(0, 14),
   };
 }

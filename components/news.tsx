@@ -50,11 +50,11 @@ export function useNews(brief: Brief, live: boolean): NewsState {
   return { lines: news, waiting, ours: false, answered: found?.answered ?? true, gdelt: found?.gdelt ?? false, again };
 }
 
-export function News({ news, brief, link, lead = false }: { news: NewsState; brief: Brief; link: boolean; /** The page has no facts from records, so news comes first. */ lead?: boolean }) {
+export function News({ news, brief, link, lead = false, folded = false }: { news: NewsState; brief: Brief; link: boolean; /** The page has no facts from records, so news comes first. */ lead?: boolean; /** It stands under a heading already. */ folded?: boolean }) {
   const { lines, waiting, answered } = news;
   return (
-    <section className={lead ? 'news lead' : 'news'} aria-labelledby="news">
-      <h2 id="news">Recent news</h2>
+    <section className={lead ? 'news lead' : 'news'} aria-label="Recent news">
+      {!folded && <h2>Recent news</h2>}
       {waiting && lines.length > 0 && <p className="note no-print" role="status">Looking for headlines…</p>}
       {lines.length > 0 ? <ul className={waiting ? 'lines print-only' : 'lines'}>{lines.map((l) => <li key={l.url + l.text}><p>{l.text}</p><Source label={l.source} url={l.url} date={l.date} /></li>)}</ul>
         : <p className="note" role="status">{waiting ? 'Looking for headlines…' : answered ? `We found no recent headlines that are clearly about ${brief.name.replace(/\.$/, '')}.` : 'The news service did not answer.'} {!waiting && !answered && <button type="button" className="lnk no-print" onClick={news.again}>Try again</button>}</p>}

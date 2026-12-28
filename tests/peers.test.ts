@@ -34,7 +34,7 @@ test('peers: own growth beside the median of the others, without a request', asy
 
 test('peers: a takeover is not named as the fastest growing', async () => {
   const r = await run(data({ 104: [180, 1, 1, 996] })).result;
-  assert.deepEqual(r.evidence[0].record!.names!.map((n) => n.name), ['Brand 0', 'Brand 1', 'Brand 2', 'Brand 3']);
+  assert.deepEqual(r.evidence[0].record!.names!.map((n) => n.name), ['Brand 0', 'Brand 1', 'Brand 2', 'Brand 3', 'Brand 5']);
 });
 
 test('peers: an older quarter when the newest is missing, for the company and the others alike, but no stale one', async () => {
@@ -45,8 +45,11 @@ test('peers: an older quarter when the newest is missing, for the company and th
   await assert.rejects(run(data({ 1: [-7, null, null, 5000] }), nike(), {}, new Date('2026-08-01')).result, code('no_results'));
 });
 
-test('peers: silent with fewer than eight others and for anyone who is in no group', async () => {
-  await assert.rejects(run(data({}, 7)).result, code('no_results'));
+test('peers: no middle with fewer than eight others, silent with fewer than five and for anyone who is in no group', async () => {
+  const few = (await run(data({}, 7)).result).evidence[0];
+  assert.deepEqual([few.record!.prior, few.record!.weighted, few.record!.of, few.record!.names!.length], [null, undefined, 7, 5]);
+  assert.match(few.title, /next to 7 other /);
+  await assert.rejects(run(data({}, 4)).result, code('no_results'));
   assert.equal((await run(data({}, 8)).result).evidence[0].record!.of, 8);
   await assert.rejects(run(data(), entity('Target Group', { cik: '0000000999' })).result, code('no_results'));
 });
