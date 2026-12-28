@@ -82,6 +82,12 @@ The first version took one headline in five from sites nobody signs for. `lib/ag
 Then nine repeats were left, so the same-event rules learned job cuts, results and leadership changes told days apart; saudipress.com is blocked for passing off old stories as new. The counts above are from before these last fixes.
 Nothing useful found: Harvard University, American Red Cross, Healthcare staffing.
 
+## M18 - Terms and privacy page (28 Dec 2026)
+`app/terms/page.tsx`. Needed because Parallel requires visitors to accept terms as protective as its own; FRED requires our terms to bind visitors to its terms, a privacy policy and a notice; the Census Bureau and BLS require notices, now below every page (`app/layout.tsx`).
+Agreement is the line under the search box. The privacy part describes what the code does: update it when a source, storage or model changes.
+The owner chose "Signal Engine" as the name and gave the contact address. Not reviewed by a lawyer.
+Open: FRED series `BAA10Y` (`lib/agents/fred.ts`) is Moody's copyright and may not be redistributed without its written consent. Parallel wants its data processing addendum signed before personal data is sent to it.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.

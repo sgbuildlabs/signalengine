@@ -82,6 +82,20 @@ main { max-width: 1120px; margin: 0 auto; padding: 0 24px 96px; }
 .recent li .lnk { min-height: 44px; }
 .recent .note { margin-top: 12px; }
 
+/* Terms, and the notices below every page */
+.agree { margin-top: 12px; font-size: 15px; }
+.agree a, .terms p a, .terms li a, .legal a { text-decoration: underline; text-decoration-color: var(--control); text-underline-offset: 4px; }
+a.brand { text-decoration: none; }
+.terms { padding-top: 36px; }
+.terms > * { max-width: 68ch; }
+.terms h2 { margin-top: 40px; }
+.terms p { margin-top: 12px; }
+.terms ul { margin-top: 12px; padding-left: 20px; list-style: disc; }
+.terms li { margin-top: 8px; }
+.legal { max-width: 1120px; margin: 0 auto; padding: 20px 24px 32px; font-size: 13px; color: var(--muted); }
+.legal a { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
+.legal p { max-width: 100ch; }
+
 /* Brief */
 .brief { display: grid; grid-template-columns: minmax(0, 1fr) 400px; grid-template-areas: 'example example' 'head questions' 'changes changes' 'numbers numbers' 'cols cols' 'further further' 'next next'; column-gap: 64px; }
 .example { grid-area: example; margin-top: 12px; padding: 10px 16px; border-radius: 6px; background: var(--sunk); }
@@ -204,6 +218,7 @@ details > :last-child { margin-bottom: 20px; }
   .bar { gap: 14px; min-height: 60px; padding: 8px 18px; }
   .bar:has(.ask) .brand { font-size: 0; gap: 0; width: 44px; }
   .home { padding-top: 32px; }
+  .legal { padding: 16px 18px 28px; }
   .ask:not(.small) input { flex: none; height: 58px; padding: 0 16px; }
   .ask:not(.small) .pri { position: static; width: 100%; text-align: center; }
   .ask:not(.small) .problem { order: -1; }
@@ -234,7 +249,8 @@ details > :last-child { margin-bottom: 20px; }
   .print-only { display: block; }
   :root { color-scheme: light; --bg: #fff; --sunk: #f3f6f6; --ink: #131a1c; --muted: #536064; --line: #dce3e4; --open: #00789a; --open-ink: #006479; --open-tint: #e0f1f5; --risk: #c7430f; --risk-ink: #a93608; --band: #d3dcde; }
   body { font-size: 10.5pt; }
-  main { padding: 0; }
+  main, .legal { padding: 0; }
+  .legal { margin-top: 20px; font-size: 8pt; }
   .no-print, .skip { display: none !important; }
   .brief { column-gap: 32px; grid-template-columns: minmax(0, 1fr) 270px; grid-template-areas: 'example example' 'head questions' 'changes changes' 'numbers numbers' 'cols cols' 'further further' 'next next'; }
   .changes ol { grid-template-columns: repeat(3, 1fr); gap: 28px; }

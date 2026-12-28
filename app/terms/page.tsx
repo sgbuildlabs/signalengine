@@ -1,0 +1,71 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { getLlmClient } from '@/lib/llm';
+import { isSupabaseConfigured } from '@/lib/storage/config';
+
+export const metadata: Metadata = { title: 'Terms and privacy - Signal Engine' };
+export const dynamic = 'force-dynamic';
+
+const UPDATED = '28 December 2026';
+const CONTACT = 'dxlinnovationlab@gmail.com';
+
+const Out = ({ href, children }: { href: string; children: string }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}<span className="sr"> (opens in a new tab)</span></a>;
+
+/** What Parallel, FRED, the Census Bureau and BLS ask of anyone who passes their data on, and what this app does with what people type. Change it when either changes. */
+export default function TermsPage() {
+  const accounts = isSupabaseConfigured();
+  const model = getLlmClient('agent') !== null;
+  return (
+    <>
+      <header className="bar"><Link className="brand" href="/"><svg viewBox="0 0 34 20" aria-hidden="true"><rect y="6" width="20" height="8" /><circle cx="27" cy="10" r="6.500" /></svg>Signal Engine</Link></header>
+      <main className="terms">
+        <h1>Terms and privacy</h1>
+        <p className="note">Last updated {UPDATED}</p>
+        <p>These are the terms between you and Signal Engine (“we”). By looking up a name here you agree to these terms. If you do not agree, please do not use it.</p>
+
+        <h2>What you get</h2>
+        <p>You type a name and get one page built from public records and news headlines, with links to the sources. Fixed rules choose the facts. The lines on what they usually mean, and the questions, are general guidance. Nothing here is financial, legal, employment or other professional advice.</p>
+
+        <h2>Using it fairly</h2>
+        <p>Use it for your own work or interest, and within the law. You may copy, save and share a brief for that purpose, with its source links. Do not:</p>
+        <ul>
+          <li>collect results automatically or in bulk, or try to get around the limits on use;</li>
+          <li>sell or rent out results, or use them to build a database or a data service;</li>
+          <li>use results to train or develop a machine learning model, or to build something that competes with a service we rely on;</li>
+          <li>clone, take apart, probe or attack this site or the services behind it, or try to work out how those services are built;</li>
+          <li>remove source names, links or notices;</li>
+          <li>look up private individuals, or type private details about yourself or anyone else;</li>
+          <li>use results to break the law, infringe anyone’s rights, or create infringing content;</li>
+          <li>use results to make automatic decisions, without a person checking, that seriously affect other people, such as on hiring, credit, housing, insurance, health care, legal matters or benefits.</li>
+        </ul>
+
+        <h2>News headlines</h2>
+        <p>Most headlines are found by <Out href="https://parallel.ai">Parallel</Out>, a web search service. The headlines found for your search are primarily for your own use. Do not sell them, collect them for a data service or use them to develop AI models. Parallel keeps all rights in its service. The articles belong to their publishers.</p>
+        <p>Parallel finds results with artificial intelligence and does not check or guarantee them. They can be wrong, incomplete or out of date, and others may see similar ones. Open the article before you rely on a headline.</p>
+
+        <h2>Public data</h2>
+        <p>By using Signal Engine you also agree to be bound by the <Out href="https://fred.stlouisfed.org/docs/api/terms_of_use.html">FRED® API Terms of Use</Out>. Some FRED® series belong to others and need their permission for anything beyond personal use.</p>
+        <p>Do not use Census Bureau figures, alone or combined with other data, to identify a person, household, business or other entity, and do not publish them in a way that does. If you identify one by accident, do not use it, and tell the Census Bureau on +1 301-763-6440.</p>
+        <p>Descriptions from Wikipedia are shared under <Out href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</Out>.</p>
+
+        <h2>No guarantees</h2>
+        <p>Signal Engine, and the services and data behind it, are provided “as is”, without warranties of any kind, including fitness for a purpose, accuracy and non-infringement. It may be wrong, slow or unavailable, and we may change or stop it at any time. Check the linked source before you act on anything.</p>
+        <p>Signal Engine is free. As far as the law allows, neither we nor the services we rely on, Parallel included, are liable for any loss that comes from using it, direct or indirect, including lost profit, business, data or goodwill. Nothing here limits rights or liability that the law does not allow to be limited.</p>
+
+        <h2>Your privacy</h2>
+        <ul>
+          <li><strong>What you type.</strong> Our server uses it to work out which name or topic you mean. {model && 'An AI model provider may read it for that purpose. '}It then sends the name or topic it picked out to Parallel and to USAspending, the Federal Register, Wikipedia, GitHub, GDELT and Algolia, which searches Hacker News. Short text may be sent exactly as you typed it, so leave out anything private. Opening a saved brief can send its name again, to look for fresh headlines. For listed companies we ask the SEC by company number.</li>
+          <li><strong>Your internet address.</strong> Our server does not pass it on to these services. The one exception is GDELT, explained below.</li>
+          <li><strong>What Parallel may do with it.</strong> Parallel may keep the search and its results and use them to run and improve its services, including training its AI models. See its <Out href="https://parallel.ai/privacy-policy">privacy policy</Out>.</li>
+          <li><strong>GDELT.</strong> When no headlines were found, your browser may ask <Out href="https://www.gdeltproject.org">GDELT</Out>, a news index, directly. GDELT then sees your internet address and the name you looked up.</li>
+          <li><strong>What we keep.</strong> {accounts ? 'Your email address, your briefs and what the app learned from them are kept in our database. Your chosen role and your sign-in stay in your browser. Removing a brief deletes every brief on that name and what was learned from them.' : 'We have no accounts and no database. Your recent briefs, your chosen role and what the app learned from earlier briefs stay in your own browser, and what it learned about a name is sent back with the next search for it. “Clear all” on the first page removes the briefs and what was learned from them. Your chosen role stays until you clear this site’s data in your browser.'} We hold replies from public sources {accounts ? 'in our database' : 'in our server’s memory'} for a while to save requests, but never Parallel’s.</li>
+          <li><strong>Hosting.</strong> The site runs on Vercel, which handles your internet address and basic request details to deliver and protect it. Our server also holds your address in working memory, not on disk, to limit how many searches one visitor can make. See <Out href="https://vercel.com/legal/privacy-policy">Vercel’s privacy policy</Out>.</li>
+          <li><strong>No tracking.</strong> We use no advertising or analytics cookies, and we do not sell your data.</li>
+        </ul>
+
+        <h2>Changes and contact</h2>
+        <p>We may update these terms. The date at the top shows the latest version, and it applies to searches made after that date. Questions, or a request about your data: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>
+      </main>
+    </>
+  );
+}
