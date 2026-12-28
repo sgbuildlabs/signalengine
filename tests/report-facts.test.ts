@@ -7,6 +7,10 @@ import type { Parts } from '@/lib/types/contracts';
 import { concept, entity, fakeHttp, mission, submissions } from './fixtures/builders';
 
 const END = '2026-09-30';
+const addsUp = (p: Parts) => {
+  const all = [...p.list, ...(p.rest ? [p.rest] : [])];
+  assert.deepEqual([all.reduce((n, x) => n + x.value, 0), all.reduce((n, x) => n + x.prior, 0)], [p.total, p.before]);
+};
 /** A small inline XBRL report: one context per member and period, one figure per context. */
 function report(rows: Array<[member: string | null, now: number, before: number]>, axis = 'us-gaap:StatementBusinessSegmentsAxis', tag = 'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax'): string {
   const periods = [['n', '2026-07-01', '2026-09-30'], ['b', '2025-07-01', '2025-09-30']];
@@ -169,8 +173,9 @@ test('report: a head office that swings from plus to minus is shown, and no part
   const { sets } = partsInReport(report([[null, 502, 464], ['CommercialInvestmentBankMember', 227, 199], ['ConsumerCommunityBankingMember', 212, 195], ['AssetandWealthManagementMember', 69, 60]]).replace(/<td>[^<]*<\/td>/g, '<td></td>') + head(-6, 10)
     + '<p>Our segments are Consumer &amp; Community Banking, Commercial &amp; Investment Bank and Asset &amp; Wealth Management.</p>');
   const parts = chooseParts(sets)!;
-  assert.deepEqual(parts.list.map((p) => p.name), ['Commercial & Investment Bank', 'Consumer & Community Banking', 'Asset & Wealth Management', 'Head office and other']);
-  assert.equal(parts.list.reduce((n, p) => n + p.value - p.prior, 0), parts.total - parts.before);
+  assert.deepEqual(parts.list.map((p) => p.name), ['Commercial & Investment Bank', 'Consumer & Community Banking', 'Asset & Wealth Management']);
+  assert.deepEqual(parts.rest, { name: 'Head office and other', value: -6e6, prior: 10e6 });
+  addsUp(parts);
   assert.match(partsLine(parts)!, /^Commercial & Investment Bank grew the most, by /);
 });
 
@@ -178,4 +183,108 @@ test('names from tags: no word twice, and a brand stays a brand', () => {
   assert.equal(memberName('tgt:OtherOtherMember'), 'Other');
   const { sets } = partsInReport(report([[null, 100, 90], ['BrandLoyaltyMember', 60, 45], ['CreditCardsMember', 40, 45]]) + '<p>Brand Loyalty and Credit Cards.</p>');
   assert.deepEqual(sets[0].list.map((p) => p.name), ['Brand Loyalty', 'Credit Cards']);
+});
+
+const PRODUCT = 'srt:ProductOrServiceAxis';
+const REGION = 'srt:StatementGeographicalAxis';
+/** The same report without words in its rows, as when divisions are columns. `said` is its running text. */
+const columns = (html: string, said: string) => html.replace(/<td>[^<]*<\/td>/g, '<td></td>') + `<p>${said}</p>`;
+/** Two tables in one report. */
+const both = (a: string, b: string) => a + b.replace(/(id|contextRef|unitRef)="([^"]+)"/g, '$1="z$2"');
+const shown = (html: string) => chooseParts(partsInReport(html).sets);
+const names = (html: string) => shown(html)?.list.map((p) => p.name) ?? null;
+
+test('split: what is missing is a row of its own, and a gap that explains the change ends the split', () => {
+  const p = shown(report([[null, 1000, 900], ['AirMember', 600, 540], ['LandMember', 390, 355]]))!;
+  assert.deepEqual(p.rest, { name: 'Everything else', value: 10e6, prior: 5e6 });
+  addsUp(p);
+  const between = shown(report([[null, 1000, 900], ['AirMember', 700, 600], ['LandMember', 315, 312]]))!;
+  assert.deepEqual(between.rest, { name: 'Everything else', value: -15e6, prior: -12e6 });
+  addsUp(between);
+  assert.equal(shown(report([[null, 1000, 1000], ['AirMember', 600, 610], ['LandMember', 385, 400]])), null, 'the gap moved more than a fifth of what the parts did');
+  assert.equal(shown(report([[null, 1000, 900], ['EuropeMember', 700, 600], ['AsiaMember', 315, 312]], REGION)), null, 'regions that add up to more overlap');
+});
+
+test('split: the most detail wins over a subtotal, and a sum under a tagging word is no part', () => {
+  const rows: Array<[string | null, number, number]> = [[null, 1000, 900], ['AirMember', 400, 380], ['LandMember', 350, 310], ['AirAndLandMember', 750, 690], ['SeaMember', 250, 210]];
+  const p = shown(report(rows))!;
+  assert.deepEqual(p.list.map((x) => x.name), ['Air', 'Land', 'Sea']);
+  assert.equal(p.rest, undefined);
+  assert.equal(partNamed(partsInReport(report(rows)).sets, 'Air Land', 'Acme')?.own, 'Air And Land', 'a division that is a sum of others still has its page');
+  assert.equal(names(report([[null, 1000, 900], ['ReportableSegmentAggregationBeforeOtherOperatingSegmentMember', 930, 820], ['OtherOperatingSegmentsMember', 70, 80]])), null);
+  // The subtotal goes too when something else is missing.
+  const near = shown(report([[null, 1000, 900], ['AirMember', 600, 540], ['LandMember', 230, 205], ['SeaMember', 160, 150], ['LandAndSeaMember', 390, 355]]))!;
+  assert.deepEqual(near.list.map((x) => x.name), ['Air', 'Land', 'Sea']);
+  addsUp(near);
+});
+
+test('split: a part that is new this year needs no figure for the year before', () => {
+  const html = report([[null, 1000, 900], ['AirMember', 700, 600], ['LandMember', 250, 300], ['SeaMember', 50, 7]]).replace(/<td><ix:nonFraction contextRef="c3b"[\s\S]*?<\/td>/, '<td>—</td>');
+  const p = shown(html)!;
+  assert.deepEqual(p.list.at(-1), { name: 'Sea', value: 50e6, prior: 0 });
+  addsUp(p);
+});
+
+test('split: one that says nothing is passed over for the next', () => {
+  const region = report([[null, 1000, 900], ['EuropeMember', 600, 500], ['AsiaMember', 400, 400]], REGION);
+  for (const [a, b, why] of [['MainThing', 'SideThing', 'nearly the whole company'], ['SalesAndOtherOperating', 'OtherIncome', 'lines of the income statement'], ['Product', 'Collaboration', 'kinds of accounting'], ['Primary', 'AllOther', 'no word on what it is']] as const) {
+    const top = why === 'nearly the whole company' ? 960 : 880;
+    const weak = report([[null, 1000, 900], [`${a}Member`, top, top - 100], [`${b}Member`, 1000 - top, 1000 - top]], why === 'nearly the whole company' || a === 'Primary' ? undefined : PRODUCT);
+    assert.equal(shown(weak), null, why);
+    assert.equal(shown(both(weak, region))?.by, 'region', why);
+  }
+});
+
+test('split: too many parts become the largest ones and everything else', () => {
+  const rows = Array.from({ length: 11 }, (_, i): [string, number, number] => [`${'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo'.split(' ')[i]}Member`, 200 - i * 10, 180 - i * 10]);
+  const total = (k: 1 | 2) => rows.reduce((n, r) => n + r[k], 0);
+  const html = report([[null, total(1), total(2)], ...rows]);
+  const p = shown(html)!;
+  assert.deepEqual([p.list.length, p.list[0].name, p.rest?.name], [7, 'Alpha', 'Everything else']);
+  addsUp(p);
+  const own = partNamed(partsInReport(html).sets, 'Kilo', 'Acme')!;
+  assert.ok(own.list.some((x) => x.name === own.own), 'the part a page is about is never folded');
+  addsUp(own);
+});
+
+test('split: what the company calls the remainder is the rest', () => {
+  const office = shown(report([[null, 1000, 900], ['AirMember', 600, 540], ['LandMember', 350, 310], ['CorporateAndOtherMember', 50, 50]]))!;
+  assert.deepEqual([office.list.length, office.rest], [2, { name: 'Head office and other', value: 50e6, prior: 50e6 }]);
+  const other = shown(report([[null, 1000, 900], ['AirMember', 600, 540], ['LandMember', 350, 310], ['AllOtherMember', 50, 50]]))!;
+  assert.equal(other.rest?.name, 'Everything else');
+  assert.deepEqual(names(report([[null, 1000, 900], ['AirMember', 600, 540], ['CorporateBankingMember', 400, 360]])), ['Air', 'Corporate Banking'], 'a business with "corporate" in its name');
+});
+
+test('names: as a person wrote them in the row', () => {
+  const row = (label: string) => names(report([[null, 1000, 900], ['XMember', 600, 540], ['LandMember', 400, 360]], PRODUCT).replace('<td>X</td>', `<td>${label}</td>`))?.[0];
+  for (const [label, name] of [
+    ['Supply Lines (&#8220;SL&#8221;)', 'Supply Lines'], ['U.S.Domestic Package', 'U.S. Domestic Package'], ['Wholesale sales and revenues', 'Wholesale'], ['Retail bicycle sales, net', 'Retail bicycle'],
+    ['Recycling Processing and Sales', 'Recycling Processing and Sales'], ['Purchased tin<sup>a</sup>', 'Purchased tin'], ['Acme Services total', 'Acme Services'], ['Total sprockets', 'Sprockets'], ['Pharmaceutical segment', 'Pharmaceuticals'], ['U.S.', 'US'],
+  ]) assert.equal(row(label), name, label);
+});
+
+test('names: from a tag, as the report writes them', () => {
+  const tag = (member: string, said: string) => names(columns(report([[null, 1000, 900], [member, 600, 540], ['LandMember', 400, 360]]), said))?.[0];
+  assert.equal(tag('A.PacificMember', 'Our regions are Asia Pacific and Land.'), 'Asia Pacific');
+  assert.equal(tag('AcmeCoFoodsMember', 'Sales of AcmeCo Foods rose.'), 'AcmeCo Foods');
+  assert.equal(tag('BobsClubUSMember', 'Sales of Bob’s Club U.S. rose.'), 'Bob’s Club U.S.');
+  assert.equal(tag('CDBUMember', 'Our Core Data Center Business Unit (“CDBU”) grew.'), 'Core Data Center Business Unit');
+  assert.equal(tag('MCBUMember', 'the Mobile and Client Business Unit (MCBU) grew.'), 'Mobile and Client Business Unit');
+  assert.equal(tag('AMIMember', 'We report AM International (“AMI”) apart.'), 'AM International');
+  assert.equal(tag('ESPMember', 'Nothing explains it.'), 'ESP');
+  // A tag every company shares is in the tag maker's words. Without them in the report, nobody at the company calls it that.
+  const shared = (said: string) => names(columns(report([[null, 1000, 900], ['BankServicingMember', 600, 540], ['LandMember', 400, 360]]), said).replace('x:BankServicing', 'us-gaap:BankServicing').replace(/x:BankServicing/g, 'us-gaap:BankServicing'));
+  assert.equal(shared('Land did well.'), null);
+  assert.deepEqual(shared('Bank servicing and land did well.'), ['Bank Servicing', 'Land']);
+  assert.equal(memberName('us-gaap:NonUsMember'), 'Outside the US');
+  assert.equal(memberName('us-gaap:ProductAndServiceOtherMember'), 'Other');
+});
+
+test('report: total sales come with their days, a utility’s too, and not from a rounded sentence', () => {
+  const utility = report([[null, 6701, 6247]], undefined, 'us-gaap:RegulatedAndUnregulatedOperatingRevenue');
+  const contracts = report([[null, 6100, 6000]]);
+  const { sales } = partsInReport(both(utility, contracts));
+  assert.deepEqual(sales, { value: 6701e6, prior: 6247e6, period: 'quarter', end: END, currency: 'USD', days: [92, 92] });
+  const rounded = report([[null, 6800, 6200]], undefined, 'us-gaap:RegulatedAndUnregulatedOperatingRevenue').replace(/decimals="-6"/g, 'decimals="-8"');
+  assert.equal(partsInReport(both(rounded, utility)).sales?.value, 6701e6);
 });
