@@ -46,7 +46,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   /** False for the made-up example: a real name next to it would get made-up figures. */ comparable: boolean; unsaved: boolean; busy: boolean; compareProblem: string | null;
 }) {
   const brief = useMemo(() => buildBrief(record, goal), [record, goal]);
-  const news = useNews(brief, record.evidence_mode === 'live');
+  const news = useNews(brief, record.evidence_mode === 'live' && brief.study !== 'leads');
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
   const [other, setOther] = useState('');
   /** Said aloud only after the reader changed it. */
@@ -152,19 +152,19 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
       </section>}
 
       <div className="cols">
-        {!newsLeads && !brief.person && (!brief.study || (news.lines.length > 0 && !news.waiting)) && <News news={news} brief={brief} link={live} />}
+        {!newsLeads && !brief.person && brief.study !== 'leads' && <News news={news} brief={brief} link={live} />}
         <div className="stack">
         {brief.outlook && <section aria-labelledby="outlook">
           <h2 id="outlook">What {name} says comes next</h2>
           {brief.outlook.lines.map((x) => <blockquote key={x}>“{x}”</blockquote>)}
           <Source label="Results release" url={brief.outlook.url} date={brief.outlook.date} />
         </section>}
-        <section aria-labelledby="about">
+        {(brief.about || brief.gap || brief.filing || brief.study !== 'leads') && <section aria-labelledby="about">
           <h2 id="about">{topic ? 'What it is' : 'Who they are'}</h2>
           {brief.about ? <><p className={brief.about.text ? undefined : 'note'}>{brief.about.text ?? 'Wikipedia has a page, but its summary did not come through this time.'}</p><Source label="Wikipedia" url={brief.about.url} /></> : <p className="note">{record.evidence_mode === 'demo' ? (record.mission.target === EXAMPLE ? 'A made-up retailer, used to show what a brief looks like.' : 'Sample data has no description.') : brief.sources.failed.includes('WIKIMEDIA') ? 'Wikipedia did not answer this time.' : 'No Wikipedia page clearly matches this name.'}</p>}
           {brief.gap && <p className="gap note">{brief.gap}</p>}
           {brief.filing && <><p className="gap">Newest filing: {brief.filing.text}</p><Source label={brief.filing.source} url={brief.filing.url} date={brief.filing.date} /></>}
-        </section>
+        </section>}
         </div>
       </div>
 

@@ -9,14 +9,14 @@ const NOW = new Date('2026-12-28T12:00:00Z');
 const answer = {
   subject_kind: 'organization', headline: 'Verizon Business grew while a copper shutdown waits', why: 'Revenue rose 2.6%.', unknown: 'Full-year results are not out.',
   findings: [
-    { title: 'Q3 revenue $7.023B, up 2.6%', detail: 'Revenue rose 2.6% to $7.023B in the third quarter.', date: '2026-10-26', direction: 'good' },
-    { title: 'FCC delays the “copper” shutdown', detail: 'The FCC said on December 18 that it needs more time.', date: '2026-12-18', direction: 'hard' },
-    { title: 'A claim without any page behind it', detail: 'Nobody can check this one, so it must go.', date: '2026-12-01', direction: 'ask' },
+    { title: 'Q3 revenue $7.023B, up 2.6%', detail: 'Revenue rose 2.6% to $7.023B in the third quarter.', date: '2026-10-26', direction: 'good', source_url: 'https://www.example0.com/page/' },
+    { title: 'FCC delays the “copper” shutdown', detail: 'The FCC said on December 18 that it needs more time.', date: '2026-12-18', direction: 'hard', source_url: '' },
+    { title: 'A claim without any page behind it', detail: 'Nobody can check this one, so it must go.', date: '2026-12-01', direction: 'ask', source_url: 'https://made-up.example/x' },
   ],
   actions: [{ reader: 'anyone', label: 'Ask', text: 'Ask which lines use copper.' }, { reader: 'sell', label: 'Pitch', text: 'Offer a move off copper.' }, { reader: 'nobody', label: 'x', text: 'y' }],
   watch: [
-    { text: 'Fourth quarter results come out', date: '2027-01-24' }, { text: 'Fourth quarter earnings call', date: '2027-01-29' },
-    { text: 'Something that is over', date: '2026-12-08' }, { text: 'An undated ruling', date: '' },
+    { text: 'Fourth quarter results come out', date: '2027-01-24', source_url: 'https://ir.example.com/dates' }, { text: 'Fourth quarter earnings call', date: '2027-01-29', source_url: 'https://ir.example.com/dates' },
+    { text: 'Something that is over', date: '2026-12-08', source_url: 'https://ir.example.com/dates' }, { text: 'An undated ruling', date: '', source_url: 'https://ir.example.com/dates' },
   ],
 };
 /** A citation over each finding named, and over the whole list of things to watch. */
@@ -31,6 +31,12 @@ test('a finding is kept only with the page that stands behind it', () => {
   const r = readResearch(reply(answer, [0, 1]), NOW)!;
   assert.deepEqual(r.findings.map((f) => [f.title, f.sources[0].url]), [['Q3 revenue $7.023B, up 2.6%', 'https://www.example0.com/page'], ['FCC delays the “copper” shutdown', 'https://www.example1.com/page']]);
   assert.deepEqual(r.actions.map((x) => x.reader), ['anyone', 'sell']);
+});
+test('a citation that spans the whole reply does not put its page under every finding', () => {
+  const r = reply(answer, [0, 1]);
+  const { text, annotations } = r.output[1].content![0];
+  annotations.unshift({ type: 'url_citation', url: 'https://wide.example/', title: 'Wide', start_index: 0, end_index: text.length });
+  assert.deepEqual(readResearch(r, NOW)!.findings.map((f) => f.sources.map((x) => x.url)), [['https://www.example0.com/page'], ['https://www.example1.com/page']]);
 });
 test('days that have passed, are missing or were guessed are not announced', () => {
   assert.deepEqual(readResearch(reply(answer, [0, 1]), NOW)!.watch.map((w) => w.date), ['2027-01-29']);

@@ -145,7 +145,7 @@ a.brand { text-decoration: none; }
 .changes ol:is([data-n='5'], [data-n='6']) { row-gap: 0; }
 .changes ol:is([data-n='5'], [data-n='6']) > li:nth-child(n+4) { border-top: 1px solid var(--line); }
 .changes ol:is([data-n='5'], [data-n='6']) > li:nth-child(4)::before { display: none; }
-.changes li > .src + .src { margin-left: 16px; }
+.changes li > .src { margin-right: 16px; }
 .changes.web { margin-top: 40px; }
 .changes.web > .note { margin: 12px 0 0; }
 .study { margin-top: 32px; padding: 14px 18px; background: var(--sunk); border-radius: 6px; }
