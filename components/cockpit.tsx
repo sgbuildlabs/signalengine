@@ -48,7 +48,7 @@ export function Cockpit({ config }: { config: AppConfig }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [reading, setReading] = useState(false);
   const [unsaved, setUnsaved] = useState<string | null>(null);
-  const [goal, setGoal] = useState<Goal>('general');
+  const [goal, setGoal] = useState<Goal>('sell');
   const running = useRef<AbortController | null>(null);
   const stage = useRef<HTMLElement>(null);
   const moveFocus = useRef(false);
@@ -235,6 +235,7 @@ export function Cockpit({ config }: { config: AppConfig }) {
         {view.kind === 'error' && (
           <section className="failed"><h1>That did not finish</h1><p className="lede">{view.message}</p>
             <div className="acts"><button type="button" className="pri" onClick={view.retry}>Try again</button><button type="button" className="sec" onClick={() => goBack(view.back)}>{view.back ? 'Back to the last brief' : 'Back to start'}</button></div>
+            <p className="note">Keeps happening? <a className="lnk" href={`mailto:dxlinnovationlab@gmail.com?subject=${encodeURIComponent('Signal Engine: a brief did not finish')}&body=${encodeURIComponent(`Message shown: ${view.message}\n\nWhat did you type?\n`)}`}>Tell us in an email</a></p>
           </section>
         )}
       </main>

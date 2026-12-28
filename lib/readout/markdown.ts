@@ -3,13 +3,13 @@ import type { RunRecord } from '@/lib/types/contracts';
 import { type Brief, type Line } from './brief';
 
 /** The brief as text for an email, a document or a chat. */
-export function briefToMarkdown(b: Brief, r: RunRecord): string {
+export function briefToMarkdown(b: Brief, r: RunRecord, reader?: string): string {
   const link = (text: string, url: string) => (url.startsWith('https://') || url.startsWith('http://')
     ? `[${text.replace(/[[\]\\<]/g, '')}](${url.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29')).replace(/\s/g, encodeURIComponent)})` : text);
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
   const day = (iso: string | null) => (iso ? `, ${iso.slice(0, 10)}` : '');
   const line = (l: Line) => `${link(l.text, l.url)} (${l.source}${day(l.date)})`;
-  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.quote && !f.title.includes(f.quote) && `“${f.quote}”`, f.soWhat && `So: ${f.soWhat}`, `(${link(f.source, f.url)}${day(f.published)})`].filter(Boolean).join(' ');
+  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.names?.length && f.kind !== 'peers' && `${f.names.slice(0, 4).map((n) => `${n.url ? link(n.name, n.url) : n.name}${n.note ? ` (${n.note})` : ''}`).join('; ')}.`, f.quote && !f.title.includes(f.quote) && `“${f.quote}”`, f.soWhat && `So: ${f.soWhat}`, `(${link(f.source, f.url)}${day(f.published)})`].filter(Boolean).join(' ');
   const news = section('Recent news', b.news.map(line));
   return [
     `# ${b.headline}`,
@@ -19,7 +19,7 @@ export function briefToMarkdown(b: Brief, r: RunRecord): string {
     r.evidence_mode === 'demo' ? '> Example with a made-up company. Not real evidence.\n' : '',
     `${b.summary}\n`,
     // The same order as the page: without facts from records, the news comes first.
-    section('Do this', b.steps.map((x) => `**${x.label}:** ${x.text}`)),
+    section(reader && !b.topic ? `Do this (${reader.toLowerCase()})` : 'Do this', b.steps.map((x) => `**${x.label}:** ${x.text}`)),
     b.changes.length > 0 ? section('Why we say this', b.changes.map(fact)) : news,
     b.sure && section('How sure we are', [`**${b.sure.word}:** ${b.sure.why}.`, `**We do not know** ${b.sure.unknown}`]),
     section('Look again when', b.signs.map((x) => x.text)),

@@ -89,12 +89,43 @@ The owner chose "Signal Engine" as the name and gave the contact address. Not re
 FRED series `BAA10Y` was removed: it is Moody's copyright and may not be redistributed without its written consent. The two series left come from the Federal Reserve Board and BLS.
 Open: Parallel wants its data processing addendum signed before personal data is sent to it.
 
+## M19 - The latticework and nine more sources (28 Dec 2026)
+Asked for by the owner: output was weak and thin, and gave no help in how to use it.
+Each page now has one point, what to do about it, four facts at most, how sure we are, and when to look again. Nine frameworks, cut down to rules in `lib/readout/`:
+1. Competing explanations: is the fall a real one, or a change in what is counted (deals, a lost week, currency)?
+2. Them or the market: the middle growth of companies in the same field (`data/peers.json`, made by `scripts/import-peers.py`).
+3. Where the profit went: more or less kept of each dollar.
+4. Trigger events and their dates: plans, leaders, contracts, comment periods.
+5. Commitment ladder: money and rules, then work, then talk. Talk never leads when money is on record.
+6. MEDDPICC, cut down: who to ask, what to say, what would stop it, what we do not know.
+7. Sureness as intelligence analysts write it (ICD 203): on record, our reading, unknown. Solid, Fair or Thin.
+8. Signs to watch: what would confirm the reading and what would reverse it, with a date where there is one.
+9. Rumelt's kernel: one diagnosis, then steps that follow from it.
+Looked at and left out: Altman Z, Piotroski, Rule of 40, Five Forces, Ansoff, PESTLE, Wardley maps, Challenger, Jobs to be Done, Kotter and ADKAR. They need figures or inside knowledge that public records do not give.
+New sources, all free and without a key: company peers (SEC figures), SEC full text search, LDA.gov lobbying reports, ClinicalTrials.gov, openFDA, CPSC and NHTSA recalls, Grants.gov, CISA. USAspending now also gives grants won, who pays, who wins and which contracts end. Results releases and plan filings are read for the company's own reasons, checked against the figures in the same release.
+Parallel AI stays the news source only: $0.001 a request, at most three a brief. It could return some of this data, but the agencies' own records are free, exact and may be stored.
+Decision: wording is made by fixed rules, so a brief costs nothing beyond the news search and never invents a figure.
+
+Review of the output (28 Dec 2026): four readers gave 60 comments on 40 live briefs. Fixed as rules, not one by one:
+- One-time gains are named and taken out of the margin (Medtronic: 35.6% of revenue, 14.4% without the MiniMed gain).
+- Operating profit is checked against the income statement in the release. Honeywell files the total of its divisions under that name: $1.06B, when it was $740M.
+- Praise ("strong execution") is no reason for growth, so it is not quoted as one.
+- Contracts are looked up in the register, under the legal name. SpaceX went from nothing to $3.9B. Parent registrations are never used: they change, and count companies twice. A total far from the register is left out.
+- Left as they are: Netflix's one-off expense a year ago is not taken out, and some fact cards have no date.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.
 - Wikipedia sometimes refuses hosted servers. The page then says so, and offers a near match instead of guessing.
-- Private firms, universities and public bodies have little beyond news and a description. Grants are not searched, only contracts won.
+- Private firms have little on record: lobbying, recalls, contracts and grants where there are any.
+- USAspending.gov can take over 20 seconds. Listed companies wait 12 seconds for it, others 22, and the page says when it did not answer.
+- `data/peers.json` is a snapshot. Run `scripts/import-peers.py` after each quarter's filings (mid February, May, August, November).
+- Some companies stop tagging a figure (Duke Energy after March 2026). The page then gives the date of the newest one it could read.
 
 ## Pending / needs the owner
-- Supabase project + keys, LLM key, `SEC_USER_AGENT` contact string (SEC requires one).
-- Allow source hosts in this cloud environment to smoke-test live agents.
+- Parallel billing: auto-reload off and a small prepaid balance. Sign its data processing addendum.
+- Vercel Hobby is for personal, non-commercial use. A pilot for a business needs Pro.
+- A lawyer's look at the terms page.
+- Remove `TAVILY_API_KEY` and `CURRENTS_API_KEY` from Vercel; nothing reads them.
+- Optional: free keys for openFDA and LDA.gov, for higher limits.
+- On hold: the AI check of headlines, which needs a model key.

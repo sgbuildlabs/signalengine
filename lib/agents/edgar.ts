@@ -4,7 +4,7 @@ import type { EvidenceItem, Figure, HistoryPoint } from '@/lib/types/contracts';
 import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
 import { htmlToText, itemQuote, pickRelease } from './filing-text';
 import { fetchJson, HttpError, type HttpOptions } from './http';
-import { amountIn, readPlan, readRelease } from './release-text';
+import { amountIn, readPlan, readRelease, type Release } from './release-text';
 import {
   type Agent, AgentIssue, countMeasurement, DAY, describeError, evidence, isoDate, type Measurement, MIN_HISTORY, output, startOfDay,
   trailingWindows,
@@ -319,7 +319,7 @@ const MAX_QUOTED = MAX_HIGHLIGHTS;
 const QUOTED_EVENTS = new Set(['1.03', '1.05', '2.01', '2.05', '2.06', '4.02', '5.01', '5.02']);
 
 /** Adds the company's own words to the events. An announcement that cannot be read keeps its label and link. */
-async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boolean) => Promise<string>, quarters: Quarter[], name: string): Promise<EvidenceItem[]> {
+async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boolean) => Promise<string>, quarters: Quarter[], name: string, onStatement?: (s: NonNullable<Release['statement']>, published: number) => void): Promise<EvidenceItem[]> {
   const telling = items.filter((e) => e.event && QUOTED_EVENTS.has(e.event)).slice(0, MAX_QUOTED);
   return Promise.all(items.map(async (e): Promise<EvidenceItem> => {
     try {
@@ -335,10 +335,11 @@ async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boole
       const listing = z.object({ directory: z.object({ item: z.array(z.object({ name: z.string() })) }) }).parse(JSON.parse(await text(`${folder}index.json`, true)));
       const file = pickRelease(listing.directory.item.map((f) => f.name), decodeURIComponent(e.url.slice(at)));
       if (!file) return e;
-      const { sales, said } = readRelease(htmlToText(await text(folder + encodeURIComponent(file), false)), name);
+      const { sales, said, statement } = readRelease(htmlToText(await text(folder + encodeURIComponent(file), false)), name);
       const published = Date.parse(e.published_at ?? '');
       // A total that cannot be this company's quarter means the release was misread, so none of it is used.
       if (sales && !plausible(sales.value ?? amountIn(sales.quote), quarters.at(-1)?.value ?? null)) return e;
+      if (statement) onStatement?.(statement, published);
       if (!sales && said.length === 0) return e;
       const read = { ...e, url: folder + encodeURIComponent(file), ...(said.length > 0 && { said }) };
       if (!sales) return read;
@@ -428,6 +429,32 @@ function figureEvidence(kind: Figure['kind'], pair: ReturnType<typeof yearPair>,
   }];
 }
 
+/** Two reports give different sales for the same quarter a year ago: part of the company was taken out since. */
+export function wasRestated(facts: Fact[], end: number): boolean {
+  const values = facts.filter((f) => f.start && isQuarter(days(Date.parse(f.start), Date.parse(f.end))) && isYear(days(Date.parse(f.end), end))).map((f) => f.val);
+  return values.length > 1 && Math.min(...values) > 0 && Math.max(...values) / Math.min(...values) > 1.05;
+}
+/**
+ * The results release has the income statement itself. What a company files as operating profit is sometimes the sum of its
+ * divisions, and what it earned can be a business it sold.
+ */
+export async function againstStatement(amounts: EvidenceItem[], statement: { of: NonNullable<Release['statement']>; published: number } | null, instead: () => Promise<EvidenceItem[]>): Promise<{ amounts: EvidenceItem[]; dropped: boolean }> {
+  const [sales, profit] = (['sales', 'operating_profit'] as const).map((kind) => amounts.find((e) => e.figure?.kind === kind && e.figure.period === 'quarter')?.figure);
+  if (!statement || !sales?.value || !profit?.value || !profit.end) return { amounts, dropped: false };
+  const { of, published } = statement;
+  const late = days(Date.parse(profit.end), published);
+  // Only the same quarter in the same units can be checked.
+  if (late < 0 || late > 80 || Math.abs(of.sales / sales.value - 1) > 0.01) return { amounts, dropped: false };
+  if (of.stated && Math.abs(of.stated.now - profit.value) > 0.02 * Math.abs(profit.value)) {
+    const { now, before } = of.stated;
+    return { amounts: amounts.map((e) => (e.figure === profit ? { ...e, title: e.title.split(':')[0] + ': Operating profit, from the results release', figure: { ...profit, value: now, prior: before, change: (now / before - 1) * 100 } } : e)), dropped: true };
+  }
+  if (of.profit === null) return { amounts, dropped: false };
+  if (Math.abs(of.profit - profit.value) > 0.02 * Math.abs(profit.value)) return { amounts: [...amounts.filter((e) => e.figure !== profit), ...await instead()], dropped: true };
+  if (of.gain && of.gain.value >= 0.1 * Math.abs(profit.value)) return { amounts: amounts.map((e) => (e.figure === profit ? { ...e, figure: { ...profit, gain: of.gain! } } : e)), dropped: false };
+  return { amounts, dropped: false };
+}
+
 export const edgar: Agent = async (ctx) => {
   if (!isCompany(ctx.mission.target_type)) throw new AgentIssue('not_applicable', 'filings exist for companies only');
   const headers = secHeaders();
@@ -510,6 +537,7 @@ export const edgar: Agent = async (ctx) => {
     const sales = recentEnough(q, MAX_FACT_AGE_DAYS);
     if (sales) recentQuarters = quarters;
     amounts.push(...figureEvidence('sales', sales, 'quarter', 'USD', name, report));
+    if (sales && revenueFacts.value.some((list) => wasRestated(list, sales.end))) amounts.at(-1)!.figure!.restated = true;
     const profit = income.status === 'fulfilled' && income.value.length ? income.value : null;
     if (sales) {
       const own = recentEnough(profit && pairOfQuarters(toQuarters(profit)), MAX_FACT_AGE_DAYS);
@@ -547,8 +575,14 @@ export const edgar: Agent = async (ctx) => {
   }
   // Announcements never change once filed. Results releases can run to megabytes, so those are not kept.
   const text = (url: string, keep: boolean) => ctx.http.text(url, { ...opts, ttlSeconds: keep ? 86_400 : 0, timeoutMs: 8_000, retries: 1 });
-  const items = [...await withQuotes(listed, text, recentQuarters, name), ...amounts];
+  let statement: { of: NonNullable<Release['statement']>; published: number } | null = null;
+  const read = await withQuotes(listed, text, recentQuarters, name, (of, published) => { if (!statement || published > statement.published) statement = { of, published }; });
+  const checked = await againstStatement(amounts, statement, async () => {
+    const pretax = await Promise.all(PRETAX_TAGS.map(facts)).catch(() => []);
+    return figureEvidence('pretax_profit', recentEnough(pairOfQuarters(mergeTags(pretax.map(toQuarters))), MAX_FACT_AGE_DAYS), 'quarter', 'USD', name, report);
+  });
+  const items = [...read, ...checked.amounts];
   const examined = (filings.status === 'fulfilled' ? filings.value.filings.recent.form.length : 0)
     + (revenues.status === 'fulfilled' ? revenues.value.flat().length : 0);
-  return output(ctx, found.filter((m) => m !== null), items, errors, examined);
+  return output(ctx, found.filter((m) => m !== null && !(checked.dropped && m.type === 'operating_margin')) as Measurement[], items, errors, examined);
 };

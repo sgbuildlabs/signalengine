@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { SOURCES } from '@/lib/catalog/sources';
+import { shorten } from '@/lib/agents/filing-text';
 import { buildBrief, type Fact } from '@/lib/readout/brief';
 import { type Goal, GOALS } from '@/lib/readout/brief-copy';
 import { briefToMarkdown } from '@/lib/readout/markdown';
@@ -15,16 +16,24 @@ function Change({ fact, topic, fresh }: { fact: Fact; topic: boolean; fresh: boo
       <h3>{fact.title}</h3>
       {fact.detail && <p>{fact.detail}</p>}
       {fact.names && fact.kind !== 'peers' && <Names fact={fact} />}
-      {fact.quote && !fact.title.includes(fact.quote) && <blockquote>“{fact.quote}”</blockquote>}
+      {fact.quote && !fact.title.includes(fact.quote) && <Quote text={fact.quote} />}
       {fact.soWhat && <p className="so">{fact.soWhat}</p>}
       <Source label={fact.source} url={fact.url} date={fact.published} />
     </li>
   );
 }
+/** Long ones are cut on screen, at the end of a clause where there is one. Paper gets all of it. */
+function Quote({ text }: { text: string }) {
+  const cut = text.length > 300 ? /^.{120,280}[,;:](?=\s)/.exec(text)?.[0].replace(/[,;:]$/, '…') ?? shorten(text, 280) : null;
+  return <blockquote>{cut ? <><span className="no-print">“{cut}”</span><span className="print-only">“{text}”</span></> : `“${text}”`}</blockquote>;
+}
 /** Who or what is behind a count, so it can be followed up. */
 function Names({ fact }: { fact: Fact }) {
   return <ul className="names">{fact.names!.slice(0, 4).map((n) => <li key={n.name + n.note}>{n.url && /^https:/.test(n.url) ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.name}<span className="sr"> (opens in a new tab)</span></a> : n.name}{n.note && <span> {n.note}</span>}</li>)}</ul>;
 }
+
+/** Counts are the same news when only the day they were counted on has moved. */
+const sameFact = (f: Fact) => `${f.kind}|${/:/.test(f.id) && !f.change ? '' : f.id}|${f.title.replace(/ (?:as of|on|in|to) [A-Z][a-z]+ \d.*$/, '')}`;
 
 const CONTACT = 'dxlinnovationlab@gmail.com';
 
@@ -37,6 +46,8 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   const news = useNews(brief, record.evidence_mode === 'live');
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
   const [other, setOther] = useState('');
+  /** Said aloud only after the reader changed it. */
+  const [chosen, setChosen] = useState(false);
   // On a phone the message can land below the edge of the screen.
   useEffect(() => { if (compareProblem) document.getElementById('compare-problem')?.scrollIntoView({ block: 'nearest' }); }, [compareProblem]);
   const { name, topic } = brief;
@@ -44,14 +55,15 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
     const last = earlier.find((r) => r.created_at < record.created_at);
     if (!last) return null;
     const b = buildBrief(last);
-    return new Set([...b.changes, ...b.more].map((f) => f.title + f.date));
+    // What an older brief never asked for is new to the page, not to the world.
+    return { seen: new Set([...b.changes, ...b.more].map(sameFact)), asked: new Set(last.sources.filter((x) => ['success', 'no_data'].includes(x.status)).map((x) => x.source)) };
   }, [earlier, record]);
   /** Nothing from the records to lead with, so the news does. */
   const newsLeads = brief.changes.length === 0;
   const live = record.evidence_mode === 'live';
   const more = brief.more.filter((f) => f.points > 0);
   async function copy() {
-    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record)); setCopied('yes'); } catch { setCopied('failed'); }
+    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record, GOALS[goal])); setCopied('yes'); } catch { setCopied('failed'); }
     setTimeout(() => setCopied('no'), 2500);
   }
   function compare(e: FormEvent) {
@@ -88,47 +100,40 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         {brief.shared && <p className="warn">Several companies are called {name}. Check that this is the one you mean.</p>}
         <h1>{brief.headline}</h1>
         <p className="lede">{brief.summary}</p>
-        <div className="acts no-print">
+      </header>
+
+      {brief.steps.length > 0 && <aside className="questions" aria-labelledby="steps">
+        <h2 id="steps">Do this</h2>
+        {!topic && (
+          <label className="goal no-print">I am <select value={goal} onChange={(e) => { onGoal(e.target.value as Goal); setChosen(true); }}>{(Object.keys(GOALS) as Goal[]).map((g) => <option key={g} value={g}>{GOALS[g].toLowerCase()}</option>)}</select></label>
+        )}
+        {!topic && <p className="print-only note">For somebody who is: {GOALS[goal].toLowerCase()}</p>}
+        <dl>{brief.steps.map((x) => <div key={x.label}><dt>{x.label}</dt><dd>{x.text}</dd></div>)}</dl>
+        <p className="sr" role="status">{chosen ? `Steps updated for: ${GOALS[goal].toLowerCase()}` : ''}</p>
+      </aside>}
+
+      <div className="save no-print">
+        <div className="acts">
           <button type="button" className="pri" onClick={() => void copy()}>{copied === 'yes' ? 'Copied' : 'Copy brief'}</button>
           <button type="button" className="sec" onClick={() => print()}>Save as PDF</button>
         </div>
         <p className="sr" role="status">{copied === 'yes' ? 'Brief copied.' : ''}</p>
         {copied === 'failed' && <p className="problem" role="alert">Your browser did not allow copying.</p>}
-      </header>
+      </div>
 
       {newsLeads ? !brief.person && <News news={news} brief={brief} link={live} lead /> : (
         <section className="changes" aria-labelledby="changed">
           <h2 id="changed">Why we say this</h2>
-          <ol data-n={brief.changes.length}>{brief.changes.map((f) => <Change key={f.id} fact={f} topic={topic} fresh={before !== null && !before.has(f.title + f.date)} />)}</ol>
+          <ol data-n={brief.changes.length}>{brief.changes.map((f) => <Change key={f.id} fact={f} topic={topic} fresh={before !== null && before.asked.has(f.by) && !before.seen.has(sameFact(f))} />)}</ol>
         </section>
       )}
-
-      {brief.steps.length > 0 && <aside className="questions" aria-labelledby="steps">
-        <h2 id="steps">Do this</h2>
-        {!topic && (
-          <label className="goal no-print">I am <select value={goal} onChange={(e) => onGoal(e.target.value as Goal)}>{(Object.keys(GOALS) as Goal[]).map((g) => <option key={g} value={g}>{GOALS[g].toLowerCase()}</option>)}</select></label>
-        )}
-        <dl>{brief.steps.map((x) => <div key={x.label}><dt>{x.label}</dt><dd>{x.text}</dd></div>)}</dl>
-      </aside>}
 
       {(brief.sure || brief.signs.length > 0) && <section className="trust" aria-label="How far to trust this">
         {brief.sure && <div><h2>How sure we are</h2>
           <p><strong className="strength">{brief.sure.word}</strong> {brief.sure.why[0].toUpperCase() + brief.sure.why.slice(1)}.</p>
-          <p className="note">The facts are on record. What to make of them is our reading.</p></div>}
+          <p>We do not know {brief.sure.unknown}</p></div>}
         {brief.signs.length > 0 && <div><h2>Look again when</h2><ul className="lines">{brief.signs.map((x) => <li key={x.text}>{x.text}</li>)}</ul></div>}
       </section>}
-
-      {brief.tiles.length > 0 && (
-        <section className="numbers" aria-labelledby="numbers">
-          <h2 id="numbers">Key numbers</h2>
-          <ul>{brief.tiles.map((t) => (
-            <li key={t.id}>
-              <div><h3>{t.label}</h3><p className="big">{t.value}</p>{t.before && <p className="was">{t.before}</p>}<p className="note">{t.period}</p></div>
-              {t.trend && <Trend trend={t.trend} tone={t.tone} />}
-            </li>
-          ))}</ul>
-        </section>
-      )}
 
       <div className="cols">
         {!newsLeads && !brief.person && <News news={news} brief={brief} link={live} />}
@@ -146,6 +151,18 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         </section>
         </div>
       </div>
+
+      {brief.tiles.length > 0 && (
+        <section className="numbers" aria-labelledby="numbers">
+          <h2 id="numbers">Key numbers</h2>
+          <ul>{brief.tiles.map((t) => (
+            <li key={t.id}>
+              <div><h3>{t.label}</h3><p className="big">{t.value}</p>{t.before && <p className="was">{t.before}</p>}<p className="note">{t.period}</p></div>
+              {t.trend && <Trend trend={t.trend} tone={t.tone} />}
+            </li>
+          ))}</ul>
+        </section>
+      )}
 
       <section className="further" aria-label="More detail">
         {more.length > 0 && <details><summary>Also on record <span>{more.length}</span></summary><ul className="lines">{more.map((f) => <li key={f.id}><p><strong>{f.title}.</strong> {f.detail} {f.quote && !f.title.includes(f.quote) && `“${f.quote}”`}</p>{f.names && <Names fact={f} />}<Source label={f.source} url={f.url} date={f.published} /></li>)}</ul></details>}
@@ -166,7 +183,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
             {brief.sources.tooShort.length > 0 && <div><dt>Not checked, because the name is too short to search</dt><dd>{names(brief.sources.tooShort)}</dd></div>}
             {brief.sources.noIndustry && <div><dt>Not checked</dt><dd>Industry figures, because we could not tell which industry this is</dd></div>}
           </dl>
-          <p className="note">Facts and figures are taken from these records and linked. The headline, “Do this” and the lines under each fact are our reading, made by fixed rules. They are not advice.</p>
+          <p className="note">Facts and figures are taken from these records and linked. The headline, “Do this” and the lines under each fact are our reading, made by fixed rules. They are not advice. The records were read on {shortDate(record.created_at)}.</p>
         </details>
         {earlier.length > 0 && <details className="no-print"><summary>Earlier briefs on {name} <span>{earlier.length}</span></summary><ul className="lines">{earlier.map((r) => <li key={r.run_id}><button type="button" className="lnk" onClick={() => onOpen(r)}>{shortDate(r.created_at)}: {buildBrief(r).headline}</button></li>)}</ul></details>}
       </section>

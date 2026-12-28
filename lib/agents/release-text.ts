@@ -39,7 +39,7 @@ export const amountIn = (quote: string): number | null => amountsOf(quote)[0]?.v
 
 // ---------- The income statement in the release ----------
 interface Row { now: number; before: number }
-interface Statement { sales: Row; /** Net sales, where fees and interest come on top. */ net: Row | null; /** What one unit in the table is worth. */ unit: number; profit: Row | null; gross: Row | null; overheads: Row | null; costs: Row | null }
+interface Statement { sales: Row; /** Net sales, where fees and interest come on top. */ net: Row | null; /** What one unit in the table is worth. */ unit: number; profit: Row | null; gross: Row | null; overheads: Row | null; costs: Row | null; /** A one-time gain above the profit line. */ gain?: { label: string; value: number } | null }
 const CELL = /\(?-?\s?[$€£]?\s?\(?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\)?(?:\s?\)?\s?(?:%|ppts?|bps?|pts?))?|[—–](?=\s|$)|\bn\/?\.?[ma]\b\.?/gi;
 /** The figures right after a row label, in their columns. A percentage is null, a dash is nothing. */
 function cellsAfter(text: string, from: number): Array<number | null> {
@@ -80,6 +80,18 @@ const LABELS = {
   overheads: [/(?:Total )?(?:Selling(?: and administrative|,? (?:general,?|informational)? ?(?:and|&) (?:administrative|general))(?: expenses?)?|Noninterest expenses?)(?=[\s$\d(])/gi],
   costs: [/Total (?:costs? and (?:operating )?expenses|operating (?:costs? and )?expenses|expenses|operating expense)(?=[\s$\d(])/gi],
 };
+/** "Gain on MiniMed separation" above the operating profit: money that comes once. */
+function gainIn(body: string, at: [number, number]): Statement['gain'] {
+  const end = LABELS.profit[0].exec(body)?.index ?? 0;
+  LABELS.profit[0].lastIndex = 0;
+  const above = body.slice(0, end);
+  for (const m of above.matchAll(/(?:^|\n)\s*((?:Net )?Gains? (?:on|from) [^\n\d$(]{3,70})(?=[\s$\d(—–-])/gi)) {
+    if (/loss/i.test(m[1])) continue;
+    const now = cellsAfter(above, m.index + m[0].length)[at[0]];
+    if (typeof now === 'number' && now !== 0) return { label: m[1].replace(/[\s,$—–-]+$/, ''), value: Math.abs(now) };
+  }
+  return null;
+}
 /** Two years next to each other in the column titles. */
 const YEARS = /\b(20\d\d)\b[^\d]{0,14}\b(20\d\d)\b/g;
 type Found = { row: Row; at: [number, number] };
@@ -116,7 +128,7 @@ export function statementOf(text: string): Statement | null {
     const net = like([/(?:^|\n)\s*(?:Total )?net sales(?=[\s$\d(])/gi]);
     return {
       sales: sales.row, net: net && net.now > sales.row.now * 0.85 ? net : null, unit: inUnits(text.slice(heading.index, heading.index + 700) + text.slice(Math.max(0, heading.index - 200), heading.index), sales.row.now),
-      profit: like(LABELS.profit), overheads: like(LABELS.overheads), costs: like(LABELS.costs),
+      profit: like(LABELS.profit), gain: gainIn(body, sales.at), overheads: like(LABELS.overheads), costs: like(LABELS.costs),
       gross: like(LABELS.gross) ?? (cost && { now: sales.row.now - Math.abs(cost.now), before: sales.row.before - Math.abs(cost.before) }),
     };
   }
@@ -225,8 +237,13 @@ const FOLLOW_UP = /^(?:This|These|The) (?:[\w-]+ ){0,7}?(?:increase|decrease|dec
 const OFFSET = /\b(?:revenues?|sales)\b.*\b(?:was|were) (?:\w+ )?offset by\b.*\b(?:revenues?|sales)\b/i;
 const SALES = /\b(?:revenues?|net sales|sales|turnover)\b/i;
 const PERIOD = 'Q[1-4]|FY|(?:first|second|third|fourth|[A-Z][a-z]+ember|March|June)|quarter(?:ly)?|three|months?|period|weeks|ended|fiscal|20\\d\\d|\\d{2,4}|year';
+/** Every word is one of these. Word by word, because one expression over the whole text can take minutes on odd input. */
+const onlyWords = (s: string, words: RegExp) => s.length <= 200 && s.split(/[\s,’'–—-]+/).every((w) => w === '' || words.test(w));
+const NUMBER_WORD = '\\d[\\d.]*';
+const PERIOD_WORD = 'Q[1-4]|FY\\d*|first|second|third|fourth|[a-z]+ember|march|june|quarter(?:ly)?|three|months?|period|weeks|ended|fiscal|year';
 /** The words that may stand before "revenue" when it means all of it. */
-const COMPANY_LEAD = new RegExp(`^(?:(?:\\d[\\d,.]*(?![\\d,.])|the|our|its|company|total|consolidated|worldwide|global|overall|net|reported|as|operating|GAAP|record|quarterly|first|second|third|fourth|-|’s|in|for|of|and|sales|${PERIOD})(?!\\d)[\\s,’-]*)*$`, 'i');
+const LEAD_WORD = new RegExp(`^(?:${NUMBER_WORD}|${PERIOD_WORD}|the|our|its|company|total|consolidated|worldwide|global|overall|net|reported|as|operating|GAAP|record|s|in|for|of|and|sales)$`, 'i');
+const isCompanyLead = (s: string) => onlyWords(s, LEAD_WORD);
 /** "Revenue for Theme Parks", "sales in Europe". */
 const PART_AFTER = new RegExp(`^\\s+(?:for|from|in|of|at|by|within|attributable to)\\s+(?!(?:the\\s+)?(?:fiscal\\s+)?(?:${PERIOD}|[$€£]|approximately|about|nearly))`, 'i');
 const PROFIT_WORD = /\b(?:income|earnings|profit|EPS|margins?|loss|cash flow|expenses?|orders|backlog)\b/i;
@@ -246,7 +263,28 @@ export interface ResultQuote {
   /** True when the sentence itself, or the income statement next to it, says the change is on a year earlier. */ yearly: boolean;
   /** Total sales of the quarter in dollars, when the sentence gives them. */ value: number | null;
 }
-export interface Release { sales: ResultQuote | null; said: Said[] }
+/** "Operating income $ 740 $ 413", trusted only when the margin printed right after it is the one these figures give. */
+function statedProfit(text: string, st: Statement): { now: number; before: number } | null {
+  for (const m of text.matchAll(/(?:^|\n)\s*Operating (?:income|profit)(?=\s*[$\d(])/gi)) {
+    const [now, before] = cellsAfter(text, m.index + m[0].length);
+    if (typeof now !== 'number' || typeof before !== 'number' || now <= 0 || before <= 0) continue;
+    const near = text.slice(m.index, m.index + 300);
+    if ([[now, st.sales.now], [before, st.sales.before]].every(([p, s]) => near.includes(`${((p / s) * 100).toFixed(1)}`))) return { now: now * st.unit, before: before * st.unit };
+  }
+  return null;
+}
+const REGION_NAME = /^(?:Americas|North America|Latin America|Europe|EMEA|Asia[\w ]*|Greater China|China[\w ]*|International|United States|U\.S\.|Japan|Canada|Rest of World)\b/;
+/** "Americas net revenue decreased 16%": the region that lost most, where no sentence sums them up. */
+function fallingRegion(units: Unit[]): string | null {
+  const falls = units.flatMap((u) => {
+    const m = REGION_NAME.test(u.text) && u.text.length <= MAX_SAID && !longSection(u.line) ? /^.{0,40}?\b(?:net )?(?:revenues?|sales) (?:decreased|declined|fell|(?:were|was) down)(?: by)? (\d+(?:\.\d+)?)\s?%/i.exec(u.text) : null;
+    return m ? [{ text: u.text, by: Number(m[1]) }] : [];
+  });
+  return falls.sort((a, b) => b.by - a.by)[0]?.text ?? null;
+}
+/** Some closures are announced with the results and never get a filing of their own. */
+const leaving = (units: Unit[]) => units.find((u) => u.text.length <= MAX_SAID && /\b(?:plans?|intends?|decided|decision) to (?:exit|discontinue|wind down|close)\b[^.]*\b(?:categor|business|stores|facilit|plants?|operations|brand|markets?)/i.test(u.text))?.text ?? null;
+export interface Release { sales: ResultQuote | null; said: Said[]; /** From the income statement, in full amounts. */ statement: { sales: number; profit: number | null; /** Operating profit from a table of its own, where the statement has no such line. */ stated: { now: number; before: number } | null; gain: { label: string; value: number } | null } | null }
 
 /** Some releases come without an income statement. Then the first total they give stands in for its top line. */
 function headlineOf(units: Unit[]): Statement | null {
@@ -256,7 +294,7 @@ function headlineOf(units: Unit[]): Statement | null {
     const lead = u.text.slice(0, m.index);
     const tail = u.text.slice(m.index + m[0].length);
     const named = /\b(?:total|consolidated|worldwide)\b[\w\s-]{0,30}$/i.test(lead);
-    if (!(named || COMPANY_LEAD.test(lead)) || PART_AFTER.test(tail) || NOT_REPORTED.test(lead)) return [];
+    if (!(named || isCompanyLead(lead)) || PART_AFTER.test(tail) || NOT_REPORTED.test(lead)) return [];
     const now = amountsOf(tail.split(NEXT_SUBJECT)[0])[0]?.value;
     const { change } = changeOf(tail);
     return now ? [{ named, now, before: change === null ? NaN : now / (1 + change / 100) }] : [];
@@ -291,7 +329,7 @@ function salesVerdict(u: Unit, st: Statement | null): Verdict {
   if (/\b(?:segment|subscription|brand|product|service|cloud|domestic|international|digital)\b/i.test(lead.slice(-40))) return 'no';
   if (verdict.by === 'amount') return verdict;
   // A percentage alone fits a division by chance, so nothing may hint at one.
-  return COMPANY_LEAD.test(lead) && !PART_AFTER.test(tail) && !SEGMENT.test(u.line.under) && !longSection(u.line) ? verdict : null;
+  return isCompanyLead(lead) && !PART_AFTER.test(tail) && !SEGMENT.test(u.line.under) && !longSection(u.line) ? verdict : null;
 }
 
 /** The sentence with the one after it, when only that gives the reason. null: no reason given. */
@@ -352,11 +390,12 @@ function regions(units: Unit[], st: Statement | null, taken: string | null): str
 
 /** Growth without shops opened, businesses bought or currencies, for the company as a whole. */
 function comparable(units: Unit[], st: Statement | null, taken: Array<string | null>): string | null {
-  const ALL = new RegExp(`^(?:(?:the|our|global|total|consolidated|worldwide|company|company-wide|enterprise|systemwide|reported|adjusted|and|net|in|for|of|[\\p{L}’'. ]+, Inc\\.|\\d[\\d,.]*(?![\\d,.])|${PERIOD})(?!\\d)[\\s,’-]*)*$`, 'iu');
+  const WORD = new RegExp(`^(?:${NUMBER_WORD}|${PERIOD_WORD}|the|our|global|total|consolidated|worldwide|company|wide|enterprise|systemwide|reported|adjusted|and|net|in|for|of)$`, 'i');
+  const all = (s: string) => onlyWords(s.slice(0, 200).replace(/^[^,\d]{1,80}, Inc\./, ''), WORD) && s.length <= 200;
   const own = units.filter((u) => {
     const m = LIKE_FOR_LIKE.exec(u.text);
     if (!m || taken.includes(u.text) || u.text.length > MAX_SAID || isLongPeriod(u.text) || longSection(u.line) || FUTURE.test(u.text) || VERSUS_PLAN.test(u.text.slice(0, 200)) && !REASON.test(u.text)) return false;
-    if (!/^[\w-]+\s(?:[\w-]+\s){0,2}(?:sales|revenues?|growth|NOI)/i.test(u.text.slice(m.index)) || !ALL.test(u.text.slice(0, m.index)) || SEGMENT.test(u.line.under)) return false;
+    if (!/^[\w-]+\s(?:[\w-]+\s){0,2}(?:sales|revenues?|growth|NOI)/i.test(u.text.slice(m.index)) || !all(u.text.slice(0, m.index)) || SEGMENT.test(u.line.under)) return false;
     const tail = u.text.slice(m.index).replace(/^[\w-]+\s(?:[\w-]+\s){0,2}(?:sales|revenues?|growth|NOI)/i, '');
     // It must say that they moved. "Comparable sales exclude currencies" is a definition.
     return (new RegExp(CHANGE.source, 'i').test(tail) || /\bflat\b|[+-]\d/.test(tail)) && !PART_AFTER.test(tail) && !/\bexcludes?\b|\bmanagement\b/.test(tail);
@@ -386,7 +425,7 @@ function lineReason(units: Unit[], subject: RegExp, taken: Array<string | null>,
     if (!m || m.index > 75 || taken.includes(u.text) || isLongPeriod(u.text) || FUTURE.test(lead) || NOT_REPORTED.test(lead)) return [];
     const verdict = check(u.text.slice(m.index + m[0].length), lead);
     if (!verdict || verdict === 'no') return [];
-    if (verdict.by === 'percent' && (SEGMENT.test(u.line.under) || longSection(u.line) || !COMPANY_LEAD.test(lead.replace(/^[\p{L}&. ]+’s /u, '')))) return [];
+    if (verdict.by === 'percent' && (SEGMENT.test(u.line.under) || longSection(u.line) || !isCompanyLead(lead.replace(/^[\p{L}&. ]+’s /u, '')))) return [];
     const text = withReason(u, units, m.index + m[0].length);
     return text ? [{ text, whole: u.whole }] : [];
   }));
@@ -464,7 +503,7 @@ function salesQuote(units: Unit[], lines: Line[], st: Statement | null): ResultQ
   for (const u of units) {
     const c = u.text;
     if (!top.has(u.line) || c.length < 35 || c.length > MAX_QUOTE || !u.whole || isLongPeriod(c) || longSection(u.line) || SEGMENT.test(u.line.under) || /^(?:Excluding|Finally|In )/.test(c)) continue;
-    if (!COMPANY_LEAD.test(c.slice(0, SALES.exec(c)?.index ?? 0))) continue;
+    if (!isCompanyLead(c.slice(0, SALES.exec(c)?.index ?? 0))) continue;
     const lead = /^(.{0,38}?)\b(?:revenues?|net sales|sales|turnover)\b/i.exec(c);
     if (!lead || PART_AFTER.test(c.slice(lead[0].length)) || !new RegExp(PERCENT, 'i').test(c)) continue;
     if (/\b(?:expect|outlook|guidance|anticipat|forecast|will be|comparable|same.store|organic|segment|e-?commerce|digital|direct|wholesale|recurring|cloud|adjusted|subscription|AWS|systemwide|annualized|run rate|product|services?|international|domestic|interest|full.year|brand|unit)\b/i.test(c.split(/,|;/)[0])) continue;
@@ -479,7 +518,9 @@ function salesQuote(units: Unit[], lines: Line[], st: Statement | null): ResultQ
 }
 
 /** Everything worth quoting from a results release. `name` tells the company's own guidance from a division's. */
-export function readRelease(text: string, name = ''): Release {
+export function readRelease(whole: string, name = ''): Release {
+  // No real figure is this long, and searching through one takes minutes.
+  const text = whole.replace(/\d{31,}/g, ' ');
   const lines = linesOf(text);
   const yearly = aboutQuarter(text);
   const units = unitsOf(lines).map((u) => (yearly(u.text) ? u : { ...u, text: '', whole: false }));
@@ -492,7 +533,7 @@ export function readRelease(text: string, name = ''): Release {
   const share = (row: Row | null | undefined) => (tail: string): Verdict => (st && row ? compareMargin(tail.split(/;/)[0], row, st.sales) : null);
   const margin = lineReason(units, GROSS, taken, share(st?.gross)) ?? lineReason(units, OP_MARGIN, taken, share(st?.profit));
   /** Without an income statement, the first expenses named after the company's own total are the company's. */
-  const plain = units.flatMap((u) => { const m = SALES.exec(u.text); return m && COMPANY_LEAD.test(u.text.slice(0, m.index)) && amountIn(u.text) !== null ? [u] : []; });
+  const plain = units.flatMap((u) => { const m = SALES.exec(u.text); return m && isCompanyLead(u.text.slice(0, m.index)) && amountIn(u.text) !== null ? [u] : []; });
   const firstCost = st?.unit === 1 ? units.find((u) => (OVERHEADS.exec(u.text)?.index ?? 99) === 0) : undefined;
   const follows = !!firstCost && !!plain.filter((u) => u.at < firstCost.at).at(-1) && salesVerdict(plain.filter((u) => u.at < firstCost.at).at(-1)!, st) !== 'no';
   const overheads = lineReason(units, OVERHEADS, [...taken, margin], (tail, lead) => {
@@ -504,9 +545,11 @@ export function readRelease(text: string, name = ''): Release {
     // Without a figure only the word "consolidated" can vouch for it.
     ?? lineReason(units, /^Consolidated operating (?:results|income|profit)\b/i, [...taken, margin, overheads], (tail) => (line(st?.profit)(tail) === 'no' ? 'no' : { by: 'amount' }));
   const next = outlook(units, name, st).filter((s) => ![reason, places, like, margin, overheads, profit].includes(s));
-  const said: Said[] = ([['sales_reason', reason], ['regions', places], ['comparable', like], ['margin_reason', margin], ['overheads', overheads], ['profit_reason', profit]] as const)
+  const said: Said[] = ([['sales_reason', reason], ['regions', places ?? fallingRegion(units)], ['leaving', leaving(units)], ['comparable', like], ['margin_reason', margin], ['overheads', overheads], ['profit_reason', profit]] as const)
     .flatMap(([about, t]) => (t ? [{ about, text: t }] : []));
-  return { sales: salesQuote(units, lines, st), said: [...said, ...next.map((t): Said => ({ about: 'outlook', text: t }))] };
+  const full = (n: number) => n * (st?.unit ?? 1);
+  const statement = st && { sales: full(st.sales.now), profit: st.profit ? full(st.profit.now) : null, stated: st.profit ? null : statedProfit(text, st), gain: st.gain ? { label: st.gain.label, value: full(st.gain.value) } : null };
+  return { statement, sales: salesQuote(units, lines, st), said: [...said, ...next.map((t): Said => ({ about: 'outlook', text: t }))] };
 }
 /** The opening statement of total sales and how they moved. */
 export const resultQuote = (text: string): ResultQuote | null => readRelease(text).sales;

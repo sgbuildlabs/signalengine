@@ -119,7 +119,7 @@ export function tidyIssue(raw: string): string | null {
   // A bill number left in the middle mostly means that several entries ran together.
   if (new RegExp(String.raw`\b${BILL}`).test(s)) return null;
   // Cut out of a longer sentence, or half of a bracket.
-  if ((s.match(/\(/g)?.length ?? 0) !== (s.match(/\)/g)?.length ?? 0) || /\b(?:and|or|of|the|to|for|including|with)$/i.test(s)) return null;
+  if ((s.match(/\(/g)?.length ?? 0) !== (s.match(/\)/g)?.length ?? 0) || /\b(?:and|or|of|the|to|for|including|with)$/i.test(s) || /^(?:and|or|of|for|with)\b/i.test(s)) return null;
   return s;
 }
 /** Issue texts are lists: one entry a line, or parted by semicolons or full stops. */

@@ -27,7 +27,7 @@ test('peers: own growth beside the median of the others, without a request', asy
   assert.equal(item.title, "Nike's sales fell 7% in the quarter around September 2026, while the middle company of 10 other footwear brands grew 6%");
   assert.match(item.url, /^https:\/\/www\.sec\.gov\/.*CIK=0000000001&/);
   const { names, ...rest } = item.record!;
-  assert.deepEqual(rest, { kind: 'peers', value: -7.4, prior: 5.5, unit: 'percent', of: 10, since: '2026-07-01', until: '2026-09-30' });
+  assert.deepEqual(rest, { kind: 'peers', value: -7.4, prior: 5.5, weighted: 5.4, unit: 'percent', of: 10, since: '2026-07-01', until: '2026-09-30' });
   // The three largest, then the fastest growing of the larger half.
   assert.deepEqual(names!.map((n) => [n.name, n.value]), [['Brand 0', 1], ['Brand 1', 2], ['Brand 2', 3], ['Brand 4', 5], ['Brand 3', 4]]);
 });
@@ -95,4 +95,13 @@ test('peers: the file in data/ holds sensible groups', async () => {
   assert.match(fieldOf(51143)!, /IT services/);
   // Banks are not compared by sales.
   assert.equal(fieldOf(19617), undefined);
+});
+
+test('peers: small companies, half a field and a purchase make no comparison', async () => {
+  // Twelve of the size of a corner shop.
+  await assert.rejects(run(data({ 1: [2, 2, 3, 5e6] })).result, code('no_results'));
+  await assert.rejects(run(data({ 1: [160, 2, 3, 5000] })).result, code('no_results'));
+  // The giant has not reported the newest quarter, so the one before is used.
+  const r = await run(data({ 100: [null, 2, 3, 90_000] })).result;
+  assert.equal(r.evidence[0].record!.until, '2026-06-30');
 });

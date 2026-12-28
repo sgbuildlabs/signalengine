@@ -83,15 +83,15 @@ test('contracts: quarters follow the federal year and wait for late defence data
   assert.equal(completeQuarters(new Date('2026-07-05T00:00:00Z'), 1)[0].fiscal, '2026Q2');
 });
 
-const awards = (names: string[]) => ({ results: names.map((name, i) => ({ name, uei: `UEI${i}`, recipient_id: `id-${i}`, amount: 5e6 / (i + 1) })) });
+const awards = (names: string[]) => ({ results: names.map((name, i) => ({ name, uei: `UEI${i}`, id: `id-${i}`, recipient_level: 'R', amount: 5e6 / (i + 1) })) });
 const spending = (amount: (i: number) => number) => ({
   results: completeQuarters(NOW, 16).map((q, i) => ({ aggregated_amount: amount(i), time_period: { fiscal_year: q.fiscal.slice(0, 4), quarter: q.fiscal.slice(5) } })),
 });
-type Body = { filters: { recipient_search_text?: string[]; time_period: unknown }; page: number; keyword?: string };
+type Body = { award_type?: string; filters: { recipient_search_text?: string[]; time_period: unknown }; page: number; keyword?: string };
 const bodyOf = (init: RequestInit) => JSON.parse(String(init.body)) as Body;
 /** The three questions about contracts, with nobody in the register of grants. */
-const contracts = (names: string[], amount: (i: number) => number, paying: unknown = { results: [] }) => (u: URL): Reply => (u.pathname.endsWith('/v2/recipient/') ? { results: [] }
-  : u.pathname.includes('awarding_subagency') ? paying : u.pathname.includes('category/recipient') ? awards(names) : spending(amount));
+const contracts = (names: string[], amount: (i: number) => number, paying: unknown = { results: [] }) => (u: URL, init: RequestInit): Reply => (u.pathname.endsWith('/v2/recipient/') ? (bodyOf(init).award_type === 'contracts' ? awards(names) : { results: [] })
+  : u.pathname.includes('awarding_subagency') ? paying : spending(amount));
 test('contracts: running yearly totals of the matched recipients only', async () => {
   const { result, calls } = run(usaspending, contracts(['EXAMPLE CORP', 'EXAMPLE FEDERAL SERVICES LLC', 'EXAMPLE CANDLES LLC'], (i) => (i % 4 === 3 ? 4e6 : 1e6) + (i >= 12 ? 1e6 : 0)));
   const r = await result;
@@ -102,11 +102,11 @@ test('contracts: running yearly totals of the matched recipients only', async ()
   assert.equal(r.evidence.length, 3);
   const total = r.evidence.find((e) => e.figure)!.figure!;
   assert.deepEqual([total.kind, total.value, total.prior], ['contracts', 11e6, 7e6]);
-  assert.equal(r.evidence[1].title, 'EXAMPLE CORP: $5M in US government contracts since January 2022');
+  assert.equal(r.evidence[1].title, 'EXAMPLE CORP: $5M in US government contracts in the last 12 months');
   assert.equal(r.evidence[1].url, 'https://www.usaspending.gov/recipient/id-0/latest');
   const asked = (path: string) => bodyOf(calls.find((c) => c.url.pathname.includes(path))!.init);
   assert.deepEqual(asked('spending_over_time').filters.recipient_search_text, ['UEI0', 'UEI1']);
-  assert.deepEqual(asked('category/recipient').filters.time_period, [{ start_date: '2022-01-01', end_date: '2025-12-31' }]);
+  assert.deepEqual(asked('spending_over_time').filters.time_period, [{ start_date: '2022-01-01', end_date: '2025-12-31' }]);
 });
 test('contracts: the agencies that pay are named only when they add up to the total', async () => {
   const paying = (navy: number) => ({ results: [{ name: 'Department of the Navy', agency_name: 'Department of Defense', amount: navy }, { name: 'Federal Acquisition Service', agency_name: 'General Services Administration', amount: 1e6 }] });
@@ -118,6 +118,18 @@ test('contracts: the agencies that pay are named only when they add up to the to
   // Losing this answer must not cost the contracts themselves.
   const partial = await run(usaspending, contracts(['EXAMPLE CORP'], () => 1e6, new Response('', { status: 400 }))).result;
   assert.deepEqual([partial.status, partial.signals.length], ['partial', 1]);
+});
+test('contracts: parents, which bring in the companies they own, are never asked for', async () => {
+  const rows = [{ name: 'EXAMPLE CORP', uei: 'A', id: 'a-P', recipient_level: 'P', amount: 900e6 }, { name: 'EXAMPLE CORP', uei: 'A', id: 'a-C', recipient_level: 'C', amount: 1e5 }, { name: 'EXAMPLE CORP', uei: 'B', id: 'b-C', recipient_level: 'C', amount: 10e6 }];
+  const asked = (list: unknown[], each = 1e6) => run(usaspending, (u, init) => (bodyOf(init).award_type === 'contracts' ? { results: list } : contracts([], () => each)(u, init)));
+  const { result, calls } = asked(rows);
+  const r = await result;
+  assert.deepEqual(bodyOf(calls.find((c) => c.url.pathname.includes('over_time'))!.init).filters.recipient_search_text, ['B']);
+  // When the parent holds much itself, or the total is far from the register, there is no figure to give.
+  await assert.rejects(asked([rows[0], { ...rows[1], amount: 5e6 }, rows[2]]).result, code('incomplete'));
+  await assert.rejects(asked(rows, 9e6).result, code('incomplete'));
+  assert.equal(r.evidence[1].title, 'EXAMPLE CORP: $10M in US government contracts in the last 12 months');
+  assert.match(r.evidence[1].url, /b-C\/latest$/);
 });
 test('contracts: many registrations are asked for in parts, which add up', async () => {
   const { result, calls } = run(usaspending, contracts(Array(42).fill('EXAMPLE CORP'), () => 1e6));
@@ -134,13 +146,13 @@ test('contracts: nothing found, too little, or not clear who is meant', async ()
 
 test('contracts: a crowded name is read page by page, and an unfinished list is not called empty', async () => {
   const strangers = Array.from({ length: 100 }, (_, i) => `EXAMPLED ${i} LLC`);
-  const paged = (names: (page: number) => string[]) => (u: URL, init: RequestInit): Reply => contracts(u.pathname.includes('category/recipient') ? names(bodyOf(init).page) : [], () => 1e6)(u);
+  const paged = (names: (page: number) => string[]) => (u: URL, init: RequestInit): Reply => contracts(u.pathname.endsWith('/v2/recipient/') ? names(bodyOf(init).page) : [], () => 1e6)(u, init);
   const second = await run(usaspending, paged((page) => (page === 1 ? strangers : ['EXAMPLE CORP']))).result;
   assert.equal(second.status, 'success');
   assert.equal(second.records_examined, 101);
   const { result, calls } = run(usaspending, paged(() => strangers));
   await assert.rejects(result, code('incomplete'));
-  assert.equal(calls.filter((c) => c.url.pathname.includes('category/recipient')).length, 3);
+  assert.equal(calls.filter((c) => bodyOf(c.init).award_type === 'contracts').length, 3);
 });
 
 // ---------- Sector ----------
@@ -340,4 +352,15 @@ test('vendors: the shipped data is complete and holds company names only', async
   assert.ok(!/@|\b\d{3}[-. ]\d{3}[-. ]\d{4}\b/.test(JSON.stringify(d)), 'an email address or phone number');
   assert.ok(!Object.keys(d.clients).some((k) => /residence|beneficiar|home (address|office|work)|telecommut|telework|^remote|^office address|^employee$|residential address/.test(k)), 'somebody\'s home');
   for (const k of ['nike', 'jpmorgan chase', 'microsoft']) assert.equal(staffingKey(d.clients[k][0]), k);
+});
+
+test('universities and hospitals are found under the names they are registered with', () => {
+  for (const [name, registered] of [
+    ['Stanford University', 'THE LELAND STANFORD JUNIOR UNIVERSITY'], ['Harvard University', 'PRESIDENT AND FELLOWS OF HARVARD COLLEGE'],
+    ['Harvard University', 'HARVARD COLLEGE PRESIDENT & FELLOWS OF'], ['University of Michigan', 'REGENTS OF THE UNIVERSITY OF MICHIGAN'],
+    ['University of Pennsylvania', 'TRUSTEES OF THE UNIVERSITY OF PENNSYLVANIA, THE'], ['Columbia University', 'THE TRUSTEES OF COLUMBIA UNIVERSITY IN THE CITY OF NEW YORK'],
+    ['Cleveland Clinic', 'CLEVELAND CLINIC LERNER COLLEGE OF MEDICINE OF CASE WESTERN RESERVE UNIVERSITY'],
+  ]) assert.ok(isRecipient(name, registered), registered);
+  assert.ok(!isRecipient('Columbia University', 'GOVERNMENT OF THE DISTRICT OF COLUMBIA'));
+  assert.ok(!isRecipient('Cleveland Clinic', "CLEVELAND CHILDREN'S CLINIC PLLC"));
 });

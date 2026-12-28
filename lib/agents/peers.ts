@@ -23,6 +23,10 @@ export const loadPeers = () => (loaded ??= readFile(join(process.cwd(), 'data', 
 const MIN_OTHERS = 8;
 /** Older figures say little about now. */
 const MAX_AGE_DAYS = 300;
+/** A company a twentieth of the size is in another business, whatever its industry code says. */
+const SIZE = 20;
+/** With the large ones still missing, the middle is that of the small ones. */
+const MIN_SHARE = 0.6;
 const LARGEST = 3;
 const FASTEST = 2;
 /** Sales that more than double nearly always come from a takeover, which is not doing better than the others. */
@@ -32,6 +36,7 @@ const span = (quarter: string) => {
   const [year, q] = [Number(quarter.slice(0, 4)), Number(quarter.slice(5))];
   return { start: Date.UTC(year, (q - 1) * 3, 1), end: Date.UTC(year, q * 3, 0) };
 };
+const sum = (list: Array<{ sales: number }>) => list.reduce((n, r) => n + r.sales, 0);
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function median(values: number[]): number {
   const v = [...values].sort((a, b) => a - b);
@@ -59,18 +64,24 @@ export const peerGrowth = (load: () => Promise<PeerData>): Agent => async (ctx) 
 
   const rows = Object.entries(group.members).map(([id, row]) => ({ id, growth: row.slice(0, -1), sales: row.at(-1) ?? 0 }));
   const own = rows.find((r) => r.id === cik)!;
+  const comparable = rows.filter((r) => r !== own && r.sales >= own.sales / SIZE);
+  const all = sum(comparable);
   const at = data.quarters.findIndex((q, i) => {
     const { end } = span(q);
     return end <= Number(ctx.now) && Number(ctx.now) - end <= MAX_AGE_DAYS * DAY && typeof own.growth[i] === 'number'
-      && rows.filter((r) => r !== own && typeof r.growth[i] === 'number').length >= MIN_OTHERS;
+      && comparable.filter((r) => typeof r.growth[i] === 'number').length >= MIN_OTHERS
+      && sum(comparable.filter((r) => typeof r.growth[i] === 'number')) >= MIN_SHARE * all;
   });
   if (at < 0) throw new AgentIssue('no_results', 'no recent quarter with enough comparable companies');
-  const others = rows.filter((r) => r !== own).flatMap((r) => { const value = r.growth[at]; return typeof value === 'number' ? [{ id: r.id, sales: r.sales, value }] : []; })
+  if (own.growth[at]! > TAKEOVER) throw new AgentIssue('no_results', 'growth this fast mostly comes from a purchase');
+  const others = comparable.flatMap((r) => { const value = r.growth[at]; return typeof value === 'number' ? [{ id: r.id, sales: r.sales, value }] : []; })
     .sort((a, b) => b.sales - a.sales);
   const value = own.growth[at]!;
   const prior = tenth(median(others.map((o) => o.value)));
 
-  const largest = others.slice(0, LARGEST);
+  const steady = others.filter((o) => o.value <= TAKEOVER && o.value > -100);
+  const weighted = tenth((sum(steady) / steady.reduce((n, o) => n + o.sales / (1 + o.value / 100), 0) - 1) * 100);
+  const largest = others.filter((o) => o.value <= TAKEOVER).slice(0, LARGEST);
   const fastest = others.slice(0, Math.ceil(others.length / 2)).filter((o) => o.value <= TAKEOVER).sort((a, b) => b.value - a.value).slice(0, FASTEST);
   const { start, end } = span(data.quarters[at]);
   const month = new Date(end).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -78,7 +89,7 @@ export const peerGrowth = (load: () => Promise<PeerData>): Agent => async (ctx) 
   return output(ctx, [], [{
     ...evidence('PEERS', `${cik}-${data.quarters[at]}`, `${mine}, while the middle company of ${others.length} other ${group.name} ${moved(prior)}`, page(cik), new Date(end).toISOString()),
     record: {
-      kind: 'peers', value, prior, unit: 'percent', of: others.length, since: isoDate(start), until: isoDate(end),
+      kind: 'peers', value, prior, ...(Number.isFinite(weighted) && { weighted }), unit: 'percent', of: others.length, since: isoDate(start), until: isoDate(end),
       names: [...new Set([...largest, ...fastest])].filter((o) => data.names[o.id]).map((o) => ({ name: data.names[o.id], value: o.value, url: page(o.id) })),
     },
   }], [], others.length + 1);

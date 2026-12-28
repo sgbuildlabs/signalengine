@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { edgar } from '@/lib/agents/edgar';
+import { againstStatement, edgar } from '@/lib/agents/edgar';
 import { readPlan, readRelease, statementOf } from '@/lib/agents/release-text';
 import { entity, fakeHttp, mission, NOW, type Reply, submissions } from './fixtures/builders';
+import type { EvidenceItem } from '@/lib/types/contracts';
 
 const about = (text: string, name = '') => Object.fromEntries(readRelease(text, name).said.map((s) => [s.about, s.text]));
 /** Rows as filers write them: quarter, quarter a year ago, then the year to date. */
@@ -153,4 +154,49 @@ test('a listing that is not what it should be leaves the label and the link', as
     assert.deepEqual([e.quote, e.said, e.figure], [undefined, undefined, undefined]);
     assert.match(e.title, /Results announced/);
   }
+});
+
+test('the income statement checks what a company files as operating profit', async () => {
+  const table = `Condensed Consolidated Statements of Income
+(in millions) 2026 2025
+Net sales $ 9,365 $ 8,961
+Cost of products sold 3,300 3,075
+Research and development expense 750 720
+Selling, general, and administrative expense 3,000 2,900
+Gain on MiniMed separation, net (1,980) —
+Operating profit 3,340 1,686
+Net income 2,900 1,374`;
+  const st = statementOf(table)!;
+  assert.deepEqual(st.gain, { label: 'Gain on MiniMed separation, net', value: 1980 });
+  const figure = (kind: 'sales' | 'operating_profit', value: number) => ({ id: kind, source: 'EDGAR', title: '', url: '', published_at: null, figure: { kind, value, prior: 1, change: 1, currency: 'USD', period: 'quarter', end: '2026-10-23' } }) as EvidenceItem;
+  const of = { stated: null, sales: 9365e6, profit: 3340e6, gain: { label: 'Gain on MiniMed separation, net', value: 1980e6 } };
+  const at = { of, published: Date.parse('2026-11-18') };
+  const checked = await againstStatement([figure('sales', 9365e6), figure('operating_profit', 3340e6)], at, async () => []);
+  assert.equal(checked.amounts[1].figure!.gain!.value, 1980e6);
+  // The sum of the divisions, filed under the same name.
+  const other = await againstStatement([figure('sales', 9365e6), figure('operating_profit', 3900e6)], at, async () => []);
+  assert.deepEqual([other.dropped, other.amounts.length], [true, 1]);
+});
+
+test('an operating profit outside the statement counts only with its margin next to it', () => {
+  const body = statement(['Net sales 4,994 4,929 15,004 14,703', 'Total Cost of products and services sold 2,976 3,155 9,014 8,928', 'Net income 676 1,859 7,157 4,895']);
+  const of = (row: string) => readRelease(`Example Reports\n${body}\n${"Notes to the accounts.\n".repeat(400)}${row}`, 'Example').statement!.stated;
+  assert.deepEqual(of('Operating income $ 740 $ 413 $ 1,171\nOperating income margin % 14.8 % 8.4 % 5.9 %'), { now: 740e6, before: 413e6 });
+  assert.equal(of('Operating income $ 740 $ 413 $ 1,171\nBacklog 14 8'), null);
+});
+
+test('odd text in a release cannot keep the server busy', () => {
+  const start = Date.now();
+  for (const t of [`Net ${'-'.repeat(4000)} acme revenue increased 3% to $1 billion.`, `Net ${'2026 '.repeat(400)}acme comparable sales increased 3%.`, `Revenue $${'9'.repeat(200_000)} million increased 3%.`, `${'first '.repeat(500)}x revenue rose 3%.`]) readRelease(t, 'Acme');
+  assert.ok(Date.now() - start < 3000, `${Date.now() - start} ms`);
+});
+
+test('the region that lost most, and what is given up, are read from single lines', () => {
+  const { said } = readRelease(`Third Quarter Results
+Net revenue decreased 8% to $2.4 billion compared to the third quarter of 2025.
+Americas net revenue decreased 16%.
+China Mainland net revenue decreased 2%.
+The Company plans to exit the footwear category and expects severance costs.`, 'Acme');
+  assert.match(said.find((s) => s.about === 'regions')?.text ?? '', /^Americas/);
+  assert.match(said.find((s) => s.about === 'leaving')?.text ?? '', /exit the footwear category/);
 });

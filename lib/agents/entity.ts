@@ -392,6 +392,9 @@ function canonicalName(typed: string, company: Company, page: FoundPage | null, 
 }
 
 /** What a name stands for, decided once so that every source looks for the same organisation. Agents repeat a failed lookup, so its real reason surfaces later. */
+/** Several words that end in a common noun written small. Firms are written with capitals, or do not end in one of these. */
+const SUBJECT = /^\S+ (?:\S+ )*(?:drugs|medicines|vaccines|devices|vehicles|cars|trucks|batteries|chips|semiconductors|centers|computing|software|security|storage|energy|power|staffing|hiring|governance|compliance|regulation|analytics|automation|robotics|robots|drones|insurance|logistics|manufacturing|marketing|retail|banking|payments|lending|farming|agriculture|housing|construction|education|training|tourism|travel|infrastructure|networks|learning|intelligence|agents|care|services|management|industry|market|technology)$/;
+
 export async function resolveEntity(input: { target: string; targetType: TargetType; mode: EvidenceMode; http: HttpClient }): Promise<ResolvedEntity> {
   const { http, targetType } = input;
   const typed = input.target.normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -444,6 +447,8 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
     if (company) page = await lookUp();
   }
   if (!company && !page && isCompany(targetType)) {
+    // Wikipedia is silent, so the wording has to do: "data centers" is a subject, "Mayo Clinic" is not.
+    if (targetType === 'client' && rows.length > 0 && SUBJECT.test(typed)) entity.is_topic = true;
     const near = hasLegalForm(typed) ? null : matchMisspelled(typed, rows);
     if (near) entity.maybe ??= displayName(near.title);
   }

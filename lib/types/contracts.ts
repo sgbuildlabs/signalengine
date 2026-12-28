@@ -72,7 +72,7 @@ export interface EvidenceItem {
 }
 export interface Said {
   /** `sales_reason` is about the whole company; the plan ones come from a restructuring filing. */
-  about: 'sales_reason' | 'regions' | 'margin_reason' | 'profit_reason' | 'overheads' | 'comparable' | 'outlook' | 'plan_what' | 'plan_cost' | 'plan_when' | 'plan_savings';
+  about: 'sales_reason' | 'regions' | 'margin_reason' | 'profit_reason' | 'overheads' | 'comparable' | 'leaving' | 'outlook' | 'plan_what' | 'plan_cost' | 'plan_when' | 'plan_savings';
   text: string;
 }
 export type RecordKind =
@@ -85,13 +85,15 @@ export interface PublicRecord {
   /** The same measure for the period before it, or the same period a year earlier. */
   prior: number | null;
   unit: 'count' | 'usd' | 'percent';
+  /** The same as `prior`, with large companies counting for more. */
+  weighted?: number;
   /** How many the figure is based on, such as the companies in a peer group. */
   of?: number;
   /** What the figure covers, as days. */
   since?: string;
   until?: string;
   /** Who is in it, most important first. */
-  names?: Array<{ name: string; value?: number | null; url?: string }>;
+  names?: Array<{ name: string; value?: number | null; url?: string; /** "for the Navy: help desk". */ note?: string; /** The day this one ends, when it cannot be extended as far as the record shows. */ ends?: string }>;
   /** The record's own words. Always shown as a quotation. */
   words?: string[];
   /** A day ahead on which something closes, starts or ends. */
@@ -108,6 +110,10 @@ export interface Figure {
   period: 'quarter' | 'year';
   /** Last day of the period, or null when the source did not say. */
   end: string | null;
+  /** A one-time gain inside a profit, as the income statement names it. */
+  gain?: { label: string; value: number };
+  /** The figure of a year ago was changed since, so older growth rates belong to a differently built company. */
+  restated?: boolean;
 }
 
 export interface Outcome {

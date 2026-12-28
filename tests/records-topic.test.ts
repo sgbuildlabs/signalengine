@@ -5,7 +5,7 @@ import { grants } from '@/lib/agents/grants';
 import { ALLOWED_HOSTS } from '@/lib/agents/http';
 import { filedName, isDistinctive, secSearch } from '@/lib/agents/sec-search';
 import type { Agent } from '@/lib/agents/shared';
-import { usaspending } from '@/lib/agents/usaspending';
+import { isCampus, registeredName, usaspending } from '@/lib/agents/usaspending';
 import type { Mission, ResolvedEntity } from '@/lib/types/contracts';
 import { entity, fakeHttp, mission, NOW, type Reply } from './fixtures/builders';
 
@@ -134,7 +134,7 @@ const register = [
   { id: 'a-P', name: 'MAYO CLINIC', uei: 'M1', amount: 290e6 }, { id: 'a-C', name: 'MAYO CLINIC', uei: 'M1', amount: 290e6 }, { id: 'b-R', name: 'MAYO CLINIC AMBULANCE', uei: 'M2', amount: 1e6 },
   { id: 'c-R', name: 'RAMADA ROCHESTER MAYO CLINIC AREA', uei: null, amount: 9e6 }];
 const paid = (u: URL, init: RequestInit): Reply => {
-  if (u.pathname.endsWith('/v2/recipient/')) return { results: register };
+  if (u.pathname.endsWith('/v2/recipient/')) return { results: JSON.parse(String(init.body)).award_type === 'grants' ? register : [] };
   if (!u.pathname.includes('awarding_subagency')) return { results: [] };
   const latest = JSON.parse(String(init.body)).filters.time_period[0].end_date === '2025-12-31';
   return { page_metadata: { hasNext: false }, results: [{ name: 'National Institutes of Health', agency_name: 'Department of Health and Human Services', amount: latest ? 280e6 : 200e6 }, { name: 'Defense Health Agency', amount: 9e6 }] };
@@ -171,7 +171,7 @@ test('contracts about a subject: who buys, who wins, and what ends within a year
   assert.deepEqual(ending.record!.due, { what: 'contract_ends', date: '2026-09-30' });
   assert.deepEqual(ending.record!.names![0], { name: 'Peraton (ends January 31, 2027)', value: 50e6, url: 'https://www.usaspending.gov/award/CONT_AWD_1' });
   assert.deepEqual(ending.record!.words, ['CLOUD MIGRATION SUPPORT', 'CLOUD MIGRATIONS']);
-  assert.ok(calls.every((c) => JSON.parse(String(c.init.body)).filters.description === 'Cloud migration'));
+  assert.ok(calls.filter((c) => c.init.body).every((c) => JSON.parse(String(c.init.body)).filters.description === 'Cloud migration'));
 });
 test('contracts about a subject: no totals when the search found something else', async () => {
   const ships = award('SHIP TRACKING LLC', 11e6, '2027-04-30', 'AIS GOVERNANCE SUPPORT SERVICES');
@@ -190,4 +190,27 @@ test('contracts about a subject: short or everyday words are not asked about; on
   const r = await run(usaspending, (u) => (u.pathname.includes('awarding_subagency') ? { results: 'none' } : market(list)(u)), entity('Cloud migration'), topic).result;
   assert.deepEqual([r.status, r.evidence.map((e) => e.record!.kind)], ['partial', ['contract_winners', 'contract_ending']]);
   await assert.rejects(run(usaspending, () => ({ results: 'none' }), entity('Cloud migration'), topic).result, kind('schema'));
+});
+
+test('contracts about a subject: one with option years left does not end', async () => {
+  const list = [award('YEARLY LLC', 9e6, '2026-10-05', 'CLOUD MIGRATION HELP', 'CONT_AWD_Y'), award('LAST LLC', 5e6, '2027-01-31', 'CLOUD MIGRATION', 'CONT_AWD_L')];
+  const { result } = run(usaspending, (u) => (u.pathname.includes('/awards/') ? { period_of_performance: { potential_end_date: u.pathname.includes('_Y') ? '2029-10-05' : '2027-01-31' }, awarding_agency: { toptier_agency: { name: 'Department of Energy' } } } : market(list)(u)), entity('Cloud migration'), topic);
+  const ending = (await result).evidence.at(-1)!.record!;
+  assert.deepEqual(ending.due, { what: 'contract_ends', date: '2027-01-31' });
+  assert.equal(ending.names![0].name, 'Yearly (ends October 5, 2026, can be extended to October 5, 2029)');
+  assert.equal(ending.names![0].note, 'for Department of Energy: cloud migration help');
+});
+test('grants won: campuses count, other bodies with the same first words do not', () => {
+  for (const n of ['MAYO CLINIC JACKSONVILLE (A NONPROFIT CORPORATION)', 'MAYO CLINIC ARIZONA', 'Mayo Clinic Foundation']) assert.ok(isCampus('Mayo Clinic', n), n);
+  assert.ok(!isCampus('Mayo Clinic', 'MAYO CLINIC AMBULANCE'));
+  assert.ok(!isCampus('University of Texas', 'University of Texas Austin'));
+  assert.ok(!isCampus('Target', 'Target Texas'));
+});
+
+test('contracts are looked up under the legal name when the brand is not in it', () => {
+  const of = (name: string, legal_name: string | null) => registeredName(entity(name, legal_name ? { legal_name } : {})).toLowerCase();
+  assert.match(of('SpaceX', 'SPACE EXPLORATION TECHNOLOGIES CORP'), /^space exploration technologies/);
+  assert.equal(of('Ford', 'FORD MOTOR CO'), 'ford');
+  assert.equal(of('Google', 'Alphabet Inc.'), 'google');
+  assert.equal(of('Stripe', null), 'stripe');
 });

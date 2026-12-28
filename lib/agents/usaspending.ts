@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isCompany } from '@/lib/catalog/sources';
 import type { EvidenceItem, PublicRecord, ResolvedEntity } from '@/lib/types/contracts';
-import { recordName } from './entity';
+import { displayName, recordName } from './entity';
 import { MAX_QUOTE, shorten } from './filing-text';
 import { fetchJson, type HttpOptions } from './http';
 import { filedName, fullDay, isDistinctive, isEverydayTopic } from './sec-search';
@@ -20,7 +20,7 @@ const agenciesSchema = z.object({
   page_metadata: z.object({ hasNext: z.boolean().nullish() }).nullish(),
   results: z.array(z.object({ name: z.string().nullish(), amount: z.number().nullish(), agency_name: z.string().nullish() })),
 });
-const registeredSchema = z.object({ results: z.array(z.object({ id: z.string().nullish(), name: z.string().nullish(), uei: z.string().nullish(), amount: z.number().nullish() })) });
+const registeredSchema = z.object({ results: z.array(z.object({ id: z.string().nullish(), name: z.string().nullish(), uei: z.string().nullish(), recipient_level: z.string().nullish(), amount: z.number().nullish() })) });
 const awardsSchema = z.object({
   results: z.array(z.object({
     'Recipient Name': z.string().nullish(), 'Award Amount': z.number().nullish(), 'End Date': z.string().nullish(), Description: z.string().nullish(), generated_internal_id: z.string().nullish(),
@@ -57,6 +57,31 @@ const GROUP = /\b(?:group|holdings?)\b/i;
  * to go by, so anything beyond the plain name must say it is the government or national arm. "Security" alone does not.
  */
 export function isRecipient(company: string, registered: string, legalName = ''): boolean {
+  const plain = registered.replace(OF_TRUSTEES, '').replace(/,? (?:board of )?(?:trustees|regents|president (?:and|&) fellows) of(?: the)?$/i, '').replace(/ in the city of new york$/i, '');
+  return [company, ...(REGISTERED_AS[nameTokens(company).join(' ')] ?? [])].some((c) => isSameRecipient(c, plain, legalName));
+}
+/** Universities are registered under the people who run them. */
+const OF_TRUSTEES = /^(?:the )?(?:(?:board of )?(?:trustees|regents)|president (?:and|&) fellows) of (?:the )?/i;
+/** Registered names that do not contain the usual one, or are a school within it. */
+const REGISTERED_AS: Record<string, string[]> = {
+  'stanford university': ['Leland Stanford Junior University'],
+  'harvard university': ['Harvard College'],
+  'cleveland clinic': ['Cleveland Clinic Lerner College of Medicine of Case Western Reserve University'],
+};
+/** What to search the register for. */
+const searchedAs = (name: string) => ({ 'stanford university': 'Leland Stanford Junior University', 'harvard university': 'Harvard College' })[nameTokens(name).join(' ')] ?? name;
+/** Campuses of one organisation are registered by place: "Mayo Clinic Jacksonville", "Mayo Clinic Arizona". */
+const PLACES = new Set(('alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon pennsylvania tennessee texas utah vermont virginia washington wisconsin wyoming '
+  + 'jacksonville rochester phoenix scottsdale houston dallas austin denver seattle portland chicago boston philadelphia pittsburgh cleveland detroit atlanta miami orlando tampa').split(' '));
+export function isCampus(company: string, registered: string): boolean {
+  const wanted = nameTokens(company);
+  const tokens = nameTokens(registered.replace(/\([^)]*\)?/g, ' '));
+  // "University of Texas Austin" and "First National Bank Texas" are others.
+  if (wanted.length < 2 || /\b(?:university of|bank|college)\b/i.test(company) || !startsWithTokens(tokens, wanted)) return false;
+  const rest = tokens.slice(wanted.length);
+  return rest.length === 1 && (PLACES.has(rest[0]) || rest[0] === 'foundation');
+}
+function isSameRecipient(company: string, registered: string, legalName: string): boolean {
   const wanted = nameTokens(company);
   const tokens = nameTokens(registered);
   const legal = nameTokens(legalName);
@@ -143,28 +168,37 @@ async function contractsWon(ctx: AgentContext, company: string, name: string): P
   const quarters = completeQuarters(ctx.now, HISTORY + 4);
   const time_period = [{ start_date: isoDate(quarters[0].start), end_date: isoDate(quarters.at(-1)!.end - DAY) }];
   const opts = optionsFor(ctx);
-  const found: Recipient[] = [];
+  // Searching the contracts by name took 4 to 26 seconds. The register of who was paid answers in under one.
+  // It comes largest first, so later pages are read only until the company turns up.
+  const isOwn = (r: { name?: string | null; uei?: string | null }) => !!r.name && !!r.uei && isRecipient(company, r.name, legal ?? undefined);
+  const results: z.infer<typeof registeredSchema>['results'] = [];
   let complete = false;
-  for (let page = 1; page <= MAX_PAGES && !complete; page++) {
-    const { results } = await fetchJson(ctx.http, `${API}/search/spending_by_category/recipient/`, recipientsSchema, {
-      ...opts, body: JSON.stringify({ filters: { recipient_search_text: [name], award_type_codes: CONTRACTS, time_period }, limit: PAGE_SIZE, page }),
-    });
-    found.push(...results);
-    complete = results.length < PAGE_SIZE;
+  for (let page = 1; page <= MAX_PAGES && !complete && !results.some(isOwn); page++) {
+    const next = (await fetchJson(ctx.http, `${API}/recipient/`, registeredSchema, { ...opts, body: JSON.stringify({ keyword: searchedAs(name), award_type: 'contracts', order: 'desc', sort: 'amount', limit: PAGE_SIZE, page }) })).results;
+    results.push(...next);
+    complete = next.length < PAGE_SIZE;
   }
-  const own = found.filter((r): r is Recipient & { name: string; uei: string } => !!r.name && !!r.uei && isRecipient(company, r.name, legal ?? undefined));
+  // Asked for a parent, the service adds everybody it owns, on top of the companies asked for next to it. And parents change:
+  // Deloitte's present one goes from nothing to $1.8 billion to $3.9 billion in three years. So only direct rows are used.
+  const byId = new Map<string, Recipient & { name: string; uei: string }>();
+  for (const r of results) if (r.name && r.uei && r.recipient_level !== 'P') byId.set(r.uei, { name: r.name, uei: r.uei, amount: r.amount ?? 0, recipient_id: r.id });
+  const owns = new Set(results.filter((r) => r.uei && r.recipient_level === 'P' && (r.amount ?? 0) > 1.2 * Math.max(byId.get(r.uei)?.amount ?? 0, 1e6)).map((r) => r.uei!));
+  const found = [...byId.values()];
+  const direct = found.filter(isOwn);
+  const own = direct.filter((r) => !owns.has(r.uei));
+  const amountOf = (list: Recipient[]) => list.reduce((n, r) => n + r.amount, 0);
+  if (amountOf(own) < 0.9 * amountOf(direct)) throw new AgentIssue('incomplete', 'its own contracts cannot be told from those of companies it owns');
   if (own.length === 0) throw complete ? new AgentIssue('no_results', 'no contracts under this name') : new AgentIssue('incomplete', 'too many other recipients match this name');
 
   // Siemens sells to the government as Siemens Medical, Siemens Industry and so on. When most of the money is under such
   // names, the parent's own total would mislead, and adding up everyone who shares the word would too.
   const wanted = nameTokens(ctx.entity.name);
-  const total = (list: Recipient[]) => list.reduce((n, r) => n + r.amount, 0);
-  const related = found.filter((r) => r.name && !own.includes(r as (typeof own)[number]) && startsWithTokens(nameTokens(r.name), wanted));
-  if (total(related) > 3 * total(own)) throw new AgentIssue('no_results', 'most contracts are held under related names');
+  const related = found.filter((r) => !own.includes(r) && startsWithTokens(nameTokens(r.name), wanted));
+  if (amountOf(related) > 3 * amountOf(own)) throw new AgentIssue('no_results', 'most contracts are held under related names');
 
   const recipients = [...new Set(own.map((r) => r.uei))].sort();
   const { year, since: yearStart, until } = settledYears(ctx.now);
-  const errors = complete ? [] : ['incomplete: more recipients match this name than were read'];
+  const errors: string[] = [];
   const [timelines, paying] = await Promise.all([
     Promise.all(inParts(recipients).map((some) => fetchJson(ctx.http, `${API}/search/spending_over_time/`, timelineSchema, {
       ...opts, body: JSON.stringify({ group: 'quarter', filters: { recipient_search_text: some, award_type_codes: CONTRACTS, time_period } }),
@@ -182,12 +216,13 @@ async function contractsWon(ctx: AgentContext, company: string, name: string): P
   const last = yearly.at(-1)!;
   // Corrections alone, or a contract long finished, are not a business relationship.
   if (yearly.filter((y) => y.value > 0).length <= MIN_HISTORY) throw new AgentIssue('no_results', 'too few contracts under this name');
+  // Both cover about the last year. Far more here means somebody else was counted along.
+  if (last.value * 1e6 > Math.max(1e6, 2 * amountOf(own))) throw new AgentIssue('incomplete', 'the total does not match the register');
   const page = searchPage(name);
-  const since = new Date(quarters[0].start).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   // One company can hold several registrations under the same name. Results come largest first.
   const named = new Map<string, (typeof own)[number]>();
   for (const r of own) named.set(r.name, { ...(named.get(r.name) ?? r), amount: (named.get(r.name)?.amount ?? 0) + r.amount });
-  const items = [...named.values()].filter((r) => r.amount >= 1e3).slice(0, 4).map((r) => evidence('USASPENDING', r.uei, `${r.name}: ${money(r.amount)} in US government contracts since ${since}`,
+  const items = [...named.values()].filter((r) => r.amount >= 1e3).slice(0, 4).map((r) => evidence('USASPENDING', r.uei, `${r.name}: ${money(r.amount)} in US government contracts in the last 12 months`,
     r.recipient_id ? `https://www.usaspending.gov/recipient/${encodeURIComponent(r.recipient_id)}/latest` : page, last.ts));
   const before = yearly.at(-5);
   if (before) {
@@ -203,7 +238,7 @@ async function contractsWon(ctx: AgentContext, company: string, name: string): P
     items.push(item('contract_agencies', titleWith(`US agencies that committed most to contracts with ${ctx.entity.name} in the year to ${monthName(until)}: `, paying.names), page, until,
       { value: Math.round(value), prior: Math.round(before.value * 1e6), since: yearStart, until, names: paying.names.slice(0, 5) }));
   }
-  return { items, measurements: [{ type: 'federal_awards', value: last.value, timestamp: last.ts, windowDays: 365, history: yearly.slice(0, -1), url: page }], errors, examined: found.length };
+  return { items, measurements: [{ type: 'federal_awards', value: last.value, timestamp: last.ts, windowDays: 365, history: yearly.slice(0, -1), url: page }], errors, examined: results.length };
 }
 
 /** Hospitals and universities live on these, and seldom on contracts. */
@@ -213,11 +248,11 @@ async function grantsWon(ctx: AgentContext, company: string, name: string): Prom
   const known = !!entity.legal_name || isDistinctive(entity) || (entity.wikipedia_title === undefined && nameTokens(entity.name).length > 1);
   if (!known) throw new AgentIssue('no_results', 'the name also belongs to others');
   // This list is quick, sorted by money and holds only who had a grant in the last twelve months.
-  const { results } = await fetchJson(ctx.http, `${API}/recipient/`, registeredSchema, { ...optionsFor(ctx), body: JSON.stringify({ keyword: name, award_type: 'grants', order: 'desc', sort: 'amount', limit: PAGE_SIZE, page: 1 }) });
+  const { results } = await fetchJson(ctx.http, `${API}/recipient/`, registeredSchema, { ...optionsFor(ctx), body: JSON.stringify({ keyword: searchedAs(name), award_type: 'grants', order: 'desc', sort: 'amount', limit: PAGE_SIZE, page: 1 }) });
   // Each organisation appears again as its own parent.
   const byId = new Map<string, { id?: string | null; name: string; amount: number }>();
   for (const r of results) if (r.uei && r.name && (r.amount ?? 0) >= (byId.get(r.uei)?.amount ?? -Infinity)) byId.set(r.uei, { id: r.id, name: r.name, amount: r.amount ?? 0 });
-  const own = [...byId].filter(([, r]) => isRecipient(company, r.name, entity.legal_name ?? undefined));
+  const own = [...byId].filter(([, r]) => isRecipient(company, r.name.replace(/\([^)]*\)?/g, ' ').trim(), entity.legal_name ?? undefined) || isCampus(company, r.name));
   if (own.length === 0) throw new AgentIssue('no_results', 'no grants under this name');
   const related = [...byId].filter(([id, r]) => !own.some(([o]) => o === id) && startsWithTokens(nameTokens(r.name), nameTokens(entity.name)));
   if (sum(related.map(([, r]) => r)) > 3 * sum(own.map(([, r]) => r))) throw new AgentIssue('no_results', 'most grants are held under related names');
@@ -239,6 +274,13 @@ const LARGE = 1e6;
 const YEAR = 365;
 /** What ends sooner has been decided. */
 const LEAD_DAYS = 30;
+
+const awardSchema = z.object({
+  period_of_performance: z.object({ potential_end_date: z.string().nullish() }).nullish(),
+  awarding_agency: z.object({ toptier_agency: z.object({ name: z.string().nullish() }).nullish(), subtier_agency: z.object({ name: z.string().nullish() }).nullish() }).nullish(),
+});
+/** Descriptions are typed in capitals. */
+const workOf = (words: string) => { const s = shorten(words, 90); return /[a-z]/.test(s) ? s : s.toLowerCase(); };
 
 /** Who buys a subject, who sells it and what is up for renewal. Counts contracts whose description names it. */
 async function contractsAbout(ctx: AgentContext, entity: ResolvedEntity): Promise<Part> {
@@ -284,19 +326,38 @@ async function contractsAbout(ctx: AgentContext, entity: ResolvedEntity): Promis
     const end = Date.parse(a['End Date'] ?? '');
     return a.amount >= LARGE && a['Recipient Name'] && !NOBODY.test(a['Recipient Name']) && a.generated_internal_id && end >= today + LEAD_DAYS * DAY && end <= today + YEAR * DAY;
   });
-  const ending = allEnding.slice(0, 5);
+  // About the subject first, then those with time to prepare.
+  const onSubject = (a: (typeof allEnding)[number]) => [...a.words.matchAll(pattern)].some((m) => m.index <= 60);
+  const inTime = (a: (typeof allEnding)[number]) => { const d = (Date.parse(a['End Date']!) - today) / DAY; return d >= 90; };
+  const picked = [...allEnding].sort((a, b) => Number(onSubject(b)) - Number(onSubject(a)) || Number(inTime(b)) - Number(inTime(a)) || b.amount - a.amount).slice(0, 5);
+  // The end of a year is not the end of a contract that has option years left.
+  const ending = await Promise.all(picked.map(async (a) => {
+    const d = await fetchJson(ctx.http, `${API}/awards/${encodeURIComponent(a.generated_internal_id!)}/`, awardSchema, { ...optionsFor(ctx), method: 'GET', headers: undefined, body: undefined, timeoutMs: 6_000, retries: 1 }).catch(() => null);
+    const last = d?.period_of_performance?.potential_end_date?.slice(0, 10) ?? null;
+    return { ...a, extends: last && Date.parse(last) > Date.parse(a['End Date']!) + 60 * DAY ? last : null, agency: d?.awarding_agency?.subtier_agency?.name ?? d?.awarding_agency?.toptier_agency?.name ?? null, checked: d !== null };
+  }));
+  const sure = ending.filter((a) => a.checked && !a.extends);
+  const final = sure.length > 0 ? sure : ending.filter((a) => !a.checked);
   if (ending.length > 0) {
     const n = ending.length;
-    const date = isoDate(Math.min(...ending.map((a) => Date.parse(a['End Date']!))));
+    const date = isoDate(Math.min(...(final.length ? final : ending).map((a) => Date.parse(a['End Date']!))));
     const url = (a: (typeof ending)[number]) => `https://www.usaspending.gov/award/${encodeURIComponent(a.generated_internal_id!)}`;
-    items.push(item('contract_ending', `${n === 1 ? 'A large US contract' : allEnding.length > n ? `${n} of the largest US contracts` : `${n} large US contracts`} that ${n === 1 ? 'mentions' : 'mention'} “${topic}” ${n === 1 ? 'ends' : 'end'} within 12 months unless extended, ${n === 1 ? '' : 'the first '}on ${fullDay(date)}`, url(ending[0]), isoDate(today), {
-      value: null, prior: null, since: isoDate(today), until: isoDate(today + YEAR * DAY), due: { what: 'contract_ends', date },
-      names: ending.map((a) => ({ name: `${filedName(a['Recipient Name']!)} (ends ${fullDay(a['End Date']!)})`, value: Math.round(a.amount), url: url(a) })),
+    items.push(item('contract_ending', `${n === 1 ? 'A large US contract' : allEnding.length > n ? `${n} of the largest US contracts` : `${n} large US contracts`} that ${n === 1 ? 'mentions' : 'mention'} “${topic}” ${n === 1 ? 'ends' : 'end'} within 12 months unless extended, ${n === 1 ? '' : 'the first '}on ${fullDay(date)}`, url((final[0] ?? ending[0])), isoDate(today), {
+      value: null, prior: null, since: isoDate(today), until: isoDate(today + YEAR * DAY), ...(final.length > 0 && { due: { what: 'contract_ends' as const, date } }),
+      names: ending.map((a) => ({ name: `${filedName(a['Recipient Name']!)} (ends ${fullDay(a['End Date']!)}${a.extends ? `, can be extended to ${fullDay(a.extends)}` : ''})`, value: Math.round(a.amount), url: url(a),
+        ...(a.agency && { note: `for ${a.agency}: ${workOf(a.words)}` }) })),
       words: ending.map((a) => shorten(a.words, MAX_QUOTE)),
     }));
   }
   if (items.length === 0 && failures.length === 0) throw new AgentIssue('no_results', 'no contracts clearly about this');
   return { items, measurements: [], errors: [...new Set(failures.map((e) => describeError(e).text))], examined: list.length };
+}
+
+/** Contracts are signed under the legal name: nobody called "SpaceX" is registered, Space Exploration Technologies is. */
+export function registeredName(e: Parameters<typeof recordName>[0]): string {
+  const name = recordName(e);
+  const legal = nameTokens(coreName(e.legal_name ?? ''));
+  return legal.length > 1 && !nameTokens(name).some((t) => legal.join('').includes(t)) ? displayName(e.legal_name!) : name;
 }
 
 export const usaspending: Agent = async (ctx) => {
@@ -306,12 +367,16 @@ export const usaspending: Agent = async (ctx) => {
     const { items, errors, examined } = await contractsAbout(ctx, entity);
     return output(ctx, [], items, errors, examined);
   }
-  const company = recordName(entity);
+  const company = registeredName(entity);
   const name = phrase(coreName(company));
   // The search looks inside words and insists on three characters.
   if (name.length < 3) throw new AgentIssue('too_short', 'search phrase too short');
   const [won, given] = await Promise.allSettled([contractsWon(ctx, company, name), grantsWon(ctx, company, name)]);
-  if (won.status === 'rejected' && given.status === 'rejected') throw won.reason;
+  // No answer on grants must not be told as finding nothing.
+  if (won.status === 'rejected' && given.status === 'rejected') {
+    const nothing = (e: unknown) => e instanceof AgentIssue && e.code === 'no_results';
+    throw nothing(won.reason) && !nothing(given.reason) ? given.reason : won.reason;
+  }
   const parts = [won, given].flatMap((p) => (p.status === 'fulfilled' ? [p.value] : []));
   // Having no contracts, or no grants, is normal and nothing to report.
   const problems = [won, given].flatMap((p) => (p.status === 'rejected' && !(p.reason instanceof AgentIssue && p.reason.code === 'no_results') ? [describeError(p.reason).text] : []));
