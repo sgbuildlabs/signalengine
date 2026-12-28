@@ -67,7 +67,7 @@ const COUNTRY = /^country:([A-Z]{2})$/;
 export function memberName(member: string): string {
   const code = COUNTRY.exec(member)?.[1];
   if (code) return code === 'US' ? 'US' : new Intl.DisplayNames('en', { type: 'region' }).of(code) ?? code;
-  return local(member).replace(/Member$/, '').replace(/(?:Reportable)?Segments?$/, '').replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/ And /g, ' and ').replace(/ Of /g, ' of ').trim();
+  return local(member).replace(/Member$/, '').replace(/(?:Reportable)?Segments?$/, '').replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/ And /g, ' and ').replace(/ Of /g, ' of ').replace(/\b(\w+) \1\b/g, '$1').trim();
 }
 /** Words that name the figure and not the part. */
 const NO_NAME = /^(?:(?:total|net|operating|consolidated|segment|external|third[- ]party|customers?|from|company|our|other|and) ?)*(?:revenues?|sales)?(?: from (?:external )?customers)?,?(?: net)?$/i;
@@ -77,6 +77,14 @@ function spelledOut(name: string, text: () => string): string {
   if (!/^[A-Z]{2,5}$/.test(name) || name === 'US') return name;
   const words = [...name].map((c) => `${c}[a-z]+`).join('[ -]');
   return new RegExp(`\\b(${words}) \\([“"]${name}[”"]`).exec(text())?.[1] ?? name;
+}
+
+/** A tag drops spaces and signs: "ConsumerCommunityBanking", "AssetandWealthManagement". The report has the name as people write it. */
+function asWritten(name: string, text: () => string): string {
+  const words = name.split(' ').filter((w) => !/^(?:and|of)$/.test(w));
+  if (words.length < 2 || !words.every((w) => /^[\p{L}\d]+$/u.test(w))) return name;
+  const loose = words.map((w) => (/.and$/.test(w) ? `${w.slice(0, -3)}(?:and| and| &)` : w)).join('(?:, | and | & |, and | of | )');
+  return new RegExp(`\\b${loose}\\b`).exec(text())?.[0] ?? name;
 }
 
 const near = (a: number, b: number, share: number) => Math.abs(a - b) <= share * Math.abs(b);
@@ -116,7 +124,9 @@ export function partsInReport(html: string): ReportParts {
   const currency = main.currency;
 
   let words: string | null = null;
-  const text = () => (words ??= plain(html.slice(0, 1_500_000)));
+  // The hidden list of tags at the top can be longer than the report's first chapters.
+  const body = Math.max(0, html.indexOf('</ix:header>'));
+  const text = () => (words ??= plain(html.slice(body, body + 1_500_000)));
   /** Now and a year earlier for every member of an axis, by what is tagged alone or as an operating segment. */
   const members = (tags: Set<string>, axis: string) => {
     const by = new Map<string, { now?: Tagged; before?: Tagged; labels: string[] }>();
@@ -139,7 +149,7 @@ export function partsInReport(html: string): ReportParts {
     const names = new Map<string, string>();
     for (const [member, { labels }] of rows) {
       const label = COUNTRY.test(member) ? undefined : labels.find((l) => !NO_NAME.test(l) && !shared(l) && tidyName(l).length > 1);
-      names.set(member, spelledOut(tidyName(label ?? memberName(member)).replace(/^\p{Ll}/u, (c) => c.toUpperCase()), text));
+      names.set(member, spelledOut(tidyName(label ?? asWritten(memberName(member), text)).replace(/^\p{Ll}/u, (c) => c.toUpperCase()), text));
     }
     return names;
   };
@@ -162,7 +172,7 @@ export function partsInReport(html: string): ReportParts {
         return others + (between.length ? between.find((v) => v < 0) ?? -between[0] : 0);
       };
       const [now, then] = [total - sum(all, 'value'), before - sum(all, 'prior')];
-      if (AXES[axis] === 'segment' && all.length >= 2 && Math.abs(now) <= 0.15 * total && near(rest(isNow), now, 0.02) && near(rest(isBefore), then, 0.02)) list = now >= 0 && then >= 0 ? [...all, { name: 'Head office and other', value: now, prior: then }] : all;
+      if (AXES[axis] === 'segment' && all.length >= 2 && Math.abs(now) <= 0.15 * total && near(rest(isNow), now, 0.02) && near(rest(isBefore), then, 0.02)) list = (now >= 0 && then >= 0) || Math.abs(now - then) >= 0.1 * Math.abs(total - before) ? [...all, { name: 'Head office and other', value: now, prior: then }] : all;
       else list = exactSubset(all, total, before);
     }
     if (!list || list.length < 2 || list.length > MOST_PARTS || new Set(list.map((p) => p.name)).size !== list.length) continue;

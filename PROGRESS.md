@@ -135,6 +135,7 @@ A review in the style of two consulting firms found causes nobody had stated, "w
 - Briefs saved before this say so (`lib/catalog/rules.ts`). Raise `RULES` when a run starts to collect something new.
 - A one-time amount counts only when its sentence names this quarter, and a purchase only when it closed in it. For a division, everything the bought business added counts, or nothing: Verizon Business is down about 2.3% without Frontier, not 1.3%.
 - Five reviewers read the change and confirmed about 30 defects. Two more read the fixes and found 10, most of them in less common cases. All fixed, with tests. Of 16 lines broken on purpose, the tests catch 16.
+- Published (PR 14) and searched live: Honeywell, Pfizer, Target, Lockheed Martin, JPMorgan and Verizon Business all came back with a split and web research. Reading them showed three faults, fixed after: a head office that swung from plus to minus was left out (JPMorgan), names taken from tags were mangled, and "of the growth" was said when parts added up to more than the total.
 - Still above the target of 330 words a page: 365 on average over 11 pages, 433 at most (Boeing).
 - Checked against the filed reports of Tesla, Boeing, SpaceX and Verizon. Not checked: splits for Honeywell, Pfizer, Target, Lockheed Martin and JPMorgan, because the SEC file server refuses this workspace.
 

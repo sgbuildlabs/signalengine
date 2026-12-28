@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { edgar } from '@/lib/agents/edgar';
-import { adjustedProfit, boughtInDivision, chooseParts, oneOffsIn, partNamed, partsInReport, trafficIn } from '@/lib/agents/report-facts';
+import { adjustedProfit, boughtInDivision, chooseParts, memberName, oneOffsIn, partNamed, partsInReport, trafficIn } from '@/lib/agents/report-facts';
+import { partsLine } from '@/lib/readout/explain';
 import type { Parts } from '@/lib/types/contracts';
 import { concept, entity, fakeHttp, mission, submissions } from './fixtures/builders';
 
@@ -160,4 +161,21 @@ test('EDGAR: one-time amounts reach the sales figure, and only those of its quar
   assert.deepEqual((await sales(SPLIT.replace('</html>', `${said(2026)}${said(2025)}</html>`))).one_offs?.map((o) => o.amount), [-20e6]);
   assert.equal((await sales(SPLIT.replace('</html>', `${said(2025)}</html>`))).one_offs, undefined);
   assert.equal((await sales(report([[null, 80, 70], ['AcmeConsumerGroupMember', 50, 45], ['AcmeBusinessGroupMember', 30, 25]]))).parts, undefined, 'a split of another total');
+});
+
+test('report: a head office that swings from plus to minus is shown, and no part is called a share of the growth', () => {
+  const head = (now: number, before: number) => report([['CorporateReconcilingItemsAndEliminationsMember', now, before]], 'srt:ConsolidationItemsAxis').replace(/id="([^"]+)"/g, 'id="h$1"').replace(/contextRef="([^"]+)"/g, 'contextRef="h$1"').replace(/unitRef="([^"]+)"/g, 'unitRef="h$1"');
+  // A bank's report has its divisions as columns, so the rows do not name them.
+  const { sets } = partsInReport(report([[null, 502, 464], ['CommercialInvestmentBankMember', 227, 199], ['ConsumerCommunityBankingMember', 212, 195], ['AssetandWealthManagementMember', 69, 60]]).replace(/<td>[^<]*<\/td>/g, '<td></td>') + head(-6, 10)
+    + '<p>Our segments are Consumer &amp; Community Banking, Commercial &amp; Investment Bank and Asset &amp; Wealth Management.</p>');
+  const parts = chooseParts(sets)!;
+  assert.deepEqual(parts.list.map((p) => p.name), ['Commercial & Investment Bank', 'Consumer & Community Banking', 'Asset & Wealth Management', 'Head office and other']);
+  assert.equal(parts.list.reduce((n, p) => n + p.value - p.prior, 0), parts.total - parts.before);
+  assert.match(partsLine(parts)!, /^Commercial & Investment Bank grew the most, by /);
+});
+
+test('names from tags: no word twice, and a brand stays a brand', () => {
+  assert.equal(memberName('tgt:OtherOtherMember'), 'Other');
+  const { sets } = partsInReport(report([[null, 100, 90], ['BrandLoyaltyMember', 60, 45], ['CreditCardsMember', 40, 45]]) + '<p>Brand Loyalty and Credit Cards.</p>');
+  assert.deepEqual(sets[0].list.map((p) => p.name), ['Brand Loyalty', 'Credit Cards']);
 });

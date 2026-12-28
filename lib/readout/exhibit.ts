@@ -26,7 +26,7 @@ const QUARTERS = 6;
 /** Changes smaller than this are no move in either direction. */
 const STILL = 0.5;
 const toneOf = (v: number): Tone => (Math.abs(v) < STILL ? 'ask' : v > 0 ? 'good' : 'hard');
-const change = (now: number, before: number) => (before > 0 ? (now / before - 1) * 100 : null);
+const change = (now: number, before: number) => (before > 0 && now >= 0 ? (now / before - 1) * 100 : null);
 /** Room for a few letters only. The table has it in full. */
 const short = (v: number) => (v >= 1000 ? '>10×' : signed(v));
 const cash = (n: number, currency: string) => `${n < 0 ? '−' : '+'}${money(Math.abs(n), currency)}`;
