@@ -14,7 +14,7 @@ export function Compare({ a, b, onOpen }: { a: RunRecord; b: RunRecord; onOpen(r
             <p className="meta"><strong>{brief.name}</strong><time dateTime={record.created_at}>{shortDate(record.created_at)}</time></p>
             <h2>{brief.headline}</h2>
             {brief.tiles.length > 0 && <dl className="where">{brief.tiles.map((t) => <div key={t.id}><dt>{t.label}</dt><dd><b>{t.value}</b>{t.before && `, ${t.before}`}</dd></div>)}</dl>}
-            <ul className="lines">{brief.changes.map((f) => <li key={f.id}><Tag tone={f.tone} topic={brief.topic} /><p><strong>{f.title}.</strong> {f.detail ?? f.soWhat}</p><Source label={f.source} url={f.url} date={f.published} /></li>)}</ul>
+            <ul className="lines">{brief.changes.map((f) => <li key={f.id}><Tag tone={f.tone} topic={brief.topic} /><p><strong>{f.title}.</strong> {f.detail ?? f.soWhat ?? ''}</p><Source label={f.source} url={f.url} date={f.published} /></li>)}</ul>
             <button type="button" className="sec no-print" onClick={() => onOpen(record)}>Open the {brief.name} brief</button>
           </section>
         ))}

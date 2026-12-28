@@ -1,7 +1,7 @@
 import { SIGNAL_DEFS } from '@/lib/catalog/signals';
 import { isCompany } from '@/lib/catalog/sources';
 import { entityKey } from '@/lib/types/keys';
-import type { EvidenceItem, Figure, Mission, ResolvedEntity, SourceId } from '@/lib/types/contracts';
+import type { EvidenceItem, Figure, Mission, ResolvedEntity, Said, SourceId } from '@/lib/types/contracts';
 import { HttpError, sleep } from './http';
 import { AgentIssue, type AgentOutput, DAY, evidence, type Measurement, output, startOfDay, windowDays } from './shared';
 
@@ -168,6 +168,12 @@ const ANNOUNCED: Array<[RegExp, string, (name: string) => string]> = [
   [/cost reduction programme/, '2.05', (n) => `On the date above, ${n} approved a cost reduction programme expected to save about $120 million a year and to affect roughly 900 positions.`],
   [/new investment plans/, '2.01', (n) => `${n} completed the purchase of a regional distribution business for about $240 million in cash.`],
 ];
+const samplePlan = (name: string): Said[] => [
+  { about: 'plan_what', text: `${name} will close two regional offices and bring its buying teams together in one place.` },
+  { about: 'plan_cost', text: 'The plan is expected to result in pre-tax charges of approximately $90 million.' },
+  { about: 'plan_when', text: 'The charges are expected to be recorded through fiscal 2028.' },
+  { about: 'plan_savings', text: 'The plan is expected to save approximately $120 million a year.' },
+];
 /** Amounts that agree with the sample growth and margin. */
 function demoFigures(measurements: Measurement[], timestamp: number): EvidenceItem[] {
   const value = (type: string, back = 0) => { const m = measurements.find((x) => x.type === type)!; return back === 0 ? m.value : m.history.at(-back)!.value; };
@@ -193,7 +199,7 @@ function demoEvidence(source: SourceId, measurements: Measurement[], timestamp: 
   const items = titles[tone].map((t, i): EvidenceItem => {
     const said = ANNOUNCED.find(([re]) => re.test(t));
     return { ...evidence(source, `sample-${new Date(timestamp).toISOString().slice(0, 10)}-${i + 1}`, `Sample: ${t}`, '', new Date(timestamp - i * DAY).toISOString(),
-      SUPPORTS.find(([re]) => re.test(t))?.[1], TELLING.find(([re]) => re.test(t))?.[1]), ...(said && { event: said[1], quote: said[2](name) }) };
+      SUPPORTS.find(([re]) => re.test(t))?.[1], TELLING.find(([re]) => re.test(t))?.[1]), ...(said && { event: said[1], quote: said[2](name) }), ...(said?.[1] === '2.05' && { said: samplePlan(name) }) };
   });
   return source === 'EDGAR' ? [...items, ...demoFigures(measurements, timestamp)] : items;
 }

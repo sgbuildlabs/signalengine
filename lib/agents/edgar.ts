@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { isCompany } from '@/lib/catalog/sources';
 import type { EvidenceItem, Figure, HistoryPoint } from '@/lib/types/contracts';
 import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
-import { htmlToText, itemQuote, pickRelease, resultQuote } from './filing-text';
+import { htmlToText, itemQuote, pickRelease } from './filing-text';
 import { fetchJson, HttpError, type HttpOptions } from './http';
+import { amountIn, readPlan, readRelease } from './release-text';
 import {
   type Agent, AgentIssue, countMeasurement, DAY, describeError, evidence, isoDate, type Measurement, MIN_HISTORY, output, startOfDay,
   trailingWindows,
@@ -180,6 +181,12 @@ const EVENT_LABELS: Record<string, string> = {
 };
 const FORM_LABELS: Record<string, string> = { '10-K': 'Annual report', '10-Q': 'Quarterly report', '20-F': 'Annual report', '6-K': 'Company announcement', '8-K': 'Company announcement' };
 
+/** Told to the SEC when a report will miss its deadline. */
+const LATE: Record<string, string> = { 'NT 10-K': 'Annual report late', 'NT 10-Q': 'Quarterly report late' };
+/** Enough to see the same season a year ago. */
+const RESULTS_DATES = 5;
+const SEASON_DAYS = 45;
+
 const PERIODIC = new Set(['10-K', '10-Q', '20-F']);
 /** Company announcements on form 6-K are worth reading but no signal is computed from them. */
 const FINANCIALS = ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level'];
@@ -217,7 +224,8 @@ function filingEvidence(cik: string, s: Submissions, now: Date): EvidenceItem[] 
   const report = listed.find(({ form }) => PERIODIC.has(form));
   if (report && !kept.includes(report)) kept[kept.length - 1] = report;
   // The latest event of each telling kind is worth a mention even when routine announcements have come since.
-  const recent = listed.filter(({ form, i }) => form === '8-K' && Number(now) - Date.parse(r.filingDate[i]) <= HIGHLIGHT_DAYS * DAY);
+  const lately = (i: number) => Number(now) - Date.parse(r.filingDate[i]) <= HIGHLIGHT_DAYS * DAY;
+  const recent = listed.filter(({ form, i }) => form === '8-K' && lately(i));
   const highlights = new Map<number, string>();
   for (const code of Object.keys(HIGHLIGHTS)) {
     for (const event of recent.filter(({ i }) => itemsOf(r, i).includes(code)).slice(0, code === '5.02' ? MAX_LEADERSHIP : 1)) {
@@ -229,7 +237,11 @@ function filingEvidence(cik: string, s: Submissions, now: Date): EvidenceItem[] 
   // Sales figures come from quarterly reports, which trail the results announcement by weeks.
   const results = recent.find(({ i }) => itemsOf(r, i).includes('2.02'));
   if (results && !kept.includes(results)) kept.push(results);
-  return kept.sort((a, b) => a.i - b.i).map(({ form, i }) => {
+  const urlOf = (i: number) => `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${r.accessionNumber[i].replace(/\D/g, '')}/${encodeURIComponent(r.primaryDocument[i] ?? '')}`;
+  // Some announce their figures weeks before the full results, or correct them. Only the last filing of a season counts, or a quarter would be counted twice.
+  const results_dates = r.form.flatMap((form, i) => (form === '8-K' && itemsOf(r, i).includes('2.02') ? [r.filingDate[i]] : [])).sort().reverse()
+    .reduce<string[]>((kept, d) => (kept.length && days(Date.parse(d), Date.parse(kept.at(-1)!)) < SEASON_DAYS ? kept : [...kept, d]), []).slice(0, RESULTS_DATES);
+  const filed = kept.sort((a, b) => a.i - b.i).flatMap(({ form, i }): EvidenceItem[] => {
     const accession = r.accessionNumber[i];
     const items = itemsOf(r, i);
     const code = highlights.get(i);
@@ -237,10 +249,19 @@ function filingEvidence(cik: string, s: Submissions, now: Date): EvidenceItem[] 
     const described = form === '6-K' ? (r.primaryDocDescription?.[i] ?? '').replace(/\s+/g, ' ').trim() : '';
     const label = EVENT_LABELS[code ?? items.find((c) => EVENT_LABELS[c]) ?? '']
       ?? (described.length > 6 && !/^(?:form )?6-?k|\.htm|exhibit/i.test(described) ? sentenceCase(described) : FORM_LABELS[form]);
-    const url = `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replace(/\D/g, '')}/${encodeURIComponent(r.primaryDocument[i] ?? '')}`;
-    const event = code ?? (form === '8-K' && items.includes('2.02') ? '2.02' : undefined);
-    return { ...evidence('EDGAR', accession, `${s.name}: ${label} (${form})`, url, r.filingDate[i] ?? null, supportedBy(form, items), code && HIGHLIGHTS[code]), ...(event && { event }) };
+    const item = (id: string, title: string, event?: string): EvidenceItem => ({
+      ...evidence('EDGAR', id, `${s.name}: ${title} (${form})`, urlOf(i), r.filingDate[i] ?? null, supportedBy(form, items), code && event === code ? HIGHLIGHTS[code] : undefined),
+      ...(event && { event }), ...(event === '2.02' && { results_dates }),
+    });
+    // Results often come with news of a new chief or a restructuring in the same filing. Neither may hide the other.
+    const both = code && results?.i === i ? [item(`${accession}-results`, EVENT_LABELS['2.02'], '2.02')] : [];
+    return [item(accession, label, code ?? (form === '8-K' && items.includes('2.02') ? '2.02' : undefined)), ...both];
   });
+  const late = r.form.findIndex((form, i) => LATE[form] !== undefined && lately(i));
+  return late < 0 ? filed : [...filed, {
+    ...evidence('EDGAR', r.accessionNumber[late], `${s.name}: ${LATE[r.form[late]]} (${r.form[late]})`, urlOf(late), r.filingDate[late], [],
+      'It told the SEC that a report would miss its deadline. Ask what is holding it up.'), event: 'NT',
+  }];
 }
 
 /** Adds older filings until the list is long enough for `since`, or gives up quietly: windows it cannot see are left out later. */
@@ -298,42 +319,49 @@ const MAX_QUOTED = MAX_HIGHLIGHTS;
 const QUOTED_EVENTS = new Set(['1.03', '1.05', '2.01', '2.05', '2.06', '4.02', '5.01', '5.02']);
 
 /** Adds the company's own words to the events. An announcement that cannot be read keeps its label and link. */
-async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boolean) => Promise<string>, quarters: Quarter[]): Promise<EvidenceItem[]> {
+async function withQuotes(items: EvidenceItem[], text: (url: string, keep: boolean) => Promise<string>, quarters: Quarter[], name: string): Promise<EvidenceItem[]> {
   const telling = items.filter((e) => e.event && QUOTED_EVENTS.has(e.event)).slice(0, MAX_QUOTED);
   return Promise.all(items.map(async (e): Promise<EvidenceItem> => {
     try {
       if (telling.includes(e)) {
-        const quote = itemQuote(htmlToText(await text(e.url, true)), e.event!);
-        return quote ? { ...e, quote } : e;
+        const filing = htmlToText(await text(e.url, true));
+        const quote = itemQuote(filing, e.event!);
+        const said = e.event === '2.05' ? readPlan(filing) : [];
+        return { ...e, ...(quote && { quote }), ...(said.length > 0 && { said }) };
       }
       if (e.event !== '2.02') return e;
-      const folder = e.url.slice(0, e.url.lastIndexOf('/') + 1);
+      const at = e.url.lastIndexOf('/') + 1;
+      const folder = e.url.slice(0, at);
       const listing = z.object({ directory: z.object({ item: z.array(z.object({ name: z.string() })) }) }).parse(JSON.parse(await text(`${folder}index.json`, true)));
-      const file = pickRelease(listing.directory.item.map((f) => f.name));
+      const file = pickRelease(listing.directory.item.map((f) => f.name), decodeURIComponent(e.url.slice(at)));
       if (!file) return e;
-      const said = resultQuote(htmlToText(await text(folder + encodeURIComponent(file), false)));
-      if (!said || !plausibleAmount(said.quote, quarters.at(-1)?.value ?? null)) return e;
-      const change = said.yearly || matchesYearAgo(said.quote, said.change, Date.parse(e.published_at ?? ''), quarters) ? said.change : null;
-      const figure: Figure = { kind: 'sales', value: null, prior: null, change, currency: 'USD', period: 'quarter', end: null };
-      return { ...e, url: folder + encodeURIComponent(file), quote: said.quote, ...(change !== null && { figure }) };
+      const { sales, said } = readRelease(htmlToText(await text(folder + encodeURIComponent(file), false)), name);
+      const published = Date.parse(e.published_at ?? '');
+      // A total that cannot be this company's quarter means the release was misread, so none of it is used.
+      if (sales && !plausible(sales.value ?? amountIn(sales.quote), quarters.at(-1)?.value ?? null)) return e;
+      if (!sales && said.length === 0) return e;
+      const read = { ...e, url: folder + encodeURIComponent(file), ...(said.length > 0 && { said }) };
+      if (!sales) return read;
+      const value = sales.value ?? amountIn(sales.quote);
+      const change = sales.yearly || matchesYearAgo(value, sales.change, published, quarters) ? sales.change : filedChange(value, published, quarters);
+      const figure: Figure = { kind: 'sales', value: sales.value, prior: null, change, currency: /€/.test(sales.quote) ? 'EUR' : /£/.test(sales.quote) ? 'GBP' : 'USD', period: 'quarter', end: null };
+      return { ...read, quote: sales.quote, ...(change !== null && { figure }) };
     } catch { return e; }
   }));
 }
-/** The amount in a sales sentence should be near the last quarter we know. A division or a full year is not. */
-function plausibleAmount(quote: string, latest: number | null): boolean {
-  const amount = amountIn(quote);
-  return amount === null || latest === null || (amount > latest * 0.5 && amount < latest * 2);
-}
-function amountIn(quote: string): number | null {
-  // "decreased $50 million to $1.6 billion": the size of the change is not the size of sales.
-  const m = /(?<!(?:creased|rose|fell|grew|declined|up|down)(?: by)? )[$€£]\s?([\d,.]+)\s*(billion|million|bn|B|M)\b/.exec(quote);
-  return m && Number(m[1].replace(/,/g, '')) * (/^b/i.test(m[2]) ? 1e9 : 1e6);
-}
+/** The total in a release should be near the last quarter we know. A division or a full year is not. */
+const plausible = (value: number | null, latest: number | null): boolean => value === null || latest === null || (value > latest * 0.5 && value < latest * 2);
 /** "Increased 3 percent" does not say since when. It counts as a year only if the filed figure from a year ago agrees. */
-function matchesYearAgo(quote: string, change: number | null, published: number, quarters: Quarter[]): boolean {
-  const amount = amountIn(quote);
+function matchesYearAgo(value: number | null, change: number | null, published: number, quarters: Quarter[]): boolean {
   const before = quarters.find((q) => { const n = days(q.end, published) - 365; return n >= 0 && n <= 80; });
-  return change !== null && amount !== null && !!before && Math.abs((amount / before.value - 1) * 100 - change) <= 1.5;
+  return change !== null && value !== null && !!before && Math.abs((value / before.value - 1) * 100 - change) <= 1.5;
+}
+/** Some releases give the total and no change. Once the same quarter is in a filed report, that has it. */
+function filedChange(value: number | null, published: number, quarters: Quarter[]): number | null {
+  const q = quarters.find((x) => { const n = days(x.end, published); return n >= 0 && n <= 80; });
+  if (!q || value === null || Math.abs(value / q.value - 1) > 0.006) return null;
+  const change = yearOnYear(quarters).find((x) => x.end === q.end)?.value;
+  return change === undefined ? null : Math.round(change * 10) / 10;
 }
 
 const PRETAX_TAGS = ['IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'];
@@ -519,7 +547,7 @@ export const edgar: Agent = async (ctx) => {
   }
   // Announcements never change once filed. Results releases can run to megabytes, so those are not kept.
   const text = (url: string, keep: boolean) => ctx.http.text(url, { ...opts, ttlSeconds: keep ? 86_400 : 0, timeoutMs: 8_000, retries: 1 });
-  const items = [...await withQuotes(listed, text, recentQuarters), ...amounts];
+  const items = [...await withQuotes(listed, text, recentQuarters, name), ...amounts];
   const examined = (filings.status === 'fulfilled' ? filings.value.filings.recent.form.length : 0)
     + (revenues.status === 'fulfilled' ? revenues.value.flat().length : 0);
   return output(ctx, found.filter((m) => m !== null), items, errors, examined);

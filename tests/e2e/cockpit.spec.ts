@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const h1 = (page: Page) => page.getByRole('heading', { level: 1 });
-const changed = (page: Page) => page.getByRole('heading', { name: 'What changed' });
+const changed = (page: Page) => page.getByRole('heading', { name: 'Why we say this' });
 const box = (page: Page) => page.getByLabel('Company, industry or topic');
 async function search(page: Page, text: string, title = text) {
   await box(page).fill(text);
@@ -18,19 +18,19 @@ test('the example shows a whole brief in plain words', async ({ page }) => {
   await openExample(page);
   await expect(h1(page)).toContainText('Northwind Retail');
   await expect(page.getByText('This is an example with a made-up company.')).toBeVisible();
-  for (const name of ['What changed', 'Ask this', 'Key numbers', 'Recent news', 'Who they are']) await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.locator('.changes li')).toHaveCount(3);
-  await expect(page.locator('.questions li')).toHaveCount(3);
+  for (const name of ['Why we say this', 'Do this', 'How sure we are', 'Look again when', 'Key numbers', 'Recent news', 'Who they are']) await expect(page.getByRole('heading', { name })).toBeVisible();
+  expect(await page.locator('.changes ol > li').count()).toBeGreaterThanOrEqual(2);
+  expect(await page.locator('.questions dt').count()).toBeGreaterThanOrEqual(2);
   expect(await page.locator('main').innerText()).not.toMatch(/z-score|sigma|ephemeral|supabase|mission|EWMA|CUSUM|undefined|NaN|\[object/i);
 });
 
-test('a name or a sentence is enough, and the reason for asking picks the questions', async ({ page }) => {
+test('a name or a sentence is enough, and the reason for asking picks what to do', async ({ page }) => {
   await page.goto('/');
   await search(page, 'Interview at Meridian Bank next week', 'Meridian Bank');
   await expect(page.locator('.goal select')).toHaveValue('join');
-  const before = await page.locator('.questions ol').innerText();
+  const before = await page.locator('.questions dl').innerText();
   await page.locator('.goal select').selectOption('sell');
-  await expect(page.locator('.questions ol')).not.toHaveText(before);
+  await expect(page.locator('.questions dl')).not.toHaveText(before);
   await page.reload();
   await expect(page.locator('.goal select')).toHaveValue('sell');
 });
@@ -79,8 +79,8 @@ test('the brief can be copied with its sources', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Copy brief' }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toContain('## What changed');
-  expect(text).toContain('## Ask this');
+  expect(text).toContain('## Why we say this');
+  expect(text).toContain('## Do this');
   expect(text).toContain('Not real evidence');
 });
 
@@ -228,4 +228,14 @@ test('the terms are one step from the search, and every page carries the notices
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('link', { name: 'Signal Engine' }).click();
   await expect(box(page)).toBeVisible();
+});
+
+test('printing opens what is folded, and closes it again', async ({ page }) => {
+  await openExample(page);
+  const open = () => page.locator('details[open]').count();
+  const before = await open();
+  await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
+  expect(await open()).toBe(await page.locator('details').count());
+  await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+  expect(await open()).toBe(before);
 });

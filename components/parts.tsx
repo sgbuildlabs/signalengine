@@ -1,7 +1,7 @@
 import { type Tone, TONE_LABEL, TOPIC_TONE_LABEL } from '@/lib/readout/brief-copy';
 import type { Tile } from '@/lib/readout/brief';
 
-export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** Always a sign, a word and a colour, so none of them has to carry the meaning alone. */
 export function Tag({ tone, topic = false }: { tone: Tone; topic?: boolean }) {

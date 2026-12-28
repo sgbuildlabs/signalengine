@@ -24,6 +24,8 @@ const ALSO_KNOWN: Record<string, string> = {
   ibm: 'International Business Machines', ups: 'United Parcel Service', amd: 'Advanced Micro Devices', gm: 'General Motors', bny: 'Bank of New York Mellon', ge: 'General Electric',
   adp: 'Automatic Data Processing', hpe: 'Hewlett Packard Enterprise', bms: 'Bristol Myers Squibb', aig: 'American International Group', wm: 'Waste Management', rbc: 'Royal Bank of Canada',
   td: 'Toronto Dominion Bank', bmo: 'Bank of Montreal', aep: 'American Electric Power',
+  honeywell: 'Honeywell International', 'ge aerospace': 'General Electric', grainger: 'W.W. Grainger', wabtec: 'Westinghouse Air Brake Technologies', "o'reilly auto parts": 'O Reilly Automotive', "o'reilly automotive": 'O Reilly Automotive',
+  lululemon: 'Lululemon Athletica', supermicro: 'Super Micro Computer', instacart: 'Maplebear', spacex: 'Space Exploration Technologies', unity: 'Unity Software', smucker: 'J M Smucker', smuckers: 'J M Smucker', "smucker's": 'J M Smucker',
 };
 /** Letters that mean someone else to almost everybody, although a listed company trades under them. */
 const NOT_THE_TICKER = new Set(['BCG', 'REI', 'LEGO', 'NHS', 'EDF', 'NASA', 'FIFA', 'BBC', 'KPMG', 'PWC', 'EY']);
@@ -71,7 +73,12 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
   // Without the $ sign, letters that only a small company trades under are more likely another organisation's initials.
   if (ticker && !NOT_THE_TICKER.has(typed) && rows.indexOf(ticker) < LARGE_COMPANY_RANK) return toCompany(ticker, true);
   const partial = distinct(named);
-  if (partial.length === 0) return null;
+  if (partial.length === 0) {
+    // "J.B. Hunt" is registered as "HUNT J B", "VF" as "V F" and "Gaming and Leisure" with an ampersand.
+    const key = spelling(typed);
+    const same = distinct(rows.map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => r.rank < LARGE_COMPANY_RANK && spelling(r.row.title) === key && !contradicts(typed, r.row.title)));
+    return key.length > 1 && same.length === 1 ? { ...toCompany(firstShareClass(rows, same[0].row)), title: typed } : null;
+  }
   // "Toyota" also starts smaller names. One giant far ahead of the rest is the one meant, if the plain name is known to be a company,
   // or if nothing but words like "Platforms" is missing from it.
   const plain = wellKnown || partial[0].tokens.slice(wanted.length).every((t) => DESCRIBES.has(t));
@@ -79,8 +86,14 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
   const only = firstShareClass(rows, partial[0].row);
   return wanted.length > 1 || rows.indexOf(only) < LARGE_COMPANY_RANK ? toCompany(only) : null;
 }
+/** The same words in any order, with initials joined. Words like "Transport Services" at the end do not count. */
+function spelling(name: string): string {
+  const words = nameTokens(name.replace(/\s*\/.*$/, '').replace(/&/g, ' ').replace(/\band\b/gi, ' ').replace(/['’]/g, '')).filter((w) => !DESCRIBES.has(w) && w !== 'transport');
+  const initials = words.filter((w) => w.length === 1).join('');
+  return [...words.filter((w) => w.length > 1), ...(initials ? [initials] : [])].sort().join(' ');
+}
 /** Matched on the first words only, and what is missing says who it is: "Tencent" is not Tencent Music, "Equinox" not Equinox Gold. */
-const isGuess = (typed: string, company: Company) => !company.byTicker && !ALSO_KNOWN[typed.toLowerCase()]
+const isGuess = (typed: string, company: Company) => !company.byTicker && !ALSO_KNOWN[typed.toLowerCase()] && spelling(typed) !== spelling(company.title)
   && !nameTokens(company.title).slice(nameTokens(typed).length).every((t) => DESCRIBES.has(t));
 /** Companies with several share classes appear once per ticker; the main one comes first. */
 const firstShareClass = <T extends { cik_str: number }>(rows: T[], row: T): T => rows.find((r) => r.cik_str === row.cik_str) ?? row;
@@ -276,7 +289,11 @@ export async function findWikipediaPage(target: string, targetType: TargetType, 
   if (title) {
     const page = found.find((p) => p.title === title)!;
     // Of several with one name, a firm that is gone is not the one meant.
-    return shared && isPast(page) ? { ...NO_PAGE, exists, shared } : { title, description: summaryOf(page), topic: null, exists, direct: false, shared };
+    if (!shared) return { title, description: summaryOf(page), topic: null, exists, direct: false };
+    // Several things go by this word. One organisation called exactly that is the one meant: Stripe. "Notion Press" is not Notion.
+    const words = (t: string) => nameTokens(plainTitle(t)).join(' ');
+    const same = found.filter((p) => plausible(p, true) && !isPast(p) && words(p.title) === words(typed));
+    return same.length === 1 && same[0].title === title ? { title, description: summaryOf(page), topic: null, exists, direct: false } : { ...NO_PAGE, exists, shared };
   }
   if (shared) return { ...NO_PAGE, exists, shared };
   if (company && !exists) {

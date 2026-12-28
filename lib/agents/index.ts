@@ -37,11 +37,13 @@ const AGENTS: Record<SourceId, Agent> = {
 };
 /** One slow source must not hold up the readout. */
 const AGENT_DEADLINE_MS = 25_000;
+/** For a listed company public contracts are a side fact. For anybody else they can be all there is. */
+const LISTED_SPENDING_MS = 12_000;
 /** News search often never answers a server. The reader's browser asks again, so the brief does not wait. */
 const DEADLINES: Partial<Record<SourceId, number>> = {
   GDELT: 6_000,
   // These add colour. The brief stands without them, so nobody waits half a minute for one.
-  HACKERNEWS: 10_000, FEDREG: 10_000, WIKIMEDIA: 10_000, GITHUB: 10_000, USASPENDING: 15_000,
+  HACKERNEWS: 10_000, FEDREG: 10_000, WIKIMEDIA: 10_000, GITHUB: 10_000, USASPENDING: 22_000,
   SECSEARCH: 10_000, LOBBYING: 10_000, TRIALS: 8_000, FDA: 8_000, CPSC: 8_000, NHTSA: 8_000, GRANTS: 8_000, CISA: 8_000,
 };
 
@@ -86,7 +88,7 @@ export async function runAgents(input: RunAgentsInput): Promise<AgentResult[]> {
     const started_at = new Date().toISOString();
     let out: AgentOutput;
     try {
-      const deadline = AbortSignal.timeout(DEADLINES[source] ?? AGENT_DEADLINE_MS);
+      const deadline = AbortSignal.timeout(source === 'USASPENDING' && entity.cik ? LISTED_SPENDING_MS : DEADLINES[source] ?? AGENT_DEADLINE_MS);
       const signal = input.signal ? AbortSignal.any([input.signal, deadline]) : deadline;
       if (mode === 'live' && !isAsked(source, mission.target_type)) throw new AgentIssue('not_applicable', 'not asked for this kind of target');
       out = mode === 'demo'

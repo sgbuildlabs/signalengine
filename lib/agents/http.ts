@@ -59,6 +59,7 @@ export const ALLOWED_HOSTS = new Set([
   'data.sec.gov', 'www.sec.gov', 'api.gdeltproject.org', 'fred.stlouisfed.org', 'api.stlouisfed.org', 'wikimedia.org', 'en.wikipedia.org',
   'hn.algolia.com', 'www.federalregister.gov', 'api.github.com', 'oauth.reddit.com', 'www.reddit.com',
   'api.usaspending.gov', 'www.census.gov', 'api.census.gov', 'api.bls.gov', 'api.parallel.ai',
+  'lda.gov', 'clinicaltrials.gov', 'api.fda.gov', 'www.saferproducts.gov', 'data.transportation.gov', 'efts.sec.gov', 'api.grants.gov', 'www.cisa.gov',
 ]);
 export const USER_AGENT = 'signal-engine/1.0';
 export const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;

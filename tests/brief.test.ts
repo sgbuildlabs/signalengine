@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildBrief, leadershipKind, midSentence } from '../lib/readout/brief';
-import { type Goal, GOALS, OPENERS, QUESTIONS_FOR, SO_WHAT, TOPIC_FACT_QUESTION, TOPIC_QUESTIONS } from '../lib/readout/brief-copy';
+import { buildBrief, leadershipKind } from '../lib/readout/brief';
+import { midSentence } from '../lib/readout/words';
+import { type Goal, GOALS } from '../lib/readout/brief-copy';
+import { amountIn, changeIn, firstCause } from '../lib/readout/point';
 import { briefToMarkdown } from '../lib/readout/markdown';
-import type { EvidenceItem, RunRecord } from '../lib/types/contracts';
+import type { EvidenceItem, PublicRecord, RunRecord, Said } from '../lib/types/contracts';
 import saved from './fixtures/briefs.json';
 
 /** Real runs of 26 December 2026, cut down to what a brief reads. */
@@ -15,11 +17,11 @@ const event = (code: string, date: string, quote?: string): EvidenceItem => ({ i
 
 test('real companies get a headline about something that happened', () => {
   const headline = (k: string) => buildBrief(records[k]).headline;
-  assert.equal(headline('nike'), 'Nike’s revenue fell 11% last quarter and it plans cuts or closures');
-  assert.equal(headline('starbucks'), 'Starbucks’ revenue fell 4.5% last quarter while operating profit more than tripled');
-  assert.equal(headline('jpmorgan'), 'The finance chief role is changing at JPMorgan and its revenue grew 8.1%');
+  assert.equal(headline('nike'), 'Nike is restructuring while its sales fall 11%');
+  assert.equal(headline('starbucks'), 'Starbucks is restructuring while its sales fall 4.5%');
+  assert.equal(headline('jpmorgan'), 'JPMorgan is changing its finance chief while its sales grow 8.1%');
   assert.equal(headline('kroger'), 'Kroger’s revenue grew 3% last quarter');
-  assert.equal(headline('unilever'), 'Unilever’s revenue fell 3.8% in 2025');
+  assert.equal(headline('unilever'), 'Unilever’s sales fell 3.8% in 2025, yet it keeps more of what it sells');
   assert.equal(headline('stripe'), 'Could not check Stripe properly this time');
   assert.equal(new Set(all.map((r) => buildBrief(r).headline)).size, all.length, 'no two names share a headline');
 });
@@ -27,24 +29,22 @@ test('real companies get a headline about something that happened', () => {
 test('every brief stays short, plain and sourced', () => {
   for (const r of all) for (const goal of Object.keys(GOALS) as Goal[]) {
     const b = buildBrief(r, goal);
-    assert.ok(b.headline.split(' ').length <= 14, b.headline);
-    assert.ok(b.changes.length <= 3 && b.tiles.length <= 3 && b.news.length <= 5);
-    assert.equal(b.questions.length, 3, b.name);
-    assert.equal(new Set(b.questions.map((q) => q.text)).size, 3);
+    assert.ok(b.headline.split(' ').length <= 18, b.headline);
+    assert.ok(b.changes.length <= 4 && b.tiles.length <= 3 && b.news.length <= 5);
+    assert.equal(new Set(b.steps.map((x) => x.label)).size, b.steps.length);
+    if (b.sure) assert.ok(b.steps.length >= 2 && b.steps.length <= 4 && b.signs.length > 0, b.name);
     for (const f of [...b.changes, ...b.more]) { assert.match(f.url, /^https:\/\//); assert.ok(f.date, f.title); }
     for (const t of b.tiles) assert.match(t.url, /^https:\/\//);
-    const ours = [b.headline, b.summary, b.gap ?? '', ...b.changes.flatMap((f) => [f.title, f.detail ?? '', f.soWhat]), ...b.tiles.flatMap((t) => [t.label, t.value, t.before ?? '', t.period]), ...b.questions.map((q) => q.text)].join('\n');
+    const ours = [b.headline, b.summary, b.gap ?? '', ...b.changes.flatMap((f) => [f.title, f.detail ?? '', f.soWhat ?? '']), ...b.tiles.flatMap((t) => [t.label, t.value, t.before ?? '', t.period]), ...b.steps.map((x) => x.text), ...b.signs.map((x) => x.text), b.sure?.why ?? '', b.sure?.unknown ?? ''].join('\n');
     assert.doesNotMatch(ours, BANNED);
     assert.match(briefToMarkdown(b, r), /^# .+\n/);
   }
-  const copy = [...Object.values(SO_WHAT), ...Object.values(TOPIC_FACT_QUESTION), ...Object.values(TOPIC_QUESTIONS).flat(), ...OPENERS.flatMap((o) => Object.values(o)), ...Object.values(QUESTIONS_FOR).flatMap((q) => Object.values(q!))].join('\n');
-  assert.doesNotMatch(copy, /no clear shift|steady|momentum|signal|z-score/i);
 });
 
-test('what the reader is there to do changes the questions and nothing else', () => {
+test('what the reader is there to do changes what to do and nothing else', () => {
   const [sell, join] = [buildBrief(records.nike, 'sell'), buildBrief(records.nike, 'join')];
-  assert.notDeepEqual(sell.questions.map((q) => q.text), join.questions.map((q) => q.text));
-  assert.deepEqual({ ...sell, questions: 0 }, { ...join, questions: 0 });
+  assert.notDeepEqual(sell.steps, join.steps);
+  assert.deepEqual({ ...sell, steps: 0 }, { ...join, steps: 0 });
 });
 
 test('newer results replace older figures; without a usable sentence the brief says so', () => {
@@ -66,7 +66,7 @@ test('briefs saved before figures and quotes were kept still open', () => {
 test('old announcements fade and serious ones lead', () => {
   const with_ = (...items: EvidenceItem[]) => buildBrief(change(records.stripe, (r) => { r.evidence = items; }));
   assert.equal(with_(event('1.05', '2026-05-01')).changes.length, 0);
-  assert.equal(with_(event('5.02', '2026-12-20', 'Jane Doe was appointed Chief Executive Officer.'), event('1.05', '2026-12-01')).headline, 'Stripe reported a serious cybersecurity incident and the chief executive role is changing');
+  assert.equal(with_(event('5.02', '2026-12-20', 'Jane Doe was appointed Chief Executive Officer.'), event('1.05', '2026-12-01')).headline, 'Stripe reported a serious cybersecurity incident');
   assert.equal(with_(event('2.01', '2026-12-01', 'Stripe completed its previously announced acquisition of Example.')).headline, 'Stripe completed an acquisition');
   assert.equal(with_(event('2.01', '2026-12-01', 'Parent completed the acquisition of the Company.')).headline, 'Stripe completed a big purchase or sale');
 });
@@ -85,8 +85,7 @@ test('leadership filings are told apart by whose job it is', () => {
 
 test('a claim about size is only made when the size is known', () => {
   const mayo = buildBrief(records['mayo-clinic']).changes.find((f) => f.kind === 'contracts_up')!;
-  assert.match(mayo.soWhat, /cannot say how much this matters/);
-  assert.equal(mayo.lead, null);
+  assert.match(mayo.soWhat!, /cannot say how much this matters/);
 });
 
 test('a rule that only mentions a subject in passing never makes the headline', () => {
@@ -151,7 +150,7 @@ test('finding nothing, having nothing to read, getting no answer and a quiet com
   const missing = as({ FRED: 'success', SECTOR: 'success' });
   assert.equal(missing.coverage, 'not_found');
   assert.equal(missing.headline, 'Nothing found on record for Stripe');
-  assert.equal(missing.questions.length, 0);
+  assert.equal(missing.steps.length, 0);
   assert.deepEqual(missing.sources.used, [], 'figures on the whole economy are not about this name');
   assert.equal(missing.recheck, false);
 
@@ -216,7 +215,7 @@ test('interest is news only outside its usual range, and one spike does not move
   assert.equal(views(193, [233, 355, 258, 301, 429, 326, 267]).changes.length, 0);
   const down = views(120, [233, 355, 258, 301, 429, 326, 267]).changes[0];
   assert.equal(down.kind, 'interest_down');
-  assert.doesNotMatch(down.soWhat, /More attention/);
+  assert.doesNotMatch(down.soWhat!, /More attention/);
 });
 
 test('the page says what the typed words were understood as', () => {
@@ -275,21 +274,10 @@ test('a quarter that is long over is named, not called the last one', () => {
 
 test('profit "returned" only when the quarter just before was a loss', () => {
   const boeing = buildBrief(records.boeing);
-  assert.doesNotMatch(JSON.stringify([boeing.headline, boeing.summary, boeing.changes, boeing.questions]), /returned after|will it last/);
+  assert.doesNotMatch(JSON.stringify([boeing.headline, boeing.summary, boeing.changes, boeing.steps]), /returned after|will it last/);
   assert.ok([...boeing.changes, ...boeing.more].some((f) => f.title === 'Made an operating profit, against a loss a year earlier'));
   const back = buildBrief(withFigures('walmart', { operating_profit: [5e9, -1e9] }, (r) => { r.series.find((s) => s.signal_type === 'operating_margin')!.points.at(-1)!.value = -2; }));
   assert.ok(back.changes.some((f) => f.title === 'Operating profit returned after a loss'));
-});
-
-test('a share of revenue is never told as a change in the amount, nor lower profit as a thinner margin', () => {
-  for (const kind of ['debt_up', 'cash_down', 'profit_down', 'contracts_up'] as const) assert.doesNotMatch([SO_WHAT[kind], ...Object.values(QUESTIONS_FOR[kind]!)].join(' '), /new borrowing|where did the cash go|spend the cash|margin|growing part/i);
-  const b = buildBrief(change(records.walmart, (r) => {
-    r.raw_signals = r.raw_signals.filter((x) => x.signal_type !== 'debt_level');
-    r.series = r.series.filter((x) => x.signal_type !== 'debt_level');
-    r.raw_signals.push({ source: 'EDGAR', entity: 'x', signal_type: 'debt_level', raw_value: 40, unit: '%', timestamp: '2026-10-31', window_days: 91, trace: [] });
-    r.series.push({ source: 'EDGAR', signal_type: 'debt_level', points: [{ ts: '2025-10-31', value: 20 }] });
-  }));
-  assert.ok([...b.changes, ...b.more].some((f) => f.title === 'Long-term debt is up against revenue'));
 });
 
 test('a topic is unanswered only when a record that would know it is silent', () => {
@@ -321,8 +309,8 @@ test('buildings are bought without merging teams', () => {
   const deal = (quote: string) => buildBrief(change(records.stripe, (r) => { r.evidence = [event('2.01', '2026-12-10', quote)]; })).changes[0];
   const homes = deal('On December 10, 2026, the Company completed its previously announced acquisition of a portfolio of 12 industrial properties for $400 million.');
   assert.equal(homes.title, 'Completed an acquisition');
-  assert.doesNotMatch(homes.soWhat, /teams/);
-  assert.match(deal('The Company completed its acquisition of all of the outstanding shares of Example, Inc.').soWhat, /teams/);
+  assert.equal(homes.kind, 'asset_deal');
+  assert.equal(deal('The Company completed its acquisition of all of the outstanding shares of Example, Inc.').kind, 'deal');
 });
 
 test('official documents keep their title, their author and their stage', () => {
@@ -330,6 +318,154 @@ test('official documents keep their title, their author and their stage', () => 
   const signed = doc('Presidential Document: Strengthening Cybersecurity');
   assert.equal(signed.changes[0].detail, 'Signed by the US President.');
   assert.match(signed.headline, /signed by the US President/);
-  assert.equal(signed.questions[0].because, '“Strengthening Cybersecurity”');
   assert.match(doc('Rule: Cybersecurity Program; Interim Final Rule With Comment Period').changes[0].detail!, /^Interim rule from a US agency\. It asks for comments\./);
+});
+
+// ---------- The point: facts joined by rules ----------
+const NOW = Date.parse('2026-12-26');
+const release = (change: number, said: Array<[Said['about'], string]>, dates?: string[]): EvidenceItem => ({ id: 'release', source: 'EDGAR', title: 'Results', url: 'https://www.sec.gov/r', published_at: '2026-12-17', event: '2.02',
+  quote: 'x', figure: { kind: 'sales', value: null, prior: null, change, currency: 'USD', period: 'quarter', end: null }, said: said.map(([about, text]) => ({ about, text })), ...(dates && { results_dates: dates }) });
+const plan: EvidenceItem = { ...event('2.05', '2026-10-01', 'x'), said: [
+  { about: 'plan_what', text: 'The program includes a new campus in India.' }, { about: 'plan_cost', text: 'It is expected to result in pre-tax charges of approximately $1.0 billion, in addition to approximately $0.3 billion recognized before.' },
+  { about: 'plan_when', text: 'Approximately $0.3 billion falls in fiscal 2027, with the remainder through fiscal 2031.' }, { about: 'plan_savings', text: 'The program is expected to deliver approximately $2.5 billion in savings through fiscal 2031.' }] };
+const record = (source: EvidenceItem['source'], title: string, rec: Partial<PublicRecord> & Pick<PublicRecord, 'kind'>, more: Partial<EvidenceItem> = {}): EvidenceItem => ({ id: `${source}-${rec.kind}-${title}`, source, title, url: 'https://example.gov/x', published_at: '2026-12-01', record: { value: null, prior: null, unit: 'count', ...rec }, ...more });
+const company = (items: EvidenceItem[], goal: Goal = 'sell') => buildBrief(change(records.stripe, (r) => {
+  r.entity.name = 'Acme'; r.entity.cik = '1'; r.evidence = items; r.raw_signals = []; r.series = []; r.created_at = new Date(NOW).toISOString();
+  r.sources = r.sources.map((x) => (x.source === 'EDGAR' ? { ...x, status: 'success' } : x));
+}), goal);
+const text = (b: ReturnType<typeof buildBrief>) => JSON.stringify([b.headline, b.summary, b.steps, b.signs, b.sure, b.changes.map((f) => [f.title, f.detail, f.soWhat])]);
+
+test('a plan and falling sales become one point, with its cost, end and savings', () => {
+  const b = company([release(-11, [['regions', 'Brand revenues were down 11 percent, primarily due to declines in Greater China, North America and EMEA.']], ['2026-12-17', '2026-10-01', '2026-06-25', '2026-03-19', '2025-12-18']), plan]);
+  assert.equal(b.headline, 'Acme is spending about $1 billion to restructure while its sales fall 11%');
+  const f = b.changes.find((x) => x.kind === 'restructuring')!;
+  assert.equal(f.detail, 'It costs about $1 billion, booked until fiscal 2031. It expects to save about $2.5 billion.');
+  assert.equal(f.quote, 'The program includes a new campus in India.');
+  assert.match(b.changes[0].soWhat!, /Greater China, North America and EMEA/);
+  assert.match(b.signs[0].text, /around March 18/);
+});
+
+test('a fall caused by what is counted is never read as weak demand', () => {
+  for (const [reason, like] of [
+    ['Consolidated net revenues decreased 4% to $9.1 billion, primarily driven by the conversion of retail operations in China to a licensed joint venture model', 'Global comparable sales increased 7.2%'],
+    ['Net sales decreased 4 percent, primarily due to the divestiture of the snacks business.', null],
+  ] as const) {
+    const b = company([release(-4, [['sales_reason', reason], ...(like ? [['comparable', like] as [Said['about'], string]] : [])]), plan]);
+    assert.doesNotMatch(text(b), /tighter approvals|under review|losing ground|Cost comes before/);
+    assert.match(b.headline, like ? /fell 4%, but it grew 7\.2% at existing locations/ : /no longer counted/);
+  }
+  const bought = company([release(14, [['sales_reason', 'Net sales increased 14 percent, driven by the acquisition of Example.']])]);
+  assert.match(bought.headline, /mostly by buying another business/);
+  const organic = company([release(1, [['comparable', 'Sales were up 1% reported and organic sales up 7%, driven by broad-based growth.']])]);
+  assert.doesNotMatch(organic.headline, /undefined|NaN/);
+});
+
+test('new locations are told apart from growth at the ones it has', () => {
+  assert.equal(company([release(10, [['comparable', 'Comparable restaurant sales increased 1.1%']])]).headline, 'Acme grew 10%, but only 1.1% at the locations it already had');
+});
+
+test('a cause named after "partially offset by" does not count', () => {
+  assert.equal(firstCause('Net revenues increased 2.3 percent driven by Organic growth of 2.1 percent, partially offset by a divestiture.'), 'Organic growth of 2.1 percent');
+  assert.equal(firstCause('Sales rose.'), '');
+});
+
+test('amounts and changes are read as written', () => {
+  assert.equal(amountIn('pre-tax charges of up to $2.2 billion, including about $500 million in 2026'), 'up to $2.2 billion');
+  assert.equal(amountIn('costs to range from $175 million to $275 million, substantially all cash'), '$175 million to $275 million');
+  assert.equal(amountIn('no amount'), null);
+  assert.equal(amountIn('$9 per share'), null);
+  assert.equal(changeIn('Operating income decreased 18 percent to $820 million'), -18);
+  assert.equal(changeIn('primarily driven by a 5.2% increase in average ticket'), 5.2);
+  assert.equal(changeIn('Operating margin was 7.4 percent'), null);
+});
+
+test('its field is only blamed or credited when the figures say so', () => {
+  const peers = (own: number, median: number) => record('PEERS', `Acme's sales fell 8% in the quarter around September 2026, while the middle company of 31 other clothing brands grew ${median}%`, { kind: 'peers', value: own, prior: median, unit: 'percent', of: 31, until: '2026-09-30' });
+  const own = company([release(-8, []), peers(-8, 3)]);
+  assert.equal(own.headline, 'Acme’s sales fell 8% while its field grew 3%');
+  assert.match(own.summary, /losing ground/);
+  const field = company([release(-8, []), peers(-8, -7)]);
+  assert.match(field.headline, /and so did most of its field/);
+  assert.match(field.changes.find((f) => f.kind === 'peers')!.soWhat!, /the market, not the company/);
+  assert.equal(company([release(-8, []), peers(-8, -4)]).changes.find((f) => f.kind === 'peers')!.soWhat, null);
+});
+
+test('a new boss who has not started does not decide yet', () => {
+  const b = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe will succeed John Roe as Chief Financial Officer of the Company, following its first-quarter 2027 results.')]);
+  assert.match(b.steps[0].text, /The current finance chief until its first-quarter 2027 results/);
+  const started = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.')]);
+  assert.doesNotMatch(text(started), /until December/);
+});
+
+test('a private company leads with money before talk', () => {
+  const b = company([record('LOBBYING', 'Acme reported lobbying on “Stablecoins” in the first quarter of 2026', { kind: 'lobbying', words: ['Stablecoins'] }, { highlight: 'new' }),
+    record('USASPENDING', 'Acme won $320M in federal grants', { kind: 'grants_won', value: 3.2e8, prior: 3e8, unit: 'usd', names: [{ name: 'National Institutes of Health', value: 2.8e8 }] })]);
+  assert.equal(b.headline, 'Acme won $320M in US government grants, mostly from National Institutes of Health');
+  assert.match(b.steps[0].text, /manages grants/);
+  const talk = company([record('LOBBYING', 'Acme reported lobbying on “Stablecoins” in the first quarter of 2026', { kind: 'lobbying', words: ['Stablecoins'] }, { highlight: 'new' })]);
+  assert.match(talk.summary, /not what it will spend/);
+  assert.equal(talk.sure!.word, 'Thin');
+});
+
+test('a subject with money, winners and dates says where to start; talk alone says so', () => {
+  const topic = (items: EvidenceItem[]) => buildBrief(change(records['cyber-security'], (r) => { r.evidence = items; r.raw_signals = []; r.series = []; r.created_at = new Date(NOW).toISOString(); }));
+  const b = topic([record('USASPENDING', 'Contracts that mention cybersecurity', { kind: 'contract_agencies', value: 4.1e9, prior: 3.6e9, unit: 'usd', names: [{ name: 'Department of Defense', value: 2e9 }] }),
+    record('FEDREG', 'Comments close January 14, 2027: Cybersecurity for Pipelines', { kind: 'rule_date', due: { what: 'comments_close', date: '2027-01-14' } }), record('SECSEARCH', '183 filings', { kind: 'mentions', value: 183, prior: 120 })]);
+  assert.equal(b.headline, 'Cybersecurity: US agencies put $4.1B into contracts that mention it, up 14%');
+  assert.match(b.steps[0].text, /^Department of Defense\. It put \$2B/);
+  assert.match(b.signs[0].text, /January 14/);
+  const talk = topic([record('SECSEARCH', '183 filings', { kind: 'mentions', value: 183, prior: 120 })]);
+  assert.match(talk.headline, /talk is not spending/);
+  assert.match(talk.summary, /found nobody paying/);
+});
+
+test('a person gets a description and nothing else, and a shared name says so', () => {
+  const person = buildBrief(change(records.walmart, (r) => { r.entity.is_person = true; }));
+  assert.match(person.summary, /companies, industries and topics, not on people/);
+  assert.deepEqual([person.changes.length, person.steps.length, person.around.length], [0, 0, 0]);
+  const shared = change(records.walmart, (r) => { r.entity.is_shared = true; });
+  assert.equal(buildBrief(shared).around.length, 0);
+  assert.match(briefToMarkdown(buildBrief(shared), shared), /Several companies are called/);
+});
+
+test('no advice is repeated between companies in different situations', () => {
+  const lines = ['nike', 'jpmorgan', 'unilever', 'mayo-clinic', 'walmart', 'kroger'].map((k) => new Set(buildBrief(records[k], 'sell').steps.filter((x) => x.label !== 'When').map((x) => x.text)));
+  for (const [i, a] of lines.entries()) for (const b of lines.slice(i + 1)) assert.ok(![...a].some((x) => b.has(x)), [...a].join(' | '));
+});
+
+test('a figure without deals or a named product is used as the company gives it, and a better one is good news', () => {
+  const honeywell = company([release(1, [['sales_reason', 'The company reported third-quarter sales of $5.0 billion, up 1% reported and 7% organic, driven by broad-based strength.']])]);
+  assert.equal(honeywell.headline, 'Acme’s revenue grew 1%, but 7% without deals and currency');
+  assert.match(honeywell.summary, /healthier/);
+  const pfizer = company([release(0.2, [['comparable', 'Excluding contributions from Comirnaty and Paxlovid, revenues for the third quarter grew 7% operationally.']])]);
+  assert.match(pfizer.headline, /7% without Comirnaty and Paxlovid/);
+  assert.doesNotMatch(text(pfizer), /existing locations|openings/);
+});
+
+test('growth far behind its field is told as a gap, not as growth', () => {
+  const b = company([release(3.9, []), record('PEERS', "Acme's sales grew 4% in the quarter around September 2026, while the middle company of 34 other aerospace and defense companies grew 14%", { kind: 'peers', value: 3.9, prior: 14, unit: 'percent', of: 34, until: '2026-09-30' })]);
+  assert.equal(b.headline, 'Acme’s sales grew 3.9% while its field grew 14%');
+  assert.match(b.steps.find((x) => x.label === 'Say')!.text, /Similar companies grew 14%/);
+  const fact = b.changes.find((f) => f.kind === 'peers')!;
+  assert.equal(fact.title, 'Similar companies grew 14%, Acme grew 3.9%');
+  assert.match(fact.detail!, /34 other aerospace and defense companies/);
+});
+
+test('two different quarters on one page are explained', () => {
+  const b = company([release(-11, []), record('PEERS', "Acme's sales fell 4% in the quarter around September 2026, while the middle company of 25 other clothing brands grew 4%", { kind: 'peers', value: -4.3, prior: 3.5, unit: 'percent', of: 25, until: '2026-09-30' })]);
+  assert.match(b.changes.find((f) => f.kind === 'peers')!.soWhat!, /an earlier quarter/);
+});
+
+test('a date is told with the contract it belongs to', () => {
+  const b = buildBrief(change(records['cyber-security'], (r) => { r.raw_signals = []; r.series = []; r.created_at = new Date(NOW).toISOString(); r.evidence = [
+    record('USASPENDING', '2 large US contracts end', { kind: 'contract_ending', unit: 'usd', due: { what: 'contract_ends', date: '2027-08-05' }, names: [{ name: 'Large Firm (ends September 29, 2027)', value: 9e7 }, { name: 'Small Firm (ends August 5, 2027)', value: 1e7 }] })]; }));
+  assert.match(b.steps.map((x) => x.text).join(' '), /Small Firm’s contract ends August 5/);
+  assert.match(b.signs[0].text, /Small Firm/);
+});
+
+test('lobbying is left out where the figures say more, and a plan that is over has no deadline', () => {
+  const b = company([release(-3, []), record('LOBBYING', 'Acme reported lobbying on “Medals”', { kind: 'lobbying', words: ['Medals'] }, { highlight: 'new' }),
+    { ...plan, said: [{ about: 'plan_cost', text: 'about $300 million of charges' }, { about: 'plan_when', text: 'The closures will be completed by the end of fiscal 2026.' }] }]);
+  assert.ok(!b.changes.some((f) => f.kind === 'lobbying'));
+  assert.doesNotMatch(text(b), /fiscal 2026/);
 });

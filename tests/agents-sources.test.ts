@@ -4,14 +4,14 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, marginSeries, mergeTags, toQuarters, yearOnYear } from '@/lib/agents/edgar';
 import { isRecipient } from '@/lib/agents/usaspending';
 import { displayName, findWikipediaTitle, matchCompany, resolveEntity } from '@/lib/agents/entity';
-import { fedreg } from '@/lib/agents/fedreg';
+import { fedreg, isAboutTopic } from '@/lib/agents/fedreg';
 import { fred, parseFredCsv } from '@/lib/agents/fred';
 import { gdelt } from '@/lib/agents/gdelt';
 import { gdeltQuery, headlinesUrl, pickHeadlines } from '@/lib/agents/headlines';
 import { github, orgCandidates } from '@/lib/agents/github';
 import { hackernews, monthWindows } from '@/lib/agents/hackernews';
 import { outcomeOf, runAgents } from '@/lib/agents';
-import { createHttpClient } from '@/lib/agents/http';
+import { ALLOWED_HOSTS, createHttpClient } from '@/lib/agents/http';
 import { createMemoryCache, createMemoryLimiter } from '@/lib/agents/http-memory';
 import { reddit } from '@/lib/agents/reddit';
 import { type Agent, aboutTarget, countWindows, coreName, nameTokens, trailingWindows } from '@/lib/agents/shared';
@@ -530,6 +530,36 @@ test('Federal Register: passing mentions are no reading, and a cut-off list is s
   assert.equal((await run(fedreg, () => ({ count: 1200, results: [doc('Example Corp')] })).result).status, 'partial');
 });
 
+test('Federal Register: dates ahead come first, and only for rules about the subject', async () => {
+  const rule = (title: string, over: Record<string, unknown>, abstract: string | null = null) => ({ ...doc(title, abstract), ...over });
+  const { result, calls } = run(fedreg, (u) => {
+    const p = u.searchParams;
+    if (p.has('conditions[comment_date][gte]')) {
+      return { count: 3, results: [
+        rule('Drone Safety Labels', { comments_close_on: '2026-07-14', agency_names: ['Transportation Department', 'Federal Aviation Administration'] }, 'Drones are common. The agency proposes labels for small drones. More text.'),
+        rule('Oil Platform Systems', { comments_close_on: '2026-06-20' }, 'This rule proposes new checks. It answers a report on "Drone Risks" regarding drone risks at sea.'),
+        rule('Labels for Toys', { comments_close_on: '2026-06-25' }, 'One drone is mentioned.')] };
+    }
+    if (p.has('conditions[effective_date][gte]')) return { count: 1, results: [rule('Final Drone Rule', { type: 'Rule', effective_on: '2026-07-01' })] };
+    return { count: 2, results: [doc('Drone Notice', 'This notice announces a drone test site.'), doc('Drone Committee; meeting')] };
+  }, entity('Drones'), theme);
+  const r = await result;
+  assert.deepEqual(r.evidence.map((e) => e.title), ['Takes effect July 1, 2026: Final Drone Rule', 'Comments close July 14, 2026: Drone Safety Labels', 'Proposed Rule: Drone Notice']);
+  assert.deepEqual(r.evidence.map((e) => e.record?.due), [{ what: 'takes_effect', date: '2026-07-01' }, { what: 'comments_close', date: '2026-07-14' }, undefined]);
+  assert.deepEqual(r.evidence[1].record!.words, ['The agency proposes labels for small drones.']);
+  assert.deepEqual(r.evidence[1].record!.names, [{ name: 'Federal Aviation Administration' }, { name: 'Transportation Department' }]);
+  assert.equal(calls.length, 11);
+  // Losing the dates costs only the dates.
+  const partial = await run(fedreg, (u) => (u.searchParams.has('conditions[type][]') ? { count: 'many' } : { count: 1, results: [doc('Drone Notice')] }), entity('Drones'), theme).result;
+  assert.deepEqual([partial.status, partial.evidence.length], ['partial', 1]);
+});
+test('Federal Register: an agency that carries the subject in its name does not make a document about it', () => {
+  assert.equal(isAboutTopic('Cybersecurity', 'Information Collection by the Cybersecurity and Infrastructure Security Agency', null), false);
+  assert.equal(isAboutTopic('Renewable energy', 'Meeting of the Office of Renewable Energy', null), false);
+  assert.equal(isAboutTopic('Cybersecurity', 'Cybersecurity Labeling for Internet of Things', null), true);
+  assert.equal(isAboutTopic('Retail', 'Self-Regulatory Organizations; Retail Order Rule', null), false);
+});
+
 // ---------- GitHub ----------
 const repos = (n: number, incomplete = false) => ({ total_count: n, incomplete_results: incomplete, items: [{ full_name: 'a/b', html_url: 'https://github.com/a/b', description: null, created_at: '2026-06-01T00:00:00Z' }] });
 test('GitHub: five requests without a token, nine with one', async () => {
@@ -655,9 +685,12 @@ test('a hostile target changes neither host nor path of any request', async () =
   const net = fakeHttp(() => new Response('{}', { status: 400 }));
   await runAgents({ entity: entity(NASTY), mission: mission({ target: NASTY, ...theme }), now: NOW, mode: 'live', snapshot: 0, http: net.http });
   const seen = new Set(net.calls.map((c) => c.url.hostname + c.url.pathname));
+  // A host counts from the day the client may call it.
   assert.deepEqual([...seen].sort(), [
-    'api.github.com/search/repositories', 'en.wikipedia.org/w/api.php', 'fred.stlouisfed.org/graph/fredgraph.csv',
-    'www.federalregister.gov/api/v1/documents.json']);
+    'api.github.com/search/repositories', 'api.grants.gov/v1/api/search2', 'api.usaspending.gov/api/v2/search/spending_by_award/',
+    'api.usaspending.gov/api/v2/search/spending_by_category/awarding_subagency/', 'api.usaspending.gov/api/v2/search/spending_by_category/recipient/',
+    'efts.sec.gov/LATEST/search-index', 'en.wikipedia.org/w/api.php', 'fred.stlouisfed.org/graph/fredgraph.csv',
+    'www.federalregister.gov/api/v1/documents.json'].filter((path) => ALLOWED_HOSTS.has(path.split('/')[0])));
   const gh = net.calls.find((c) => c.url.hostname === 'api.github.com')!.url.searchParams;
   assert.equal((gh.get('q')!.match(/"/g) ?? []).length, 2);
   // As a company, the name also becomes a path: only letters, digits and hyphens may get there.

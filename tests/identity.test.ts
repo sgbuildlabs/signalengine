@@ -335,3 +335,9 @@ test('a group with many trades gets no industry', () => {
   assert.equal(industryOfDescription('Siemens AG is a German technology conglomerate focused on industrial automation, rail transport and health technology.'), null);
   assert.equal(industryOfDescription('Delta Air Lines is a major airline in the United States.'), 48);
 });
+
+test('initials, inverted names and brand names lead to the registered company', () => {
+  const rows = [['HON', 1, 'HONEYWELL INTERNATIONAL INC'], ['HONA', 2, 'Honeywell Aerospace Inc.'], ['ORLY', 3, 'O REILLY AUTOMOTIVE INC'], ['DHI', 4, 'HORTON D R INC /DE/'], ['JBHT', 5, 'HUNT J B TRANSPORT SERVICES INC'], ['VFC', 6, 'V F CORP'], ['GLPI', 7, 'Gaming & Leisure Properties, Inc.'], ['LULU', 8, 'lululemon athletica inc.'], ['TME', 9, 'Tencent Music Entertainment Group']]
+    .map(([ticker, cik_str, title]) => ({ ticker, cik_str, title }) as { ticker: string; cik_str: number; title: string });
+  for (const [typed, ticker] of [['Honeywell', 'HON'], ["O'Reilly Automotive", 'ORLY'], ['D.R. Horton', 'DHI'], ['J.B. Hunt', 'JBHT'], ['VF Corp', 'VFC'], ['Gaming and Leisure Properties', 'GLPI'], ['Lululemon', 'LULU']] as const) assert.equal(matchCompany(typed, rows)?.ticker, ticker, typed);
+});

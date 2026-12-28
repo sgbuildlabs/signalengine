@@ -10,8 +10,8 @@ const securityHeaders = {
 const nextConfig = {
   typedRoutes: true,
   poweredByHeader: false,
-  // Read from disk by lib/agents/lca.ts.
-  outputFileTracingIncludes: { '/api/**': ['./data/vendor-staffing.json'] },
+  // Read from disk by lib/agents/lca.ts and peers.ts.
+  outputFileTracingIncludes: { '/api/**': ['./data/vendor-staffing.json', './data/peers.json'] },
   headers: async () => [{ source: '/:path*', headers: Object.entries(securityHeaders).map(([key, value]) => ({ key, value })) }],
 };
 

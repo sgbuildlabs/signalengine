@@ -1,6 +1,6 @@
 import { SOURCES } from '@/lib/catalog/sources';
 import type { RunRecord } from '@/lib/types/contracts';
-import { type Brief, type Line, midSentence } from './brief';
+import { type Brief, type Line } from './brief';
 
 /** The brief as text for an email, a document or a chat. */
 export function briefToMarkdown(b: Brief, r: RunRecord): string {
@@ -9,17 +9,21 @@ export function briefToMarkdown(b: Brief, r: RunRecord): string {
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
   const day = (iso: string | null) => (iso ? `, ${iso.slice(0, 10)}` : '');
   const line = (l: Line) => `${link(l.text, l.url)} (${l.source}${day(l.date)})`;
-  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.quote && `“${f.quote}”`, b.summary.includes(f.soWhat) ? null : f.soWhat, `(${link(f.source, f.url)}${day(f.published)})`].filter(Boolean).join(' ');
+  const fact = (f: Brief['changes'][number]) => [`**${f.title}.**`, f.detail, f.quote && !f.title.includes(f.quote) && `“${f.quote}”`, f.soWhat && `So: ${f.soWhat}`, `(${link(f.source, f.url)}${day(f.published)})`].filter(Boolean).join(' ');
   const news = section('Recent news', b.news.map(line));
   return [
     `# ${b.headline}`,
+    b.shared && `Several companies are called ${b.name}. Check that this is the one you mean.\n`,
     b.typed && `Showing ${b.name} for “${b.typed}”.\n`,
     `${b.name}, ${r.created_at.slice(0, 10)}\n`,
     r.evidence_mode === 'demo' ? '> Example with a made-up company. Not real evidence.\n' : '',
     `${b.summary}\n`,
     // The same order as the page: without facts from records, the news comes first.
-    b.changes.length > 0 ? section('What changed', b.changes.map(fact)) : news,
-    section('Ask this', b.questions.map((q) => (q.because ? `${q.text} (because: ${midSentence(q.because)})` : q.text))),
+    section('Do this', b.steps.map((x) => `**${x.label}:** ${x.text}`)),
+    b.changes.length > 0 ? section('Why we say this', b.changes.map(fact)) : news,
+    b.sure && section('How sure we are', [`**${b.sure.word}:** ${b.sure.why}.`, `**We do not know** ${b.sure.unknown}`]),
+    section('Look again when', b.signs.map((x) => x.text)),
+    b.outlook && section(`What ${b.name} says comes next`, b.outlook.lines.map((x) => `“${x}” (${link('Results release', b.outlook!.url)}${day(b.outlook!.date)})`)),
     section('Key numbers', b.tiles.map((t) => `${t.label}: **${t.value}**${t.before ? `, ${t.before}` : ''}. ${t.period}.`)),
     b.changes.length > 0 && news,
     b.about ? `## ${b.topic ? 'What it is' : 'Who they are'}\n${b.about.text ? `${b.about.text} ` : ''}(${link('Wikipedia', b.about.url)})\n` : '',
@@ -27,7 +31,7 @@ export function briefToMarkdown(b: Brief, r: RunRecord): string {
     b.filing && `Newest filing: ${line(b.filing)}\n`,
     section('Also on record', b.more.filter((f) => f.points > 0).map(fact)),
     section(b.topic ? 'Conditions right now' : 'Their industry in the US', b.around.map(line)),
-    b.suppliers && section(b.suppliers.title, [...b.suppliers.rows.map((x) => `${x.name}: ${x.count}`), `${b.suppliers.note} (${link('US Department of Labor', b.suppliers.url)})`]),
+    b.suppliers && section(b.suppliers.title, [...b.suppliers.rows.map((x) => `${x.name}: ${x.count}${x.isNew ? ' (new here)' : ''}`), `${b.suppliers.note} (${link('US Department of Labor', b.suppliers.url)})`]),
     b.sources.failed.length > 0 && `Did not answer: ${b.sources.failed.map((id) => SOURCES[id].provider).join(', ')}.\n`,
   ].filter(Boolean).join('\n');
 }

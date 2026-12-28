@@ -2,7 +2,7 @@
 
 ## 1) Canonical Spec Location Drift
 Ambiguity:
-- Prompt says spec at repo root; currently source used is `C:\Users\sgupt\Downloads\SIGNAL_ENGINE_SPEC.md`.
+- Prompt says spec at repo root; currently source used is a local copy of `SIGNAL_ENGINE_SPEC.md`.
 Recommendation:
 - Copy spec into repo root before Sprint 1 and pin SHA/checksum in README sprint log.
 

@@ -65,6 +65,8 @@ export interface EvidenceItem {
   figure?: Figure;
   /** Sentences from the document, word for word, by what they tell the reader. */
   said?: Said[];
+  /** Days on which the last five results came out, newest first. They tell when the next are due. */
+  results_dates?: string[];
   /** What a public record counts, lists or puts a date on. */
   record?: PublicRecord;
 }
