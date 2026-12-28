@@ -7,6 +7,7 @@ import { defaultDimensions, missionSchema } from '@/lib/catalog/missions';
 import { ApiError, getRunById, listRuns, parseIntentRemote, removeSubject, startRun } from '@/lib/client/api';
 import type { AppConfig } from '@/lib/client/config';
 import { clearLocal } from '@/lib/client/history';
+import { buildBrief } from '@/lib/readout/brief';
 import { type Goal, GOALS } from '@/lib/readout/brief-copy';
 import type { IntentResult } from '@/lib/llm/intent-rules';
 import { THREE } from '@/lib/llm/target';
@@ -98,6 +99,12 @@ export function Cockpit({ config }: { config: AppConfig }) {
     addEventListener('popstate', onPop);
     return () => { removeEventListener('popstate', onPop); running.current?.abort(); };
   }, [refresh, restore, config.needsSignIn, userId]);
+
+  // So that tabs, history and saved PDFs can be told apart.
+  useEffect(() => {
+    const nameIt = (r: RunRecord) => buildBrief(r).name;
+    document.title = view.kind === 'brief' ? `${nameIt(view.record)} - Signal Engine` : view.kind === 'compare' ? `${nameIt(view.a)} and ${nameIt(view.b)} - Signal Engine` : 'Signal Engine';
+  }, [view]);
 
   // After a move the reader asked for, put keyboard and screen reader at the new heading.
   const place = view.kind === 'brief' ? view.record.run_id : view.kind === 'compare' ? view.b.run_id : view.kind;

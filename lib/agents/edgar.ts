@@ -443,6 +443,10 @@ export const edgar: Agent = async (ctx) => {
   if (filings.status === 'rejected' && revenues.status === 'rejected') throw filings.reason;
 
   const page = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}`;
+  const name = filings.status === 'fulfilled' ? filings.value.name : ctx.entity.name;
+  const listed = filings.status === 'fulfilled' ? filingEvidence(cik, filings.value, ctx.now) : [];
+  /** The newest report carries the figures, so they link to it. */
+  const report = listed.find((e) => /\((?:10-Q|10-K|20-F)\)$/.test(e.title))?.url ?? page;
   const errors: string[] = [];
   const found: Array<Measurement | null> = [];
   if (filings.status === 'fulfilled') found.push(...eventCounts(filings.value, ctx.now, page, errors));
@@ -450,11 +454,11 @@ export const edgar: Agent = async (ctx) => {
 
   if (revenues.status === 'fulfilled') {
     const revenue = mergeTags(revenues.value);
-    const growth = quarterly('revenue_growth', yearOnYear(revenue), ctx.now, page);
+    const growth = quarterly('revenue_growth', yearOnYear(revenue), ctx.now, report);
     if (!growth) errors.push('incomplete: no usable quarterly revenue');
     found.push(growth);
     if (income.status === 'fulfilled') {
-      const margin = quarterly('operating_margin', marginSeries(revenue, toQuarters(income.value)), ctx.now, page);
+      const margin = quarterly('operating_margin', marginSeries(revenue, toQuarters(income.value)), ctx.now, report);
       if (!margin) errors.push('incomplete: no usable quarterly operating income');
       found.push(margin);
     }
@@ -462,19 +466,16 @@ export const edgar: Agent = async (ctx) => {
       const { type, level } = FIGURES[i];
       if (answer.status === 'rejected') { errors.push(describeError(answer.reason).text); continue; }
       const series = answer.value.map((f) => shareOfRevenue(level ? toLevels(f) : trailingYear(toQuarters(f)), revenue));
-      found.push(series.map((points) => quarterly(type, points, ctx.now, page)).find((m) => m !== null) ?? null);
+      found.push(series.map((points) => quarterly(type, points, ctx.now, report)).find((m) => m !== null) ?? null);
     }
   } else errors.push(describeError(revenues.reason).text);
   if (income.status === 'rejected') errors.push(describeError(income.reason).text);
 
   // ---------- What the reader sees ----------
-  const name = filings.status === 'fulfilled' ? filings.value.name : ctx.entity.name;
-  const listed = filings.status === 'fulfilled' ? filingEvidence(cik, filings.value, ctx.now) : [];
   const amounts: EvidenceItem[] = [];
   let recentQuarters: Quarter[] = [];
   const recentEnough = (pair: ReturnType<typeof yearPair>, limit: number) => (pair && days(pair.end, Number(ctx.now)) <= limit ? pair : null);
   if (revenueFacts.status === 'fulfilled') {
-    const report = listed.find((e) => /\((?:10-Q|10-K|20-F)\)$/.test(e.title))?.url ?? page;
     // The fourth quarter is never reported by itself, so derived quarters stand in.
     const quarters = mergeTags(revenueFacts.value.map(toQuarters));
     const q = pairOfQuarters(quarters);

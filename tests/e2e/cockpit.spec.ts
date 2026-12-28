@@ -124,7 +124,7 @@ test('back, forward and stop never lose a brief', async ({ page }) => {
   await page.goBack();
   await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
   await page.goBack();
-  await expect(h1(page)).toHaveText('Who or what are you looking into?');
+  await expect(h1(page)).toHaveText('What are you looking into?');
   await page.goForward();
   await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Retail');
   await page.route('**/api/runs/stream', () => undefined);

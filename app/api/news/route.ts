@@ -15,7 +15,8 @@ export async function POST(req: Request) {
   try {
     const user = isSupabaseConfigured() ? await getUserFromRequest(req) : undefined;
     if (user === null) throw new HttpError(401, 'Please sign in to continue.');
-    throttle(req, 'news', 10, user?.id);
+    // People in one office share an address.
+    throttle(req, 'news', 30, user?.id);
     const { name, topic, ticker } = body.parse(await readJson(req));
     const http = createHttpClient({ cache: createMemoryCache(), limiter: createMemoryLimiter() });
     const headlines = await parallelHeadlines(name, !topic, http, req.signal, ticker || undefined).catch((e: unknown) => {

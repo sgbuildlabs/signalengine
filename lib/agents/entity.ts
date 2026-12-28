@@ -158,12 +158,18 @@ function plausible(p: Page, company: boolean): boolean {
   return !company || isOrganisation(p);
 }
 
+/** "batteries" and "battery" are one subject. */
+const singular = (w: string) => (w.length < 4 ? w : w.replace(/ies$/, 'y').replace(/([^siu])s$/, '$1'));
+/** "American businessman (born 1985)", "German physicist (1879-1955)". */
+const isPerson = (p: Page) => /\(born (?:c\. )?\d{4}|\(\d{4}\s?[–-]\s?\d{4}\)$|\bborn \d{4}\)?$/.test(p.pageprops?.['wikibase-shortdesc'] ?? '') || /^[^.]{0,120}\((?:[^()]*[;,] )?born\b/.test(p.extract ?? '');
+
 export function pickTitle(target: string, pages: Page[], company: boolean): string | null {
   const wanted = nameTokens(target);
   const candidates = pages.filter((p) => plausible(p, company))
     .map((p) => ({ p, tokens: nameTokens(p.title.replace(/\s*\([^)]*\)$/, '')) }))
     .sort((a, b) => (a.p.index ?? 0) - (b.p.index ?? 0));
-  const same = candidates.find((c) => c.tokens.length === wanted.length && startsWithTokens(c.tokens, wanted));
+  const same = candidates.find((c) => c.tokens.length === wanted.length && startsWithTokens(c.tokens, wanted))
+    ?? (company ? undefined : candidates.find((c) => c.tokens.map(singular).join(' ') === wanted.map(singular).join(' ')));
   // A longer title is only trusted for companies ("Ford" -> "Ford Motor Company"); for themes it is usually a narrower topic.
   return (same ?? (company ? candidates.find((c) => startsWithTokens(c.tokens, wanted)) : undefined))?.p.title ?? null;
 }
@@ -226,6 +232,9 @@ export interface FoundPage {
   exists: boolean;
   /** The name as typed leads straight to this page, so everybody understands it. */
   direct: boolean;
+  /** The name as typed leads to a list of meanings. */
+  shared?: boolean;
+  person?: boolean;
 }
 /** Not a company, but an organisation all the same. */
 const PLACE = /^(?:city|county|state|town|village) of\b/i;
@@ -259,10 +268,21 @@ export async function findWikipediaPage(target: string, targetType: TargetType, 
     if (!page) return NO_PAGE;
     return { title: page.title, description: isPast(page) ? null : summaryOf(page), topic: null, exists, direct: !!own && own.title === page.title };
   }
+  const shared = company && own?.pageprops?.disambiguation !== undefined;
+  if (own && exists && isPerson(own)) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true, person: true };
   if (own && (plausible(own, company) || (PLACE.test(typed) && plausible(own, false)))) return { title: own.title, description: summaryOf(own), topic: null, exists, direct: true };
   const found = await search();
   const title = pickTitle(typed, found, company);
-  if (title) return { title, description: summaryOf(found.find((p) => p.title === title)!), topic: null, exists, direct: false };
+  if (title) {
+    const page = found.find((p) => p.title === title)!;
+    // Of several with one name, a firm that is gone is not the one meant.
+    return shared && isPast(page) ? { ...NO_PAGE, exists, shared } : { title, description: summaryOf(page), topic: null, exists, direct: false, shared };
+  }
+  if (shared) return { ...NO_PAGE, exists, shared };
+  if (company && !exists) {
+    const subject = pickTitle(typed, (await askWikipedia({ generator: 'search', gsrsearch: `"${typed}"`, gsrlimit: '8', gsrnamespace: '0' }, http, signal)).pages ?? [], false);
+    if (subject && nameTokens(typed).length > 1) return { title: null, description: null, topic: subject, exists: true, direct: false };
+  }
   return company && own && plausible(own, false) && own.pageprops?.['wikibase-shortdesc'] ? { title: null, description: summaryOf(own), topic: own.title, exists, direct: false } : { ...NO_PAGE, exists };
 }
 export const findWikipediaTitle = async (...args: Parameters<typeof findWikipediaPage>) => (await findWikipediaPage(...args)).title;
@@ -415,6 +435,8 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
   }
   // Decided here, so that no source decides again and finds Tencent Music for Tencent.
   else if (rows.length > 0) entity.cik = null;
+  if (page?.person && !company) entity.is_person = true;
+  if (page?.shared && !company) entity.is_shared = true;
   if (page) {
     entity.wikipedia_title = page.title;
     // Nobody was asked whether a name is a company, so a plain guess gives way to a page that says otherwise.

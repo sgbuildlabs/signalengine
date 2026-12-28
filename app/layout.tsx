@@ -6,6 +6,8 @@ import './styles.css';
 export const metadata: Metadata = {
   title: 'Signal Engine',
   description: 'Type a name. Get one page on what changed, what it means and what to ask, with a link to every source.',
+  // While it is being tried out. A blocked page could still be listed, so robots.txt does not mention it.
+  robots: { index: false, follow: false },
 };
 export const viewport: Viewport = { themeColor: [{ media: '(prefers-color-scheme: light)', color: '#ffffff' }, { media: '(prefers-color-scheme: dark)', color: '#0f1517' }], width: 'device-width', initialScale: 1 };
 

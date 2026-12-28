@@ -121,6 +121,10 @@ export interface ResolvedEntity {
   description?: string | null;
   /** Taken for a company at first, but its page describes a subject such as a technology or an industry. */
   is_topic?: boolean;
+  /** Several organisations go by this name, and nothing says which one was meant. */
+  is_shared?: boolean;
+  /** Its page is about somebody, and people are not looked up here. */
+  is_person?: boolean;
 }
 
 // ---------- Mission ----------

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { edgar, factsInReport, yearPair } from '@/lib/agents/edgar';
 import { displayName, isMisspelling, matchCompany, matchMisspelled, recordName, resolveEntity } from '@/lib/agents/entity';
 import { itemQuote } from '@/lib/agents/filing-text';
-import { industryOfName } from '@/lib/agents/industries';
+import { industryOfDescription, industryOfName } from '@/lib/agents/industries';
 import { keysOf, type StaffingData, vendorStaffing } from '@/lib/agents/lca';
 import { output } from '@/lib/agents/shared';
 import { wikimedia } from '@/lib/agents/wikimedia';
@@ -40,6 +40,10 @@ const PAGES: Record<string, Fake> = {
   'General Electric': { desc: 'American conglomerate', text: 'General Electric Company (GE) was an American multinational conglomerate headquartered in Boston.' },
   'GE Vernova': { desc: 'American energy company', text: 'GE Vernova Inc. is an energy equipment manufacturing company.' },
   'GE Aerospace': { desc: 'American aircraft engine company', text: 'General Electric Company, doing business as GE Aerospace, is an American aircraft engine supplier.' },
+  'Solid-state battery': { desc: 'type of battery', text: 'A solid-state battery is an electrical battery that uses a solid electrolyte.' },
+  Mercury: { disambiguation: true },
+  'Mercury Records': { desc: 'American record label company', text: 'Mercury Records was an American record label.' },
+  'Jane Roe': { desc: 'American teacher (born 1985)', text: 'Jane Roe (born 1985) is an American teacher.' },
   IKEA: { desc: 'Swedish furniture company', text: 'IKEA is a multinational conglomerate that sells ready-to-assemble furniture.' },
 };
 const REDIRECTS: Record<string, string> = {
@@ -53,9 +57,9 @@ const shown = (title: string, index?: number) => {
 function wikipedia(u: URL): unknown {
   const titles = u.searchParams.get('titles')?.split('|');
   if (!titles) {
-    const word = u.searchParams.get('gsrsearch')!.replace(/ company$/, '').toLowerCase();
+    const word = u.searchParams.get('gsrsearch')!.replace(/ company$|"/g, '').toLowerCase().replaceAll('-', ' ').replace(/ies$/, '');
     // Worst first, so that nothing passes just by being on top.
-    return { query: { pages: Object.keys(PAGES).filter((t) => `${t} ${PAGES[t].text}`.toLowerCase().includes(word)).sort((a, b) => a.length - b.length).map((t, i) => shown(t, i + 1)) } };
+    return { query: { pages: Object.keys(PAGES).filter((t) => `${t} ${PAGES[t].text}`.toLowerCase().replaceAll('-', ' ').includes(word)).sort((a, b) => a.length - b.length).map((t, i) => shown(t, i + 1)) } };
   }
   const first = (t: string) => t[0].toUpperCase() + t.slice(1);
   return { query: {
@@ -311,4 +315,23 @@ test('a small foreign share gives way to the private firm of that name', async (
   assert.deepEqual([right.name, right.cik, right.ticker], ['Vanta', null, undefined]);
   const unsure = await resolved('Vanta', 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : new Response('', { status: 404 })));
   assert.deepEqual([unsure.name, unsure.cik, unsure.maybe], ['Vanta', null, 'Vanta Holdings Inc.']);
+});
+
+test('a plural subject typed as a name leads to the subject', async () => {
+  const e = await resolved('solid state batteries');
+  assert.equal(e.is_topic, true);
+  assert.equal(e.wikipedia_title, 'Solid-state battery');
+});
+test('a name shared by many says so and borrows nobody’s description', async () => {
+  const e = await resolved('Mercury');
+  assert.equal(e.is_shared, true);
+  assert.equal(e.description ?? null, null);
+});
+test('a person is recognised as one', async () => {
+  assert.equal((await resolved('Jane Roe')).is_person, true);
+  assert.equal((await resolved('Microsoft')).is_person, undefined);
+});
+test('a group with many trades gets no industry', () => {
+  assert.equal(industryOfDescription('Siemens AG is a German technology conglomerate focused on industrial automation, rail transport and health technology.'), null);
+  assert.equal(industryOfDescription('Delta Air Lines is a major airline in the United States.'), 48);
 });

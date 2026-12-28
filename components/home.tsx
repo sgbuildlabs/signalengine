@@ -17,9 +17,9 @@ export function Home({ recent, busy, problem, savedOn, onSearch, onExample, onOp
   const latest = recent.filter((r, i) => recent.findIndex((x) => sameSubject(x, r)) === i).slice(0, 8);
   return (
     <div className="home">
-      <h1>Who or what are you looking into?</h1>
+      <h1>What are you looking into?</h1>
       <SearchBox large value="" busy={busy} problem={problem} onSubmit={onSearch} />
-      <p className="agree">By looking up a name you agree to the <Link href="/terms">terms and privacy page</Link>.</p>
+      <p className="agree">By looking up a name you agree to the <Link href="/terms">terms and privacy page</Link>. Not for looking up private people.</p>
       <p className="sub">A name is enough. You get one page: what changed, what it usually means and what to ask, with a link to every source.</p>
       <ul className="try" aria-label="Names to try">
         {TRY.map((t) => <li key={t}><button type="button" onClick={() => onSearch(t)} disabled={busy}>{t}</button></li>)}
