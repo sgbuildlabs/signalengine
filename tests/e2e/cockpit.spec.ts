@@ -302,3 +302,26 @@ test('without the web study the records are shown, and it can be asked for again
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(h1(page)).toHaveText(STUDY.headline);
 });
+
+test('the one listed company that may be meant is one click away', async ({ page }) => {
+  await openExample(page);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      const text = localStorage.getItem(key)!;
+      if (!text.includes('"evidence_mode":"demo"')) continue;
+      const runs = JSON.parse(text);
+      for (const r of runs) {
+        Object.assign(r, { evidence_mode: 'live', evidence: [], raw_signals: [], series: [] });
+        Object.assign(r.entity, { wikipedia_title: null, cik: null, maybe: 'Northwind Outdoor Goods' });
+        for (const x of r.sources) x.status = 'no_data';
+      }
+      localStorage.setItem(key, JSON.stringify(runs));
+    }
+  });
+  await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, answered: true, headlines: [] } }));
+  await page.reload();
+  await expect(h1(page)).toHaveText('Did you mean Northwind Outdoor Goods?');
+  await expect(page.locator('main')).not.toContainText('It may be private');
+  await page.getByRole('button', { name: 'Look up Northwind Outdoor Goods' }).click();
+  await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Outdoor Goods', { timeout: 20_000 });
+});

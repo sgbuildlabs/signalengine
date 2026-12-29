@@ -69,6 +69,11 @@ test('margin and overheads are checked against their own rows', () => {
   assert.match(said.overheads, /lower wages/);
   assert.deepEqual(about(release(['Gross margin was 61.2 percent, primarily due to lower product costs.', 'Selling and administrative expense increased 25 percent, primarily due to advertising.'], NIKE)), {});
 });
+test('the margin of a year ago does not make the margin of a unit that of the company', () => {
+  const of = (now: string, before: string) => about(release([`Gross margin of ${now} percent expanded from ${before} percent in the prior year, primarily due to lower product costs.`], NIKE)).margin_reason;
+  assert.equal(of('49.7', '40.8'), undefined);
+  assert.match(of('40.8', '39.9'), /lower product costs/);
+});
 test('expectations count for the whole company and never for a period we cannot tell', () => {
   const outlook = (body: string[], name?: string) => readRelease(release([`Example Corp today announced its results for the quarter that ended on ${'September 30, 2026, and gave an update on its plans'}.`, ...body], NIKE), name).said.filter((s) => s.about === 'outlook').map((s) => s.text);
   assert.deepEqual(outlook(['For the fourth quarter, the Company expects:', '•Revenues to decline in the high-single digit range.', '•A tax rate of 20%.']), ['Revenues to decline in the high-single digit range.']);
@@ -199,4 +204,56 @@ China Mainland net revenue decreased 2%.
 The Company plans to exit the footwear category and expects severance costs.`, 'Acme');
   assert.match(said.find((s) => s.about === 'regions')?.text ?? '', /^Americas/);
   assert.match(said.find((s) => s.about === 'leaving')?.text ?? '', /exit the footwear category/);
+});
+
+test('a reason is a cause: not a list of places, not growth itself, not the quarter before', () => {
+  const st = statement(['Net sales 11,000 10,000 32,000 30,000']);
+  const said = (...body: string[]) => about(release(body, st));
+  const lead = 'Net sales increased 10% to $11.0 billion compared to the prior year, ';
+  assert.match(said(`${lead}driven by higher volume in China.`).sales_reason, /higher volume/);
+  for (const [cause, kind] of [['driven by growth in North America and Europe.', 'regions'], ['reflecting increases in all operating segments.', 'regions'],
+    ['driven by a 9% increase in merchandise sales and a 19% increase in other sales.', 'regions'], ['driven by underlying organic net sales growth of 9% and favorable currency.', 'comparable']] as const) {
+    const s = said(lead + cause);
+    assert.equal(s.sales_reason, undefined, cause);
+    assert.ok(s[kind], cause);
+  }
+  assert.equal(said('Net sales of $11.0 billion increased 5% sequentially, driven by higher prices.').sales_reason, undefined);
+});
+test('growth on another basis is found inside the sentence on the total', () => {
+  const st = statement(['Net sales 11,450 10,000 32,000 30,000']);
+  for (const s of ['Third-quarter sales increased 14.5 percent on a reported basis and 7.0 percent on a comparable basis.', 'Net sales of $11.45 billion, an increase of 14.5% as reported and 6.5% on an organic basis.',
+    'Net sales increased 14.5% to $11.45 billion, up 12% in constant currency.', 'Example Corp’s net sales increased 14.5% to $11.45 billion, up 12% in local currency.']) {
+    const r = readRelease(release([s], st), 'Example Corp');
+    assert.equal(r.said.find((x) => x.about === 'comparable')?.text, s);
+    assert.equal(r.sales?.change, 14.5);
+  }
+  assert.match(about(release(['Net sales increased 14.5% to $11.45 billion. On a pro forma basis, net sales were consistent with the prior year period.'], st)).comparable, /^On a pro forma basis/);
+  // A brand that carries the company's name is a part of it.
+  assert.equal(readRelease(release(['Example Brand net sales increased 14.5%, driven by higher prices.'], st), 'Example Corp').sales, null);
+});
+test('only what the company itself will close counts as given up', () => {
+  const left = (s: string) => about(release([s], NIKE)).leaving;
+  assert.ok(left('The Company will close 40 stores by the end of the year.'));
+  assert.equal(left('Events that typically lead to such items, such as a decision to exit part of the business, are inherently unpredictable.'), undefined);
+  assert.equal(left('The Company may close stores that do not perform.'), undefined);
+});
+test('a sentence on the quarter that is over is no expectation', () => {
+  assert.equal(about(release(['Third quarter 2026 adjusted revenues increased 9% relative to third quarter 2025, reflecting rate increases to cover expected increases in medical costs.'], NIKE), 'Example').outlook, undefined);
+});
+test('an amount in a plan is a cost or a saving by the noun it belongs to', () => {
+  const plan = Object.fromEntries(readPlan('Item 2.05 Costs\nThe reduction in force is estimated to result in approximately $5.0 million to $6.0 million in cash compensation expense savings, and $1 million in non-cash savings related to previously granted awards.\nItem 9.01').map((s) => [s.about, s.text]));
+  assert.match(plan.plan_savings, /\$5\.0 million/);
+  assert.equal(plan.plan_cost, undefined);
+});
+test('a gain of another period is not a gain of this quarter', () => {
+  const gain = (row: string) => statementOf(statement(['Net sales 9,877 9,551 28,000 27,000', 'Cost of sales 7,000 6,900 20,000 19,000', row, 'Operating income 1,100 1,000 3,300 3,000']))!.gain;
+  for (const row of ['Gain on sale of business — — — 231', 'Gain on sale of business - - - 231', 'Gain on sale of business — (231) — (231)', 'Gain on sale of business 231']) assert.equal(gain(row) ?? null, null, row);
+  assert.deepEqual(gain('Gain on sale of business (231) — (231) —'), { label: 'Gain on sale of business', value: 231 });
+});
+test('the total is read from more layouts, and never when the rows do not fit', () => {
+  const bare = statementOf(statement(['REVENUES', 'Fees 2,005 1,489 6,000 5,000', 'Reimbursed costs 5,000 5,000 15,000 14,000', '7,005 6,489 21,000 19,000', 'OPERATING COSTS AND EXPENSES', 'Operating income 1,274 1,180 3,000 2,900']))!;
+  assert.deepEqual(bare.sales, { now: 7005, before: 6489 });
+  assert.equal(statementOf(statement(['Total revenues 1,925 1,800 5,000 4,800', 'Operating income 3,567 3,400 9,000 8,000'])), null);
+  assert.equal(readRelease(release(['Net sales were $11.0 billion.'], NIKE)).statement?.prior, 12_427e6);
+  assert.equal(readRelease(release(['•Net Revenues of $11.0 billion decreased 11% on a reported basis and 9% on an organic basis versus Q3 2025.'], NIKE)).sales?.change, -11);
 });

@@ -157,14 +157,14 @@ const quarterRows = (from: number, to: string, value: (y: number, q: number) => 
 };
 const facts = (rows: Row[]) => rows.map(([start, end, val, filed]) => ({ start, end, val, filed }));
 
-test('quarters come from discrete facts, year-to-date differences and full years; the latest filing wins', () => {
+test('quarters come from discrete facts, year-to-date differences and full years; a difference takes both totals as they stood then', () => {
   const q = toQuarters(facts([
     ['2025-01-01', '2025-03-31', 90, '2025-05-01'], ['2025-01-01', '2025-03-31', 100, '2026-05-01'],
     ['2025-01-01', '2025-06-30', 210, '2025-08-01'], ['2025-01-01', '2025-09-30', 330, '2025-11-01'],
     ['2025-01-01', '2025-12-31', 480, '2026-02-01'],
   ]));
   assert.deepEqual(q.map((x) => [iso(x.start), iso(x.end), x.value]), [
-    ['2025-01-01', '2025-03-31', 100], ['2025-04-01', '2025-06-30', 110], ['2025-07-01', '2025-09-30', 120], ['2025-10-01', '2025-12-31', 150]]);
+    ['2025-01-01', '2025-03-31', 100], ['2025-04-01', '2025-06-30', 120], ['2025-07-01', '2025-09-30', 120], ['2025-10-01', '2025-12-31', 150]]);
   assert.deepEqual(toQuarters(facts([['2025-01-01', '2025-12-31', 480, '2026-02-01']])), []);
   assert.deepEqual(toQuarters([{ end: '2025-12-31', val: 1, filed: 'x' }, { start: 'bad', end: '2025-12-31', val: 1, filed: 'x' }]), []);
 });
@@ -183,6 +183,8 @@ test('growth and margin skip meaningless bases and stop at a gap', () => {
 const secHandler = (over: Record<string, Reply> = {}) => (u: URL): Reply => {
   const tag = /us-gaap\/(\w+)\.json$/.exec(u.pathname)?.[1] ?? (u.pathname.startsWith('/submissions') ? 'submissions' : 'tickers');
   if (tag in over) return over[tag];
+  if (u.pathname.endsWith('/index.json')) return { directory: { item: [{ name: 'ex991.htm' }] } };
+  if (u.pathname.startsWith('/Archives/')) return new Response('<p>The company published its results today.</p>');
   if (tag === 'tickers') return tickers;
   if (tag === 'submissions') {
     return submissions([
@@ -749,4 +751,17 @@ test('initials a small company trades under are not taken for it', () => {
   assert.equal(matchCompany('BCGX', rows), null);
   assert.equal(matchCompany('$BCGX', rows)?.title, 'Binah Capital Group, Inc.');
   assert.equal(matchCompany('$NOPE', rows), null);
+});
+
+test('EDGAR: a signed merger is an item until a later filing says it closed, and any other agreement is none', async () => {
+  process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
+  const signed = async (text: string, later: Array<{ form: string; date: string; items?: string }> = []) => {
+    const base = secHandler({ submissions: submissions([...later, { form: '8-K', date: '2026-05-20', items: '1.01' }, { form: '10-Q', date: '2026-05-01' }]) });
+    const { result } = run(edgar, (u) => (u.pathname.startsWith('/Archives/') && !u.pathname.endsWith('/index.json') ? new Response(`<p>Item 1.01 Entry into a Material Definitive Agreement.</p><p>${text}</p><p>Item 9.01 Exhibits.</p>`) : base(u)), listed);
+    return (await result).evidence.filter((e) => e.event === '1.01').map((e) => e.quote);
+  };
+  const merger = 'On May 18, 2026, the Company entered into an Agreement and Plan of Merger with Birch Energy, Inc. and Cedar Merger Sub, LLC.';
+  assert.deepEqual(await signed(merger), [merger]);
+  assert.deepEqual(await signed('On May 18, 2026, the Company entered into a credit agreement with Birch Bank for $300 million.'), []);
+  assert.deepEqual(await signed(merger, [{ form: '8-K', date: '2026-06-05', items: '2.01' }]), []);
 });

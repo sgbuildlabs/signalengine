@@ -1,105 +1,87 @@
-import type { OneOff, Parts, RunRecord } from '@/lib/types/contracts';
-import { midSentence, money, pct, wordCount } from './words';
+import type { Part, Parts } from '@/lib/types/contracts';
+import { coreName, escaped } from '@/lib/agents/text';
+import { money, pct } from './words';
 
-/** Sentences that explain a figure with other figures. All of it is arithmetic on what was filed, or a quotation. */
-const MONTH = 'January|February|March|April|May|June|July|August|September|October|November|December';
+/** Where a total moved, part by part. All of it is arithmetic on what was filed. */
 const REST = 'Head office and other';
 /** The rest of the world has many names in filings. In a sentence it is "everywhere else"; the chart keeps the name. */
-const ELSEWHERE = /^(?:(?:all )?other (?:international|countries|foreign countries|regions?|areas?)|rest of (?:the )?world)$/i;
-const said = (parts: Parts, name: string) => (parts.by === 'region' && ELSEWHERE.test(name) ? 'everywhere else' : name);
+const ELSEWHERE = /^(?:(?:all )?other (?:international|countries|foreign countries|regions?|areas?)|rest of (?:the )?world|non[- ]us)$/i;
+/** Names that say nothing outside the filing. */
+const MAIN = /^(?:primary|core|reportable)$/i;
+const OTHERS = /^(?:all |corporate and |head office and )?(?:other|others)(?: operating)?(?: (?:segments?|businesses|products|operations))?$|^corporate$/i;
+const partWords = (parts: Parts, name: string) => (parts.by === 'region' && ELSEWHERE.test(name) ? 'everywhere else' : MAIN.test(name) ? 'its main business' : OTHERS.test(name) ? 'its other businesses' : name);
+/** "Group1" is a code of the filing's own. */
+const CODE = /\p{L}\d$/u;
 const start = (s: string) => s[0].toUpperCase() + s.slice(1);
 const NUMBER = ['', '', 'Both', 'All three', 'All four', 'All five', 'All six', 'All seven', 'All eight'];
+const by = (p: Part) => p.value - p.prior;
+
+/** What the named parts leave over. Rounding is no part, unless it is a real piece of the change. */
+export function restOf(parts: Parts): Part | null {
+  const left = (key: 'value' | 'prior', total: number) => total - parts.list.reduce((n, p) => n + p[key], 0);
+  const rest = parts.rest ?? { name: 'Other and between the parts', value: left('value', parts.total), prior: left('prior', parts.before) };
+  const change = Math.abs(parts.total - parts.before);
+  return Math.abs(by(rest)) > 0.01 * change || Math.max(Math.abs(rest.value), Math.abs(rest.prior)) > 0.003 * Math.abs(parts.total) ? rest : null;
+}
+/** A head office has costs. Where sales stand outside the divisions, they are called that. */
+export const restName = (parts: Parts, rest: Part) => (parts.by === 'segment' && rest.name === REST && rest.value > 0 && rest.prior > 0 ? 'Outside the divisions' : rest.name);
+/** Every part, so that the bars and the table always end at the total. */
+export const allParts = (parts: Parts): Part[] => [...parts.list, ...[restOf(parts)].filter((p): p is Part => p !== null)];
+
+/** A part is a share of the change only when it moved the same way, is smaller than it, and nothing large moved against it. */
+function isShare(parts: Parts, part: Part): boolean {
+  const change = parts.total - parts.before;
+  return change !== 0 && by(part) * change > 0 && Math.abs(by(part)) < 0.95 * Math.abs(change) && noneAgainst(parts, part);
+}
+const noneAgainst = (parts: Parts, part: Part) => { const change = parts.total - parts.before; return allParts(parts).every((p) => p.name === part.name || by(p) * change >= 0 || Math.abs(by(p)) <= 0.1 * Math.abs(change)); };
+/** One part is the whole story: the others together hardly moved. */
+const isAll = (parts: Parts, part: Part): boolean => { const share = by(part) / (parts.total - parts.before); const change = parts.total - parts.before; return share >= 0.95 && share <= 1.1 && noneAgainst(parts, part) && allParts(parts).every((p) => p.name === part.name || by(p) * Math.sign(change) <= 0.05 * Math.abs(change)); };
 
 /** Where a change came from: "US down 14%, China down 7.9%, everywhere else up 32%". Null when no part stands out. */
 export function partsLine(parts: Parts): string | null {
-  if (parts.own) return null;
+  if (parts.own || parts.list.some((p) => CODE.test(p.name))) return null;
   const change = parts.total - parts.before;
   const cash = (n: number) => money(Math.abs(n), parts.currency);
+  const word = (p: Part) => partWords(parts, p.name);
+  const named = parts.list.filter((p) => p.name !== REST);
+  const rest = allParts(parts).find((p) => !named.includes(p));
+  const share = (p: Part) => start(isAll(parts, p) ? `${by(p) / change >= 1 ? 'all' : 'nearly all'} of the ${change > 0 ? 'growth' : 'fall'} came from ${word(p)}` : `${word(p)} ${change > 0 ? 'brought in' : 'made up'} ${cash(by(p))} of the ${cash(change)} ${change > 0 ? 'growth' : 'fall'}`);
+  // Food brings in the growth of a restaurant. A part that is nearly the whole company explains nothing.
+  const whole = (p: Part) => p.prior >= 0.9 * parts.before || /^(?:products?|services?|sales\b.*|(?:net )?revenues?)$|\breimburse/i.test(p.name);
+  const counts = (p: Part) => isAll(parts, p) || (isShare(parts, p) && Math.abs(by(p)) >= 0.4 * Math.abs(change));
   // A part with no sales a year earlier has no percentage, but it can be most of the story.
-  const added = parts.list.filter((p) => p.name !== REST && p.prior <= 0 && p.value >= 0.1 * Math.abs(change)).sort((a, b) => b.value - a.value)[0];
-  if (added) return change > 0 && added.value >= 0.4 * change && added.value <= 1.05 * change ? `${start(said(parts, added.name))} brought in ${cash(added.value)} of the ${cash(change)} growth` : null;
-  const list = parts.list.filter((p) => p.name !== REST && p.prior > 0).map((p) => ({ name: said(parts, p.name), by: p.value - p.prior, change: (p.value / p.prior - 1) * 100 }));
+  const added = named.filter((p) => p.prior <= 0 && p.value >= 0.1 * Math.abs(change)).sort((a, b) => b.value - a.value)[0];
+  if (added) return change > 0 && (counts(added) || (isShare(parts, added) && by(added) >= 0.25 * change)) ? share(added) : null;
+  const list = named.filter((p) => p.prior > 0 && p.value >= 0);
   if (list.length < 2) return null;
-  const [top, low] = [list.reduce((a, b) => (b.by > a.by ? b : a)), list.reduce((a, b) => (b.by < a.by ? b : a))];
-  const moved = (p: typeof top) => (Math.abs(p.change) < 0.5 ? 'flat' : `${p.change < 0 ? 'down' : 'up'} ${pct(p.change)}`);
+  const moved = (p: Part) => (p.value / p.prior - 1) * 100;
+  const [top, low] = [list.reduce((a, b) => (by(b) > by(a) ? b : a)), list.reduce((a, b) => (by(b) < by(a) ? b : a))];
   if (Math.abs(change) < 0.01 * parts.before) {
-    if (Math.max(...list.map((p) => Math.abs(p.change))) < 3) return null;
-    const shown = list.length <= 3 ? list : [low, top];
-    return start(shown.map((p) => `${p.name} ${moved(p)}`).join(', '));
+    if (Math.max(...list.map((p) => Math.abs(moved(p)))) < 3) return null;
+    // "Everywhere else" is what the names before it leave over.
+    return start((list.length <= 3 ? [...list].sort((a, b) => Number(word(a) === 'everywhere else') - Number(word(b) === 'everywhere else')) : [low, top]).map((p) => `${word(p)} ${Math.abs(moved(p)) < 0.5 ? 'flat' : `${moved(p) < 0 ? 'down' : 'up'} ${pct(moved(p))}`}`).join(', '));
   }
   const [lead, against] = change > 0 ? [top, low] : [low, top];
+  if (by(lead) * change <= 0) return null;
+  // What is left over can take away most of what the parts brought, and then no part explains the total without it.
+  if (rest && by(rest) * change < 0 && Math.abs(by(rest)) >= Math.max(0.5 * Math.abs(change), by(against) * change < 0 ? Math.abs(by(against)) : 0)) {
+    const together = list.length === named.length ? by({ ...rest, value: parts.total - rest.value, prior: parts.before - rest.prior }) : 0;
+    if (restName(parts, rest) !== rest.name && together * change > 0) return `Its divisions together ${change > 0 ? 'added' : 'lost'} ${cash(together)}, but sales outside them ${change > 0 ? 'fell' : 'grew'} ${cash(by(rest))}`;
+    return `${list.every((p) => by(p) * change > 0) ? `${NUMBER[list.length]} parts` : start(word(lead))} ${change > 0 ? 'grew' : 'fell'}, but ${rest.name[0].toLowerCase()}${rest.name.slice(1)} ${change > 0 ? 'took' : 'put'} ${cash(by(rest))} ${change > 0 ? 'off' : 'back on'} the total`;
+  }
+  // What no name covers brought more than any part, so no part comes first.
+  if (rest && by(rest) * change > 0 && Math.abs(by(rest)) > Math.abs(by(lead))) return isShare(parts, rest) ? share({ ...rest, name: restName(parts, rest) }) : null;
   // Something large went the other way, so the total hides two stories.
-  if (against.by * change < 0 && Math.abs(against.by) >= 0.25 * Math.abs(change) && Math.abs(against.change) >= 1) return start(change > 0 ? `${lead.name} grew ${pct(lead.change)} while ${against.name} fell ${pct(against.change)}` : `${lead.name} fell ${pct(lead.change)} while ${against.name} grew ${pct(against.change)}`);
-  // When something else shrank, the gains add up to more than the total, and "of the growth" would mislead.
-  const sameWay = parts.list.map((p) => p.value - p.prior).filter((by) => by * change > 0).reduce((a, b) => a + b, 0);
-  const overshoots = Math.abs(sameWay) > 1.1 * Math.abs(change);
-  if (!overshoots && Math.abs(lead.by) >= 0.4 * Math.abs(change) && Math.abs(lead.by) <= 1.05 * Math.abs(change)) return start(change > 0 ? `${lead.name} brought in ${cash(lead.by)} of the ${cash(change)} growth` : `${lead.name} lost ${cash(lead.by)} of the ${cash(change)} that went missing`);
-  if (!overshoots && list.every((p) => p.by * change > 0)) return `${NUMBER[list.length]} parts ${change > 0 ? 'grew' : 'fell'}, ${lead.name} by the most: ${cash(lead.by)}`;
-  return start(`${lead.name} ${change > 0 ? 'grew' : 'fell'} the most, by ${cash(lead.by)}`);
-}
-/** The part that fell most, when the total fell. */
-export function weakestPart(parts: Parts | null): string | null {
-  if (!parts || parts.own || parts.total >= parts.before) return null;
-  const low = parts.list.filter((p) => p.name !== REST).reduce((a, b) => (b.value - b.prior < a.value - a.prior ? b : a));
-  return low.value < low.prior && !(parts.by === 'region' && ELSEWHERE.test(low.name)) ? low.name : null;
+  if (by(against) * change < 0 && Math.abs(by(against)) >= 0.25 * Math.abs(change) && Math.abs(moved(against)) >= 1) return start(change > 0 ? `${word(lead)} grew ${pct(moved(lead))} while ${word(against)} fell ${pct(moved(against))}` : `${word(lead)} fell ${pct(moved(lead))} while ${word(against)} grew ${pct(moved(against))}`);
+  // A small part can bring a good piece of the change next to one that is nearly the whole company.
+  const small = whole(lead) && list.filter((p) => p !== lead && isShare(parts, p) && Math.abs(by(p)) >= 0.25 * Math.abs(change) && Math.abs(moved(p)) >= 2 * Math.abs(moved(lead))).sort((a, b) => Math.abs(by(b)) - Math.abs(by(a)))[0];
+  if (small) return `${share(lead)}, and ${word(small)} ${cash(by(small))}`;
+  if (whole(lead) && by(against) * change >= 0) return null;
+  if (counts(lead)) return whole(lead) ? null : share(lead);
+  if (list.length === named.length && list.every((p) => by(p) * change > 0) && noneAgainst(parts, lead)) return `${NUMBER[list.length]} parts ${change > 0 ? 'grew' : 'fell'}, ${word(lead)} by the most: ${cash(by(lead))}`;
+  if (list.length === named.length && list.every((p) => p === lead || by(p) * change <= 0)) return `Only ${word(lead)} ${change > 0 ? 'grew' : 'fell'}, by ${cash(by(lead))}`;
+  return start(`${word(lead)} ${change > 0 ? 'grew' : 'fell'} the most, by ${cash(by(lead))}`);
 }
 
-/** Growth without the amounts that came once. A bought business counts only once it is known what it brought. */
-export const withoutOnce = (value: number, prior: number, once: OneOff[]) => ((value - once.reduce((n, o) => n + o.amount, 0)) / prior - 1) * 100;
-const grewText = (v: number, noun: string) => (Math.abs(v) < 0.5 ? `${noun} would be flat` : `${noun} would be ${v < 0 ? 'down' : 'up'} about ${pct(v)}`);
-/** "Credits taken back and duty refunds owed to customers cut sales by $814M. Without them ..." */
-export function onceLine(once: OneOff[], value: number, prior: number, currency: string, division: boolean): string | null {
-  if (once.length === 0) return null;
-  const bought = once.filter((o) => o.what === 'bought');
-  const others = once.filter((o) => o.what !== 'bought');
-  const clean = grewText(withoutOnce(value, prior, once), 'sales');
-  const lines: string[] = [];
-  if (bought.length) {
-    const [who, amount] = [`${bought.map((o) => o.name).join(' and ')}, which ${division ? 'its parent' : 'it'} bought,`, money(bought.reduce((n, o) => n + o.amount, 0), currency)];
-    lines.push(bought.some((o) => o.mainly) ? `${who} is the main reason for ${amount} of added sales.` : `${who} added ${amount}.`);
-  }
-  if (others.length) {
-    const amount = others.reduce((n, o) => n + o.amount, 0);
-    const what = [others.some((o) => o.what === 'credits') && 'credits it took back', others.some((o) => o.what === 'refund') && (amount < 0 ? 'duty refunds owed to customers' : 'duty refunds')].filter(Boolean).join(' and ');
-    lines.push(`${start(what)} ${amount < 0 ? 'cut' : 'added'} ${amount < 0 ? `sales by ${money(-amount, currency)}` : `${money(amount, currency)} to sales`}.`);
-  }
-  return `${lines.join(' ')} Without ${once.length > 1 || others.length ? 'them' : bought[0].mainly ? 'that amount' : 'it'}, ${clean} (our arithmetic).`;
-}
-
-export interface Deal { what: 'bought' | 'left'; name: string | null; /** The day it closed, as the filing gives it. */ date: string | null; url: string }
-const PROPER = String.raw`[A-Z][\w&’'-]*(?:\.(?=[A-Z]))?(?:,? (?:(?:and|&|of) )?[A-Z][\w&’'-]*){0,4}`;
-const NO_NAME = /^(?:The |Company|Merger|Separation|Spin-?Off|Distribution|Transaction|Agreement|Registrant|Closing|Parent|Business|Purchase|Securities|Common|Shares?)\b/i;
-/** Which business came or went, from the sentence that says the deal closed. */
-export function dealOf(quote: string, published: string, url: string): Deal | null {
-  // '(the “Spin-Off”)' stands between a word and what it belongs to.
-  const text = quote.replace(/\s*\([^()]*\)/g, '');
-  if (/\bmerger sub\b|surviving corporation|(?:acquisition|purchase) of (?:the Company|the Registrant)/i.test(text)) return null;
-  const of = (nouns: string) => new RegExp(`\\b(?:${nouns}) (?:of|from the Company of) (?:(?:all|100%|substantially all) of )?(?:the (?:outstanding|issued)[^.;]{0,60}? of )?(?:(?:its|the|our|the Company[’']s)(?: \\w+ing)? )?(${PROPER}| ?[a-z]+ (?=business))?`).exec(text);
-  const left = of('[Ss]pin-?[Oo]ff|[Ss]eparation|[Dd]ivestiture|[Dd]isposition|[Ss]ale');
-  const bought = of('[Aa]cquisition|[Pp]urchase') ?? new RegExp(`\\bacquired (?:all of )?(?:the (?:outstanding|issued)[^.;]{0,60}? of )?(${PROPER})`).exec(text);
-  if (!/complet|closed|consummat|effective|acquired/i.test(text) || !!left === !!bought) return null;
-  const name = (left ?? bought)![1]?.trim().replace(/,? (?:Inc|LLC|Ltd|Corp|Corporation|L\.P|plc|Co)\.?$/i, '').replace(/[’']s$/, '') ?? null;
-  const day = [...quote.matchAll(new RegExp(`(?:${MONTH}) \\d{1,2}, 20\\d\\d`, 'g'))].map((m) => Date.parse(`${m[0]} UTC`)).filter((d) => d <= Date.parse(published)).at(0);
-  return { what: left ? 'left' : 'bought', name: name && !NO_NAME.test(name) && /[A-Z]/.test(name) ? name : null, date: day ? new Date(day).toISOString().slice(0, 10) : published, url };
-}
-
-/** The costs we have over time, as shares of a year's sales. The one that rose most in a year, when it rose at all. */
-export function risingCost(r: RunRecord): { name: string; now: number; before: number } | null {
-  const rows = ([['rd_intensity', 'Research'], ['overhead_ratio', 'Overhead']] as const).flatMap(([type, name]) => {
-    const s = r.raw_signals.find((x) => x.signal_type === type);
-    const points = r.series.find((x) => x.signal_type === type)?.points ?? [];
-    const before = s && points.find((p) => Math.abs((Date.parse(s.timestamp) - Date.parse(p.ts)) / 86_400_000 - 365) <= 25);
-    return s && before ? [{ name, now: s.raw_value, before: before.value }] : [];
-  });
-  const top = rows.sort((a, b) => b.now - b.before - (a.now - a.before))[0];
-  return top && top.now - top.before >= 0.5 ? top : null;
-}
-
-/** As many sentences as fit in a line or two, best first. */
-export const brief = (sentences: Array<string | null | false | undefined>, most = 38): string => {
-  const kept: string[] = [];
-  for (const s of sentences) if (s && kept.length < 2 && wordCount([...kept, s].join(' ')) <= most) kept.push(s);
-  return kept.join(' ');
-};
-export const plus = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(1)}%`;
-export const inside = midSentence;
+/** "All Acme plc shares were acquired by Acme Corporation": nothing was bought or sold. */
+export const withinItself = (quote: string, name: string) => new RegExp(`\\b${escaped(coreName(name))}\\b[^.;]{0,100}\\b(?:was|were) acquired by (?:the )?${escaped(coreName(name))}\\b`, 'i').test(quote);

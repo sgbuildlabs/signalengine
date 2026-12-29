@@ -65,18 +65,16 @@ export interface EvidenceItem {
   figure?: Figure;
   /** Sentences from the document, word for word, by what they tell the reader. */
   said?: Said[];
+  /** For an announcement of results: whether its text was read. False: it is listed, but we could not read it. Missing on older runs. */
+  opened?: boolean;
   /** Days on which the last five results came out, newest first. They tell when the next are due. */
   results_dates?: string[];
+  /** On the newest report: the quarter of the company's own year it is about. */
+  fiscal?: { year: number; quarter: number; end: string };
   /** What a public record counts, lists or puts a date on. */
   record?: PublicRecord;
   /** How the total splits up, now and a year earlier, as the report tags it. */
   parts?: Parts;
-  /** Amounts that came once, each with the sentence that gives it. */
-  one_offs?: OneOff[];
-  /** Operating profit as the company adjusts it, kept only when it adjusted nothing this time. */
-  adjusted?: { value: number; prior: number };
-  /** Visits and spend per visit on a year earlier, in percent. */
-  traffic?: { visits: number; spend: number };
 }
 export interface Part { name: string; value: number; prior: number }
 export interface Parts {
@@ -87,22 +85,12 @@ export interface Parts {
   currency: string;
   total: number;
   before: number;
+  /** With `rest`, these add up to `total` and `before`. No part is the sum of others. */
   list: Part[];
+  /** What the named parts leave over: head office, sales between parts, or parts too small to name. */
+  rest?: Part;
   /** The part this page is about, when it is a division. */
   own?: string;
-}
-export interface OneOff {
-  /** A refund of import duties, credits taken back, or a business it bought. */
-  what: 'refund' | 'credits' | 'bought';
-  on: 'sales' | 'profit';
-  /** What it added to the figure in the quarter. Below zero when it lowered it. */
-  amount: number;
-  /** The business that was bought. */
-  name?: string;
-  /** The company calls it the main reason for this amount, not all of it. */
-  mainly?: boolean;
-  /** The sentence that says so. */
-  text: string;
 }
 export interface Said {
   /** `sales_reason` is about the whole company; the plan ones come from a restructuring filing. */
@@ -134,7 +122,7 @@ export interface PublicRecord {
   due?: { what: 'comments_close' | 'takes_effect' | 'applications_close' | 'contract_ends'; date: string };
 }
 export interface Figure {
-  kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts' | 'backlog' | 'gross_profit' | 'net_result';
+  kind: 'sales' | 'operating_profit' | 'pretax_profit' | 'contracts' | 'backlog' | 'gross_profit' | 'net_result' | 'research_cost' | 'overhead_cost';
   /** Missing when the source gave only the change. */
   value: number | null;
   prior: number | null;
@@ -146,6 +134,8 @@ export interface Figure {
   end: string | null;
   /** A one-time gain inside a profit, as the income statement names it. */
   gain?: { label: string; value: number };
+  /** How many days each period has, when they differ by five or more: a 14-week quarter against one of 13. */
+  days?: [now: number, prior: number];
   /** The figure of a year ago was changed since, so older growth rates belong to a differently built company. */
   restated?: boolean;
 }

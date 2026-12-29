@@ -1,0 +1,218 @@
+Truist
+PNC Financial
+Morgan Stanley
+Aflac
+Prudential Financial
+Chubb
+Marsh McLennan
+Moody's
+S&P Global
+CME Group
+Illinois Tool Works
+Parker-Hannifin
+Cummins
+PACCAR
+Otis Worldwide
+Carrier Global
+Norfolk Southern
+CSX
+JetBlue
+Royal Caribbean
+Las Vegas Sands
+MGM Resorts
+Domino's Pizza
+Wendy's
+Kohl's
+Nordstrom
+Tractor Supply
+AutoZone
+Williams-Sonoma
+Wayfair
+eBay
+Pinterest
+Snap
+Spotify
+Roku
+Electronic Arts
+Texas Instruments
+Micron
+AMD
+Applied Materials
+Palo Alto Networks
+CrowdStrike
+Datadog
+Twilio
+Biogen
+Vertex Pharmaceuticals
+Stryker
+Boston Scientific
+Archer-Daniels-Midland
+Tyson Foods
+Clorox
+Estee Lauder
+Occidental Petroleum
+Valero
+American Electric Power
+Prologis
+Boeing
+Tesla
+Verizon
+Pfizer
+Target
+Honeywell
+Lockheed Martin
+JPMorgan
+Workday
+ServiceNow
+Shopify
+Block
+Zillow
+Travelers
+AIG
+Humana
+Gilead
+Danaher
+Colgate-Palmolive
+Kimberly-Clark
+Hershey
+TJX
+Ross Stores
+Ulta Beauty
+Yum Brands
+Darden
+Hilton
+Carnival
+Halliburton
+Kinder Morgan
+Dominion Energy
+Exelon
+Public Storage
+Equinix
+Newmont
+Sherwin-Williams
+Charles Schwab
+U.S. Bancorp
+Regeneron
+Etsy
+Apple
+Alphabet
+Amazon
+Meta Platforms
+Nvidia
+Broadcom
+Oracle
+Cisco
+IBM
+Adobe
+Qualcomm
+Micron Technology
+Dell Technologies
+Palantir
+Snowflake
+Uber
+Airbnb
+Netflix
+Walt Disney
+Comcast
+AT&T
+T-Mobile
+Wells Fargo
+Citigroup
+Goldman Sachs
+Morgan Stanley
+American Express
+Visa
+Mastercard
+PayPal
+Capital One
+BlackRock
+Berkshire Hathaway
+Progressive
+MetLife
+Allstate
+Johnson & Johnson
+Merck
+Eli Lilly
+AbbVie
+Amgen
+Moderna
+CVS Health
+Cigna
+HCA Healthcare
+Medtronic
+Abbott Laboratories
+Thermo Fisher Scientific
+PepsiCo
+Procter & Gamble
+Kraft Heinz
+General Mills
+Mondelez
+Philip Morris International
+Home Depot
+Lowe's
+Best Buy
+Dollar General
+Kroger
+Starbucks
+McDonald's
+Chipotle
+Marriott
+General Motors
+Ford
+Rivian
+Carvana
+FedEx
+UPS
+Union Pacific
+United Airlines
+Southwest Airlines
+RTX
+General Dynamics
+Northrop Grumman
+General Electric
+3M
+Deere
+Emerson Electric
+Eaton
+Chevron
+ConocoPhillips
+Schlumberger
+NextEra Energy
+Duke Energy
+Southern Company
+American Tower
+Prologis
+Simon Property Group
+Realty Income
+Dow
+Linde
+Nucor
+Freeport-McMoRan
+Waste Management
+Accenture
+Cognizant
+Infosys
+Toyota
+Novo Nordisk
+Peloton
+Beyond Meat
+GameStop
+Coinbase
+Robinhood
+Reddit
+Warner Bros. Discovery
+Lennar
+Fluor
+Macy's
+Microsoft
+Walmart
+Coca-Cola
+Caterpillar
+Delta Air Lines
+Bank of America
+Costco
+Intel
+UnitedHealth Group
+Exxon Mobil
+Salesforce
+Nike

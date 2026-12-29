@@ -12,7 +12,7 @@ const SKILLS = list("nurses|nurse|teachers|truck drivers|data engineering|data e
 const PLACES = list("u.s.|u.k.|united states|united kingdom|great britain|north america|latin america|south america|south africa|saudi arabia|middle east|southeast asia|south east asia|new zealand|south korea|hong kong|asia pacific|the nordics|nordics|benelux|dach|emea|apac|latam|europe|asia|africa|usa|uk|eu|uae|germany|france|spain|italy|portugal|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|ireland|poland|india|china|japan|singapore|australia|canada|mexico|brazil|argentina|chile|vietnam|indonesia|malaysia|philippines|thailand|israel|egypt|nigeria|kenya|turkey|california|texas|new york|london");
 
 /** Names built from everyday words, which the word lists below would otherwise break up. */
-const NAMES = list("best buy|delivery hero|capital one|jpmorgan chase|jp morgan chase|general motors|general electric|general mills|state street|american express|american airlines|united airlines|unitedhealth group|under armour|us bank|u.s. bank|standard chartered|national grid|home depot|dollar general|dollar tree|two sigma|check point|key bank|first solar|public storage|national australia bank|johnson and johnson|marks and spencer|procter and gamble|smith and nephew|standard and poor's|black and decker|bed bath and beyond|bed bath & beyond|waste management|barnes and noble|legal and general|tate and lyle|trader joe's|dr reddy's|dr. reddy's|land's end|the home depot|whole foods market|boston market|fox news|cbs news|abc news|nbc news|sky news|t. rowe price|t rowe price|us steel|u.s. steel|smith and wesson|crate and barrel|abercrombie and fitch|dun and bradstreet|ben and jerry's|h and m|food and drug administration|global payments");
+const NAMES = list("best buy|delivery hero|capital one|jpmorgan chase|jp morgan chase|general motors|general electric|general mills|state street|american express|american airlines|united airlines|unitedhealth group|under armour|us bank|u.s. bank|standard chartered|national grid|home depot|dollar general|dollar tree|two sigma|check point|key bank|first solar|public storage|national australia bank|johnson and johnson|marks and spencer|procter and gamble|smith and nephew|standard and poor's|black and decker|bed bath and beyond|bed bath & beyond|waste management|barnes and noble|legal and general|tate and lyle|trader joe's|dr reddy's|dr. reddy's|land's end|the home depot|whole foods market|boston market|fox news|cbs news|abc news|nbc news|sky news|t. rowe price|t rowe price|us steel|u.s. steel|smith and wesson|crate and barrel|abercrombie and fitch|dun and bradstreet|ben and jerry's|h and m|food and drug administration|global payments|five below|first horizon|beyond meat|h&r block|us foods");
 
 const THEMES = new Map<string, TargetType | null>([
   ...NAMES.map((w) => [w, null] as const),
@@ -60,10 +60,18 @@ const HARD_BEFORE_NAME = new Set(list('account|client|customer|competitor|prospe
 
 const SUFFIX = new Set(list('corp|corporation|inc|ltd|limited|llc|plc|group|holdings|gmbh|ag|sa|se|nv|bank|co|company|industries|technologies|systems|airlines|airways|motors|pharma|energy|foods|insurance|telecom'));
 const OF_HEADS = new Set(list('bank|university|department|ministry|government|state|city|commonwealth|institute|port|house|ministry|office|republic|kingdom'));
-const POSSESSIVE_NAMES = new Set(list("mcdonald's|macy's|lowe's|sainsbury's|kellogg's|moody's|levi's|wendy's|domino's|kohl's|dick's|arby's|chili's|denny's|applebee's|hardee's|zaxby's|sam's|bj's|claire's|reese's|lay's|john's|jerry's|victoria's|sotheby's|christie's|hershey's|nando's"));
+const POSSESSIVE_NAMES = new Set(list("mcdonald's|macy's|lowe's|sainsbury's|kellogg's|moody's|levi's|wendy's|domino's|kohl's|dick's|arby's|chili's|denny's|applebee's|hardee's|zaxby's|sam's|bj's|claire's|reese's|lay's|john's|jerry's|victoria's|sotheby's|christie's|hershey's|nando's|casey's|carter's|dillard's|cabela's|smucker's"));
+/** A full stop after one of these does not end a name: "Warner Bros. Discovery". A legal form may still end a sentence, so it is a list of its own. */
+const SHORTENED = "bros|intl|int'l|natl|nat'l|mfg|assn|assoc|univ|dept|mrs|st|dr|mr|ft|mt|wm|chas|geo|jos";
+const LEGAL_STOP = 'inc|incorp|corp|cos?|ltd|hldgs|grp';
+const SENTENCE_STOP = new RegExp(`(?<!(?<![\\p{L}\\p{N}])(?:${SHORTENED}|${LEGAL_STOP}))(?<=\\p{L}{3})\\.\\s|\\p{L}{3}\\?\\s`, 'iu');
+const AFTER_LEGAL = new RegExp(`(?<![\\p{L}\\p{N}])(?:${LEGAL_STOP})\\.\\s+(.+)$`, 'iu');
+const SHORTENED_WORD = new RegExp(`^(?:${SHORTENED})$`, 'i');
+/** "J. M. Smucker": the letter is an initial, not the word "a" or "I". */
+const isInitial = (w: string) => /^\p{L}\.$/u.test(w);
 /** Real names that the "ends in -ing / -ly" filter on uncertain lower-case words would drop. */
 const LOOKS_LIKE_A_VERB = /(?:ing|ed|ly)$/;
-const NAME_ANYWAY = new Set(list('boeing|ing|sterling|samsung|burlington|italy|grammarly|bitly|beijing|united|allied|federated|fed|red|kering|booking'));
+const NAME_ANYWAY = new Set(list('boeing|ing|sterling|samsung|burlington|italy|grammarly|bitly|beijing|united|allied|federated|fed|red|kering|booking|o\'reilly'));
 
 /** -ing words that name a discipline rather than an action. */
 const ACTIVITY = /^(?:engineering|computing|testing|marketing|training|consulting|outsourcing|processing|learning|hosting|modell?ing|networking|accounting|billing|programming)$/;
@@ -188,7 +196,9 @@ const trim = (s: string) => s.replace(/^[\s,.;:?!-]+/, '').replace(/[\s,;:?!-]+$
 function wholeSubject(raw: string): { text: string; type: TargetType | null } | null {
   let s = trim(raw);
   // Two sentences, a label ("Account: X") or brackets need reading, not copying.
-  if (/\p{L}{3}[.?]\s|[:;()<>"]|\s,/u.test(s)) return null;
+  if (SENTENCE_STOP.test(s) || /[:;()<>"]|\s,/.test(s)) return null;
+  // "Acme Inc. earnings" is one subject, "Acme Inc. Results matter to us" is two sentences.
+  if (AFTER_LEGAL.exec(s)?.[1].split(/\s+/).some((w) => (known(w) && !ASKS.has(low(w)) && low(w) !== 'of') || themeOf([w]) === 'geography')) return null;
   // Drop the request in front: "Demand for", "I have an interview at", "Meeting with the CFO of".
   let asked = '';
   for (;;) {
@@ -268,10 +278,11 @@ function wholeSubject(raw: string): { text: string; type: TargetType | null } | 
 
   const isSentence = words.some((w, i) => {
     const l = low(w);
-    if (!SENTENCE.has(l)) return false;
+    if (!SENTENCE.has(l) || isInitial(w)) return false;
     const [prev, next] = [words[i - 1], words[i + 1]];
     if (!shouting && (w === 'IT' || w === 'US')) return false;
-    if (l === 'us' && i === 0 && next && THEMES.has(low(next))) return false;
+    // "us foods", "us retail": in front of a noun it is the country.
+    if (l === 'us' && i === 0 && next && !SENTENCE.has(low(next))) return false;
     if (l === 'the' && /^(?:of|&|and)$/i.test(prev ?? '')) return false;
     // "AI in healthcare" is one subject; "insurance in the UK" is insurance, somewhere.
     if (l === 'in' && i > 0 && next) { const [a, b] = [openingTheme(words.slice(0, i)), themeOf(words.slice(i + 1))]; return !((a || (i === 1 && /^(?:women|men|people|careers)$/.test(low(prev)))) && (b || !known(next)) && b !== 'geography' && a !== 'geography' && !cap(next)); }
@@ -367,7 +378,10 @@ export function extractTarget(raw: string): { text: string; type: TargetType | n
   // When everything or nothing is capitalised, capitals carry no information.
   const capsMatter = capShare > 0 && (capShare < 1 || bare);
 
-  const joined = (a: Token, b: Token) => /^\s*$/.test(text.slice(a.end, b.index));
+  const joined = (a: Token, b: Token) => {
+    const between = text.slice(a.end, b.index);
+    return /^\s*$/.test(between) || (/^\.\s*$/.test(between) && b.cap && (SHORTENED_WORD.test(a.text) || /^\p{Lu}$/u.test(a.text)));
+  };
   tokens.forEach((t, i) => {
     if (t.text === 'US' && capsMatter) { t.stop = false; t.theme = 'geography'; }
     if (t.stop && t.cap && capsMatter && SOFT.has(t.lower)) {

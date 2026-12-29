@@ -10,6 +10,7 @@ import { wikimedia } from '@/lib/agents/wikimedia';
 import { executeRun } from '@/lib/pipeline/execute';
 import type { EntityMemory, TargetType } from '@/lib/types/contracts';
 import { entity, fakeHttp, mission, NOW, pageviews, submissions } from './fixtures/builders';
+import { LISTED } from './fixtures/listed-names';
 
 const saved = process.env.SEC_USER_AGENT;
 beforeEach(() => { process.env.SEC_USER_AGENT = 'test-agent contact@example.com'; });
@@ -349,4 +350,95 @@ test('a division of a company is an organization, and its page names the parent'
   assert.deepEqual([verizon.is_topic, verizon.parent, verizon.cik], [undefined, 'Verizon Communications', null]);
   const unit = await resolved('Kilogram Test', 'client', pages('Kilogram Test', 'The kilogram test is a unit of mass in the metric system.', 'Unit of mass'));
   assert.equal(unit.parent, undefined);
+});
+
+// ---------- Listed companies by their everyday names ----------
+const listedRows = Array.from({ length: 2000 }, (_, i) => ({ cik_str: i + 1, ticker: `Q${i}`, title: `Zq${i} Inc` }));
+for (const [rank, symbol, title] of LISTED) listedRows[rank] = { cik_str: rank + 1, ticker: symbol, title };
+/** Every title asked for has a page that says `text`. A search finds nothing. */
+const pagesSaying = (list: typeof listedRows, desc: string, text: (t: string) => string, only: (t: string) => boolean = () => true) => (u: URL): unknown => (u.hostname === 'www.sec.gov' ? { ...list }
+  : { query: { pages: (u.searchParams.get('titles')?.split('|') ?? []).map((t) => (only(t) ? { ns: 0, title: t, extract: text(t), pageprops: { 'wikibase-shortdesc': desc } } : { ns: 0, title: t, missing: true })) } });
+
+test('a large listed company is found by the name people use, however it is registered', () => {
+  assert.ok(LISTED.length >= 80);
+  for (const [, symbol, , names] of LISTED) for (const name of names) for (const typed of [name, name.toLowerCase()]) assert.equal(matchCompany(typed, listedRows)?.ticker, symbol, typed);
+});
+test('no everyday word, no brand page and no missing page takes a large listed company away', async () => {
+  // The shortest name says the least, so it is the one most easily lost.
+  const names = LISTED.flatMap(([, symbol, , typed]) => (typed.length ? [[symbol, typed.reduce((a, b) => (b.length < a.length ? b : a))] as const] : []));
+  const asTyped = new Set(names.map(([, name]) => name));
+  const worlds = [
+    pagesSaying(listedRows, 'Everyday thing', (t) => `The ${t} is a thing that people know from daily life and from sport.`, (t) => asTyped.has(t)),
+    pagesSaying(listedRows, 'Brand name', (t) => `${t} is a brand name used by several companies around the world.`, (t) => asTyped.has(t)),
+    pagesSaying(listedRows, '', () => '', () => false),
+  ];
+  for (const world of worlds) for (const [symbol, name] of names) {
+    const e = await resolved(name, 'client', world);
+    assert.deepEqual([e.ticker, e.is_topic, e.maybe], [symbol, undefined, undefined], name);
+  }
+});
+test('only another organisation of that very name displaces a listed company, which is then offered', async () => {
+  const at = (rank: number, title: string) => listedRows.map((r, i) => (i === rank ? { ...r, ticker: 'HRLW', title } : r));
+  const ask = (typed: string, rank: number, title: string, desc: string, text: string) => resolved(typed, 'client', pagesSaying(at(rank, title), desc, () => text, (t) => t === typed));
+  const rival = await ask('Harlow', 300, 'Harlow Interactive, Inc.', 'British furniture company', 'Harlow is a British furniture company based in Leeds.');
+  assert.deepEqual([rival.cik, rival.maybe, rival.wikipedia_title], [null, 'Harlow Interactive', 'Harlow']);
+  // Replies are remembered by address, so each name is asked for once.
+  for (const [name, desc, text] of [
+    ['Marlow', 'Group of riders', 'In a race, the marlow is the main group of riders.'],
+    ['Denby', 'Brand of soap', 'Denby is a brand of soap sold in Europe by several firms.'],
+    ['Corwen', 'American film studio', 'Corwen is an American film studio and a subsidiary of Corwen Interactive.'],
+    ['Aldan', 'American film studio', 'Aldan is an American film studio in Burbank that Aldan Interactive bought in 2019.'],
+  ]) {
+    const e = await ask(name, 640, `${name} Interactive, Inc.`, desc, text);
+    assert.deepEqual([e.ticker, e.maybe, e.is_topic], ['HRLW', undefined, undefined], text);
+  }
+  // A subject written small stays one, and so does one that only a small company shares.
+  assert.equal((await ask('tidal energy', 640, 'Tidal Energy Fuels Corp', 'Form of power', 'Tidal energy is power taken from the tides.')).is_topic, true);
+  assert.equal((await ask('Harlow Tide', 1800, 'Harlow Tide Metals Corp', 'Kind of tide', 'A harlow tide is a very low tide.')).is_topic, true);
+});
+test('a country after a name describes it, in front it is part of the name', () => {
+  const list = [['HRLW', 'Harlow US, Inc.'], ['USGR', 'US Granger Corp'], ['GLPY', 'Global Alder Inc']].map(([symbol, title], i) => ({ cik_str: i + 1, ticker: symbol, title }));
+  assert.equal(matchCompany('Harlow', list)?.ticker, 'HRLW');
+  assert.equal(matchCompany('US Granger', list)?.ticker, 'USGR');
+  assert.equal(matchCompany('Granger', list), null);
+  assert.equal(matchCompany('Alder', list), null);
+});
+test('a name registered in another order is shown the way people write it', async () => {
+  const list = listedRows.map((r, i) => (i === 60 ? { ...r, ticker: 'ALDR', title: 'ALDER JOHN CORP' } : r));
+  const page = { ns: 0, title: 'John Alder Corporation', extract: 'The John Alder Corporation is an American bank.', pageprops: { 'wikibase-shortdesc': 'American bank' } };
+  for (const [typed, name] of [['$ALDR', 'John Alder'], ['John Alder', 'John Alder'], ['Alder', 'Alder']]) {
+    const e = await resolved(typed, 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : { query: { redirects: [{ from: typed, to: page.title }], pages: [page] } }));
+    assert.deepEqual([e.ticker, e.name, e.wikipedia_title], ['ALDR', name, page.title]);
+  }
+});
+
+test('a small listed company is found by its plain name once the name is known to be a company', () => {
+  const rows = [...Array.from({ length: 2000 }, (_, i) => ({ cik_str: i + 10, ticker: `T${i}`, title: `Filler${i} Corp` })), { cik_str: 5, ticker: 'JBLU', title: 'JETBLUE AIRWAYS CORP' }, { cik_str: 6, ticker: 'EQX', title: 'Equinox Gold Corp' }];
+  assert.equal(matchCompany('JetBlue', rows), null);
+  assert.equal(matchCompany('JetBlue', rows, true)?.ticker, 'JBLU');
+  assert.equal(matchCompany('Equinox', rows, true), null);
+});
+
+test('household names are found without asking Wikipedia', () => {
+  const row = (cik_str: number, t: string, title: string) => ({ cik_str, ticker: t, title });
+  const rows = [row(1, 'XOM', 'ExxonMobil Holdings Corp'), row(2, 'SLB', 'SLB LIMITED/NV'), row(3, 'HOOD', 'Robinhood Markets, Inc.'), row(4, 'RVI', 'Robinhood Ventures Fund I'), row(5, 'PTON', 'PELOTON INTERACTIVE, INC.')];
+  assert.deepEqual(['Exxon Mobil', 'ExxonMobil', 'Schlumberger', 'Robinhood', 'Peloton', 'Mobil'].map((t) => matchCompany(t, rows)?.ticker ?? null), ['XOM', 'XOM', 'SLB', 'HOOD', 'PTON', null]);
+});
+
+test('the one listed company whose name starts that way is offered, and taken where its page says so', async () => {
+  const at = (...titles: string[]) => [...rows, ...titles.map((title, i) => ({ cik_str: 9100 + i, ticker: `HL${i}`, title }))];
+  const ask = (typed: string, list: unknown[], wiki: unknown) => resolved(typed, 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : wiki));
+  const silent = new Response('', { status: 404 });
+  const page = (extract: string) => ({ query: { pages: [{ ns: 0, title: 'Harlo', extract, pageprops: { 'wikibase-shortdesc': 'American retailer' } }] } });
+  const offered = await ask('Harlo', at('Harlo Health & Wellness Company, Inc.'), silent);
+  assert.deepEqual([offered.cik, offered.maybe], [null, 'Harlo Health & Wellness']);
+  assert.equal((await ask('Harlo', at('Harlo Old Country Store, Inc'), page('HLOCS Properties, Inc., doing business as Harlo, is an American chain of restaurant and gift stores.'))).maybe, 'Harlo Old Country Store');
+  const taken = await ask('Harlo', at('Harlo Outdoor Goods Inc'), page('Harlo Outdoor Goods, Inc. is an American retailer.'));
+  assert.deepEqual([taken.ticker, taken.maybe], ['HL0', undefined]);
+  assert.equal((await ask('Harlo', at('Harlo Metals Inc', 'Harlo Foods Inc'), silent)).maybe, undefined, 'one of two would be a guess');
+});
+test('a name that would be an ordinary word keeps its legal form', async () => {
+  const list = [...rows, { cik_str: 9200, ticker: 'NWSA', title: 'NEWS CORP' }];
+  const page = (title: string) => ({ query: { pages: [{ ns: 0, title, extract: `${title} is an American mass media company.`, pageprops: { 'wikibase-shortdesc': 'American media company' } }] } });
+  assert.equal((await resolved('News Corp', 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : page('News Corp')))).name, 'News Corp');
 });

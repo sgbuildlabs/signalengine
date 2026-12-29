@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildBrief, leadershipKind } from '../lib/readout/brief';
+import { edgar } from '../lib/agents/edgar';
+import { buildBrief, EVENT_KINDS, leadershipKind, NOT_EVENTS, shownFacts } from '../lib/readout/brief';
+import { readLeadership } from '../lib/readout/leadership';
 import { midSentence } from '../lib/readout/words';
 import { type Goal, GOALS } from '../lib/readout/brief-copy';
-import { amountIn, changeIn, firstCause, handover, placesOf } from '../lib/readout/point';
 import { briefToMarkdown } from '../lib/readout/markdown';
-import type { EvidenceItem, PublicRecord, Research, RunRecord, Said } from '../lib/types/contracts';
+import type { EvidenceItem, Figure, PublicRecord, Research, RunRecord, Said } from '../lib/types/contracts';
 import saved from './fixtures/briefs.json';
+import { entity, fakeHttp, mission, submissions } from './fixtures/builders';
 
 /** Real runs of 26 December 2026, cut down to what a brief reads. */
 const records = Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, v as unknown as RunRecord]));
@@ -17,12 +19,12 @@ const event = (code: string, date: string, quote?: string): EvidenceItem => ({ i
 
 test('real companies get a headline about something that happened', () => {
   const headline = (k: string) => buildBrief(records[k]).headline;
-  assert.equal(headline('nike'), 'Nike is restructuring while its sales fall 11%');
-  assert.equal(headline('starbucks'), 'Starbucks is restructuring while its sales fall 4.5%');
-  assert.equal(headline('jpmorgan'), 'JPMorgan’s revenue grew 8.1% last quarter', 'the new finance chief is months away');
-  assert.equal(headline('kroger'), 'Kroger’s revenue grew 3% last quarter');
-  assert.equal(headline('unilever'), 'Unilever’s sales fell 3.8% in 2025, yet it keeps more of what it sells');
-  assert.equal(headline('stripe'), 'No US company filings found for Stripe');
+  assert.equal(headline('nike'), 'Nike filed a restructuring plan, and its revenue fell 11% last quarter');
+  assert.equal(headline('starbucks'), 'Starbucks filed a restructuring plan, and its revenue fell 4.5% last quarter');
+  assert.equal(headline('jpmorgan'), 'JPMorgan’s revenue grew 8.1% last quarter, and profit before tax rose 7.4%', 'a new finance chief is a card, not the headline');
+  assert.equal(headline('kroger'), 'Kroger’s revenue grew 3%, and it made an operating profit of $996M, after a loss a year earlier');
+  assert.equal(headline('unilever'), 'Unilever’s revenue fell 3.8% in 2025, and operating profit rose 2.4%');
+  assert.equal(headline('stripe'), 'We read no US company filings for Stripe');
   assert.equal(new Set(all.map((r) => buildBrief(r).headline)).size, all.length, 'no two names share a headline');
 });
 
@@ -30,7 +32,7 @@ test('every brief stays short, plain and sourced', () => {
   for (const r of all) for (const goal of Object.keys(GOALS) as Goal[]) {
     const b = buildBrief(r, goal);
     assert.ok(b.headline.split(' ').length <= 18, b.headline);
-    assert.ok(b.changes.length <= (b.study === 'leads' ? 6 : 3) && b.tiles.length <= 3 && b.news.length <= 5);
+    assert.ok(b.changes.length <= (b.study === 'leads' ? 6 : 3) + b.changes.filter((f) => ['ceo', 'cfo'].includes(f.kind)).length && b.tiles.length <= 3 && b.news.length <= 5);
     assert.equal(new Set(b.steps.map((x) => x.label)).size, b.steps.length);
     if (b.sure) assert.ok(b.steps.length >= 2 && b.steps.length <= 4 && b.signs.length > 0, b.name);
     for (const f of [...b.changes, ...b.more]) { assert.match(f.url, /^https:\/\//); assert.ok(f.date, f.title); }
@@ -67,8 +69,8 @@ test('old announcements fade and serious ones lead', () => {
   const with_ = (...items: EvidenceItem[]) => buildBrief(change(records.stripe, (r) => { r.evidence = items; }));
   assert.equal(with_(event('1.05', '2026-05-01')).changes.length, 0);
   assert.equal(with_(event('5.02', '2026-12-20', 'Jane Doe was appointed Chief Executive Officer.'), event('1.05', '2026-12-01')).headline, 'Stripe reported a serious cybersecurity incident');
-  assert.equal(with_(event('2.01', '2026-12-01', 'Stripe completed its previously announced acquisition of Example.')).headline, 'Stripe completed an acquisition');
-  assert.equal(with_(event('2.01', '2026-12-01', 'Parent completed the acquisition of the Company.')).headline, 'Stripe completed a big purchase or sale');
+  assert.equal(with_(event('2.01', '2026-12-01', 'Stripe completed its previously announced acquisition of Example.')).headline, 'Stripe completed a deal');
+  assert.equal(with_(event('2.01', '2026-12-01', 'Parent completed the acquisition of the Company.')).headline, 'Stripe completed a deal');
 });
 
 test('leadership filings are told apart by whose job it is', () => {
@@ -80,7 +82,7 @@ test('leadership filings are told apart by whose job it is', () => {
   assert.equal(kind('The Committee approved retention awards for the Chief Executive Officer.'), 'pay');
   assert.equal(kind('Jane Doe was appointed Chief Accounting Officer.'), 'finance_role');
   assert.equal(kind('Jane Doe was appointed Chief Operating Officer.'), 'executive');
-  assert.equal(leadershipKind(undefined), 'executive');
+  assert.equal(leadershipKind(undefined), 'unread');
 });
 
 test('a claim about size is only made when the size is known', () => {
@@ -113,7 +115,7 @@ test('a boss, an old job or one region is not a change at the top', () => {
   assert.equal(kind('Jane Doe was appointed Chief Operating Officer, reporting to John Smith, Chief Executive Officer.'), 'executive');
   assert.equal(kind('Walmart appointed Jane Doe as President and Chief Executive Officer of Walmart U.S., effective February 1, 2027.'), 'executive');
   assert.equal(kind('Jane Doe was appointed as Chief Executive Officer, North America.'), 'executive');
-  assert.equal(kind('The Board appointed Jane Doe, who served as Chief Financial Officer until 2020, as Chief Operating Officer.'), 'executive');
+  assert.equal(kind('The Board appointed Jane Doe, who served as Chief Financial Officer until 2020, as Chief Operating Officer.'), 'cfo', 'it mentions the office, so its sentence is on the page');
   assert.equal(kind('The Board appointed Jane Doe as Chief Financial Officer and principal accounting officer.'), 'cfo');
   assert.equal(kind('Jane Doe was appointed Chief Accounting Officer, reporting to the Chief Financial Officer.'), 'finance_role');
   assert.equal(kind('Jane Doe will become President and Chief Executive Officer of Walmart Inc. on February 1, 2027.'), 'ceo');
@@ -156,11 +158,11 @@ test('finding nothing, having nothing to read, getting no answer and a quiet com
 
   const unanswered = as({ WIKIMEDIA: 'rate_limited' });
   assert.equal(unanswered.coverage, 'thin', 'the company records did answer');
-  assert.match(unanswered.summary, /renamed or no longer listed/);
+  assert.match(unanswered.summary, /bought by another company/);
   assert.ok(unanswered.recheck);
 
   const unlisted = as({ WIKIMEDIA: 'success' }, (r) => { r.entity.wikipedia_title = 'Stripe, Inc.'; });
-  assert.equal(unlisted.headline, 'No US company filings found for Stripe');
+  assert.equal(unlisted.headline, 'We read no US company filings for Stripe');
   assert.deepEqual(unlisted.about?.text, null);
 
   const listing = (r: RunRecord) => { r.entity.cik = '1'; r.evidence = [{ ...event('', '2026-12-08'), title: 'STRIPE: Report of foreign private issuer (6-K)', event: undefined }]; };
@@ -169,7 +171,7 @@ test('finding nothing, having nothing to read, getting no answer and a quiet com
   assert.equal(unreadable.filing?.text, 'Report of foreign private issuer (6-K)');
 
   const quiet = as({ EDGAR: 'success' }, (r) => { listing(r); r.raw_signals = [{ source: 'EDGAR', entity: 'x', signal_type: 'material_events', raw_value: 0, unit: 'n', timestamp: '2026-12-20', window_days: 90, trace: [] }]; });
-  assert.equal(quiet.headline, 'No big announcement in Stripe’s recent US filings');
+  assert.equal(quiet.headline, 'Stripe’s US filings, without its figures');
   for (const b of [missing, unanswered, unlisted, unreadable]) assert.doesNotMatch(`${b.headline} ${b.summary}`, /no big|nothing stood out/i);
 });
 
@@ -242,7 +244,7 @@ test('a job at another organisation or in one division is never the top job here
     ['executive', 'The Company appointed Jane Doe as President and Chief Executive Officer, Old Navy, effective February 1, 2027.', 'Gap'],
     ['executive', 'Jane Doe was appointed Chief Executive Officer, Sam’s Club.', 'Walmart'],
     ['executive', 'Jane Doe was appointed Chief Executive Officer, Walmart International.', 'Walmart'],
-    ['executive', 'The Board appointed Jane Doe, the Company’s Chief Financial Officer, as Chief Operating Officer.'],
+    ['cfo', 'The Board appointed Jane Doe, the Company’s Chief Financial Officer, as Chief Operating Officer.'],
     ['ceo', 'The Board appointed Jane Doe as Chief Executive Officer and Chairman of the Board.'],
     ['ceo', 'The Company announced the retirement of its Chief Executive Officer, John Roe, effective March 1, 2027.'],
     ['ceo', 'The Board of Directors named Jane Doe, 51, Chief Executive Officer, effective immediately.'],
@@ -256,7 +258,7 @@ test('every plain way of leaving is a departure, and pay is only what speaks of 
   assert.equal(leadershipKind('Mr. Roe will cease to serve as Chief Executive Officer effective January 1, 2027.'), 'ceo');
   assert.equal(leadershipKind('Jane Doe resigned as Chief Executive Officer and will receive severance of $2 million.'), 'ceo');
   assert.equal(leadershipKind('The Committee approved equity awards for the named executive officers.'), 'pay');
-  assert.equal(leadershipKind('The Company and Mr. Roe signed a letter about his service as Chief Executive Officer.'), 'unread');
+  assert.equal(leadershipKind('The Company and Mr. Roe signed a letter about his service as Chief Executive Officer.'), 'ceo', 'it speaks of the office, so it is on the page');
 });
 
 const withFigures = (key: string, figures: Record<string, [value: number, prior: number]>, edit: (r: RunRecord) => void = () => {}) => change(records[key], (r) => {
@@ -306,14 +308,6 @@ test('a registered company is not told that it has no filings, and a source nobo
   assert.equal(as((r) => { r.sources = r.sources.filter((s) => s.source !== 'EDGAR'); }).coverage, 'unanswered');
 });
 
-test('buildings are bought without merging teams', () => {
-  const deal = (quote: string) => buildBrief(change(records.stripe, (r) => { r.evidence = [event('2.01', '2026-12-10', quote)]; })).changes[0];
-  const homes = deal('On December 10, 2026, the Company completed its previously announced acquisition of a portfolio of 12 industrial properties for $400 million.');
-  assert.equal(homes.title, 'Completed an acquisition');
-  assert.equal(homes.kind, 'asset_deal');
-  assert.equal(deal('The Company completed its acquisition of all of the outstanding shares of Example, Inc.').kind, 'deal');
-});
-
 test('official documents keep their title, their author and their stage', () => {
   const doc = (title: string) => buildBrief(change(records['cyber-security'], (r) => { r.evidence = [{ id: 'n', source: 'FEDREG', title, url: 'https://www.federalregister.gov/d/1', published_at: '2026-12-20' }]; r.raw_signals = []; r.series = []; }));
   const signed = doc('Presidential Document: Strengthening Cybersecurity');
@@ -328,7 +322,7 @@ const release = (change: number, said: Array<[Said['about'], string]>, dates?: s
   quote: 'x', figure: { kind: 'sales', value: null, prior: null, change, currency: 'USD', period: 'quarter', end: null }, said: said.map(([about, text]) => ({ about, text })), ...(dates && { results_dates: dates }) });
 const plan: EvidenceItem = { ...event('2.05', '2026-10-01', 'x'), said: [
   { about: 'plan_what', text: 'The program includes a new campus in India.' }, { about: 'plan_cost', text: 'It is expected to result in pre-tax charges of approximately $1.0 billion, in addition to approximately $0.3 billion recognized before.' },
-  { about: 'plan_when', text: 'Approximately $0.3 billion falls in fiscal 2027, with the remainder through fiscal 2031.' }, { about: 'plan_savings', text: 'The program is expected to deliver approximately $2.5 billion in savings through fiscal 2031.' }] };
+  { about: 'plan_when', text: 'Approximately $0.3 billion is expected to be recognized in fiscal 2027, with the remainder through fiscal 2031.' }, { about: 'plan_savings', text: 'The program is expected to deliver approximately $2.5 billion in savings through fiscal 2031.' }] };
 const record = (source: EvidenceItem['source'], title: string, rec: Partial<PublicRecord> & Pick<PublicRecord, 'kind'>, more: Partial<EvidenceItem> = {}): EvidenceItem => ({ id: `${source}-${rec.kind}-${title}`, source, title, url: 'https://example.gov/x', published_at: '2026-12-01', record: { value: null, prior: null, unit: 'count', ...rec }, ...more });
 const company = (items: EvidenceItem[], goal: Goal = 'sell') => buildBrief(change(records.stripe, (r) => {
   r.entity.name = 'Acme'; r.entity.cik = '1'; r.evidence = items; r.raw_signals = []; r.series = []; r.created_at = new Date(NOW).toISOString();
@@ -336,70 +330,34 @@ const company = (items: EvidenceItem[], goal: Goal = 'sell') => buildBrief(chang
 }), goal);
 const text = (b: ReturnType<typeof buildBrief>) => JSON.stringify([b.headline, b.summary, b.steps, b.signs, b.sure, b.changes.map((f) => [f.title, f.detail, f.soWhat])]);
 
-test('a plan and falling sales become one point, with its cost, end and savings', () => {
+test('a plan and falling sales become one point, and what it costs is left to the filing', () => {
   const b = company([release(-11, [['regions', 'Brand revenues were down 11 percent, primarily due to declines in Greater China, North America and EMEA.']], ['2026-12-17', '2026-10-01', '2026-06-25', '2026-03-19', '2025-12-18']), plan]);
-  assert.equal(b.headline, 'Acme is spending about $1 billion to restructure while its sales fall 11%');
-  const f = b.changes.find((x) => x.kind === 'restructuring')!;
-  assert.equal(f.detail, 'It costs about $1 billion. It expects to save about $2.5 billion. It runs to fiscal 2031.');
-  assert.equal(f.quote, 'The program includes a new campus in India.');
-  assert.match(b.changes[0].soWhat!, /Greater China, North America and EMEA/);
+  assert.equal(b.headline, 'Acme filed a restructuring plan, and its revenue fell 11% last quarter');
+  assert.match(b.summary, /It reported the plan on October 1, 2026\./);
+  assert.equal(b.changes.find((x) => x.kind === 'restructuring')!.title, 'Filed a restructuring plan');
+  assert.doesNotMatch(text(b), /Greater China|\$1 billion|\$2\.5 billion/, 'amounts and places in a sentence stay in the sentence');
   assert.match(b.signs[0].text, /around March 18/);
 });
 
-test('a fall caused by what is counted is never read as weak demand', () => {
-  for (const [reason, like] of [
-    ['Consolidated net revenues decreased 4% to $9.1 billion, primarily driven by the conversion of retail operations in China to a licensed joint venture model', 'Global comparable sales increased 7.2%'],
-    ['Net sales decreased 4 percent, primarily due to the divestiture of the snacks business.', null],
+test('a reason stands on the page as the company’s own sentence, and nowhere else', () => {
+  for (const [change, reason, like] of [
+    [-4, 'Consolidated net revenues decreased 4% to $9.1 billion, primarily driven by the conversion of retail operations in China to a licensed joint venture model', 'Global comparable sales increased 7.2%'],
+    [-4, 'Net sales decreased 4 percent, primarily due to the divestiture of the snacks business.', null], [14, 'Net sales increased 14 percent, driven by the acquisition of Example.', null],
+    [1, 'Revenue was up 1% reported and organic sales up 7%, driven by broad-based growth.', null],
   ] as const) {
-    const b = company([release(-4, [['sales_reason', reason], ...(like ? [['comparable', like] as [Said['about'], string]] : [])]), plan]);
-    assert.doesNotMatch(text(b), /tighter approvals|under review|losing ground|Cost comes before/);
-    assert.match(b.headline, like ? /fell 4%, but it grew 7\.2% at existing locations/ : /no longer counted/);
+    const b = company([release(change, [['sales_reason', reason], ...(like ? [['comparable', like] as [Said['about'], string]] : [])]), plan]);
+    assert.equal(b.changes.find((f) => f.id === 'sales')!.quote, reason);
+    assert.doesNotMatch(text(b), /snacks|China|Example|7\.2%|7%|organic|existing|losing ground/, 'none of it is said again in our words');
   }
-  const bought = company([release(14, [['sales_reason', 'Net sales increased 14 percent, driven by the acquisition of Example.']])]);
-  assert.match(bought.headline, /mostly by buying another business/);
-  const organic = company([release(1, [['comparable', 'Sales were up 1% reported and organic sales up 7%, driven by broad-based growth.']])]);
-  assert.doesNotMatch(organic.headline, /undefined|NaN/);
 });
 
-test('new locations are told apart from growth at the ones it has', () => {
-  assert.equal(company([release(10, [['comparable', 'Comparable restaurant sales increased 1.1%']])]).headline, 'Acme grew 10%, but only 1.1% at the locations it already had');
-});
-
-test('a cause named after "partially offset by" does not count', () => {
-  assert.equal(firstCause('Net revenues increased 2.3 percent driven by Organic growth of 2.1 percent, partially offset by a divestiture.'), 'Organic growth of 2.1 percent');
-  assert.equal(firstCause('Sales rose.'), '');
-});
-
-test('amounts and changes are read as written', () => {
-  assert.equal(amountIn('pre-tax charges of up to $2.2 billion, including about $500 million in 2026'), 'up to $2.2 billion');
-  assert.equal(amountIn('costs to range from $175 million to $275 million, substantially all cash'), '$175 million to $275 million');
-  assert.equal(amountIn('no amount'), null);
-  assert.equal(amountIn('$9 per share'), null);
-  assert.equal(changeIn('Operating income decreased 18 percent to $820 million'), -18);
-  assert.equal(changeIn('primarily driven by a 5.2% increase in average ticket'), 5.2);
-  assert.equal(changeIn('Operating margin was 7.4 percent'), null);
-});
-
-test('its field is only blamed or credited when the figures say so', () => {
-  const peers = (own: number, median: number) => record('PEERS', `Acme's sales fell 8% in the quarter around September 2026, while the middle company of 31 other clothing brands grew ${median}%`, { kind: 'peers', value: own, prior: median, weighted: median, unit: 'percent', of: 31, until: '2026-09-30' });
+test('its field is two figures side by side, and explains nothing', () => {
+  const peers = (own: number, median: number) => record('PEERS', `Acme's sales fell 8% in the quarter around September 2026, while the middle company of 31 other clothing brands grew ${median}%`, { kind: 'peers', value: own, prior: median, weighted: median, unit: 'percent', of: 31, until: '2026-09-30', names: [-1, 0, 0.5, 1, 20].map((v, i) => ({ name: `Rival ${i}`, value: median + v })) });
   const own = company([release(-8, []), peers(-8, 3)]);
-  assert.equal(own.headline, 'Acme’s sales fell 8% while its field grew 3%');
-  assert.match(own.summary, /field grew 3%, so the market does not explain the fall/);
-  assert.equal(company([release(-8, []), record('PEERS', 'Sales fell 8%, while the middle company of 9 other clothing brands grew 3%', { kind: 'peers', value: -8, prior: 3, unit: 'percent', of: 9, until: '2026-09-30' })]).headline, 'Acme’s revenue fell 8% last quarter', 'without knowing where most of the money went, its field is not blamed');
   const field = company([release(-8, []), peers(-8, -7)]);
-  assert.match(field.headline, /and so did most of its field/);
-  assert.match(field.changes.find((f) => f.kind === 'peers')!.soWhat!, /the market, not the company/);
-  assert.equal(company([release(-8, []), peers(-8, -4)]).changes.find((f) => f.kind === 'peers')!.soWhat, null);
-});
-
-test('a new boss who has not started does not decide yet', () => {
-  const b = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe will succeed John Roe as Chief Financial Officer of the Company, following its fourth-quarter 2026 results.')]);
-  assert.match(b.steps[0].text, /The current finance chief until its fourth quarter 2026 results/);
-  const later = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe will succeed John Roe as Chief Financial Officer of the Company, following its first-quarter 2027 results.')]);
-  assert.equal(later.headline, 'Acme’s revenue grew 8% last quarter', 'a change months away is not the point of the page');
-  assert.ok(later.changes.some((f) => f.kind === 'cfo'));
-  const started = company([release(8, []), event('5.02', '2026-11-20', 'Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.')]);
-  assert.doesNotMatch(text(started), /until December/);
+  assert.equal(own.changes.find((f) => f.kind === 'peers')!.title, 'The middle company in its field grew 3%, Acme fell 8%');
+  assert.equal(field.changes.concat(field.more).find((f) => f.kind === 'peers')!.title, 'The middle company in its field fell 7%, Acme fell 8%');
+  for (const b of [own, field]) { assert.equal(b.headline, 'Acme’s revenue fell 8% last quarter'); assert.doesNotMatch(text(b), /market|because|losing|did most of its field/); }
 });
 
 test('a private company leads with money before talk', () => {
@@ -408,7 +366,7 @@ test('a private company leads with money before talk', () => {
   assert.equal(b.headline, 'Acme won $320M in US government grants, mostly from National Institutes of Health');
   assert.match(b.steps[0].text, /manages grants/);
   const talk = company([record('LOBBYING', 'Acme reported lobbying on “Stablecoins” in the first quarter of 2026', { kind: 'lobbying', words: ['Stablecoin rules for banks'] }, { highlight: 'new' })]);
-  assert.match(talk.summary, /not what it will spend/);
+  assert.match(talk.summary, /^This comes from public records, not from its own accounts\.$/);
   assert.equal(talk.sure!.ours.word, 'Thin');
 });
 
@@ -433,34 +391,18 @@ test('a person gets a description and nothing else, and a shared name says so', 
   assert.match(briefToMarkdown(buildBrief(shared), shared), /Several companies are called/);
 });
 
-test('no advice is repeated between companies in different situations', () => {
-  // JPMorgan and Walmart are both simply growing, so only one of them is here.
-  const lines = ['nike', 'unilever', 'mayo-clinic', 'walmart', 'kroger'].map((k) => new Set(buildBrief(records[k], 'sell').steps.filter((x) => x.label !== 'When').map((x) => x.text)));
-  for (const [i, a] of lines.entries()) for (const b of lines.slice(i + 1)) assert.ok(![...a].some((x) => b.has(x)), [...a].join(' | '));
-});
-
-test('a figure without deals or a named product is used as the company gives it, and a better one is good news', () => {
-  const honeywell = company([release(1, [['sales_reason', 'The company reported third-quarter sales of $5.0 billion, up 1% reported and 7% organic, driven by broad-based strength.']])]);
-  assert.equal(honeywell.headline, 'Acme’s revenue grew 1%, but 7% without deals and currency');
-  assert.match(honeywell.summary, /Deals and currency took about 6 points off its growth/);
-  const pfizer = company([release(0.2, [['comparable', 'Excluding contributions from Comirnaty and Paxlovid, revenues for the third quarter grew 7% operationally.']])]);
-  assert.match(pfizer.headline, /7% without Comirnaty and Paxlovid/);
-  assert.doesNotMatch(text(pfizer), /existing locations|openings/);
-});
-
 test('growth far behind its field is told as a gap, not as growth', () => {
   const b = company([release(3.9, []), record('PEERS', "Acme's sales grew 4% in the quarter around September 2026, while the middle company of 34 other aerospace and defense companies grew 14%", { kind: 'peers', value: 3.9, prior: 14, weighted: 12, unit: 'percent', of: 34, until: '2026-09-30' })]);
-  assert.equal(b.headline, 'Acme’s sales grew 3.9% while its field grew 14%');
-  assert.match(b.steps.find((x) => x.label === 'Say')!.text, /The middle company in your field grew 14%/);
+  assert.equal(b.headline, 'Acme’s revenue grew 3.9% last quarter, and the middle company in its field grew 14%');
   assert.doesNotMatch(text(b), /customers come|wins customers|losing (?:ground|customers)/, 'the figures do not say why');
   const fact = b.changes.find((f) => f.kind === 'peers')!;
   assert.equal(fact.title, 'The middle company in its field grew 14%, Acme grew 3.9%');
   assert.match(fact.detail!, /34 other aerospace and defense companies/);
 });
 
-test('two different quarters on one page are explained', () => {
+test('a comparison names its quarter', () => {
   const b = company([release(-11, []), record('PEERS', "Acme's sales fell 4% in the quarter around September 2026, while the middle company of 25 other clothing brands grew 4%", { kind: 'peers', value: -4.3, prior: 3.5, unit: 'percent', of: 25, until: '2026-09-30' })]);
-  assert.match(b.changes.find((f) => f.kind === 'peers')!.soWhat!, /a different quarter/);
+  assert.match(b.changes.concat(b.more).find((f) => f.kind === 'peers')!.detail!, /in the quarter around September 2026/);
 });
 
 test('a date is told with the contract it belongs to', () => {
@@ -474,7 +416,7 @@ test('lobbying is left out where the figures say more, and a plan that is over h
   const b = company([release(-3, []), record('LOBBYING', 'Acme reported lobbying on “Medals”', { kind: 'lobbying', words: ['Medals'] }, { highlight: 'new' }),
     { ...plan, said: [{ about: 'plan_cost', text: 'about $300 million of charges' }, { about: 'plan_when', text: 'The closures will be completed by the end of fiscal 2026.' }] }]);
   assert.ok(!b.changes.some((f) => f.kind === 'lobbying'));
-  assert.doesNotMatch(text(b), /fiscal 2026/);
+  assert.doesNotMatch(text(b), /(?:by|runs to|ends in) fiscal 2026/);
 });
 
 // ---------- What a review of 60 real briefs found wrong ----------
@@ -485,33 +427,17 @@ test('money that came once is not counted as doing better', () => {
   assert.doesNotMatch(text(b), /keeps? more of/);
   const profit = b.changes.find((f) => f.id === 'profit')!;
   assert.match(profit.detail!, /includes a gain of \$2B, listed as “Gain on MiniMed separation”/);
-  assert.match(profit.soWhat!, /Without that gain it keeps 15\.1% of revenue, against 19\.1%/);
+  assert.match(profit.soWhat!, /Without that gain it is 15\.1% of revenue, against 19\.1% a year earlier/);
 });
 
 test('only the newest release speaks for the company', () => {
-  const b = company([{ ...release(-9, []), published_at: '2026-12-10' }, { ...release(4, [['regions', 'Sales were down, primarily due to declines in Greater China.']]), id: 'old', published_at: '2026-09-10' }]);
+  const b = company([{ ...release(-9, []), published_at: '2026-12-10' }, { ...release(4, [['regions', 'Revenue was down, primarily due to declines in Greater China.']]), id: 'old', published_at: '2026-09-10' }]);
   assert.doesNotMatch(text(b), /Greater China/);
-});
-
-test('when a new boss starts is read from the date, and never guessed', () => {
-  const now = Date.parse('2026-12-28');
-  assert.equal(handover('Ms. Doe will begin as Chief Executive Officer on, January 1, 2027.', now).from, 'January 1');
-  assert.equal(handover('to succeed John Roe following its first-quarter 2027 financial reporting', now).from, 'its first quarter 2027 results');
-  assert.deepEqual(handover('Jane Doe will become Chief Financial Officer, effective as of the Effective Date.', now), { from: null, date: null, pending: true, near: false });
-  assert.deepEqual(handover('Jane Doe was appointed Chief Financial Officer, effective December 1, 2026.', now), { from: null, date: null, pending: false, near: true });
-  assert.equal(handover('following the third-quarter 2026 results', now).from, null, 'those are out');
-});
-
-test('where sales fell is a place or nothing', () => {
-  assert.equal(placesOf('Americas net revenue decreased 16%, China Mainland net revenue decreased 2%.'), 'Americas');
-  assert.equal(placesOf('primarily due to declines in Greater China, North America and EMEA.'), 'Greater China, North America and EMEA');
-  assert.equal(placesOf('declines in customer traffic and lower prices'), null);
-  assert.equal(placesOf('Total net sales decreased 5%'), null);
 });
 
 test('a field where the money went another way is no gap', () => {
   const beside = (weighted: number) => company([release(1.2, []), record('PEERS', 'Sales grew 1%, while the middle company of 9 other carmakers grew 18%', { kind: 'peers', value: 1.2, prior: 18, weighted, unit: 'percent', of: 9, until: '2026-09-30' })]);
-  assert.match(beside(15).headline, /while its field grew 18%/);
+  assert.match(beside(15).headline, /and the middle company in its field grew 18%/);
   assert.doesNotMatch(beside(2).headline, /field/);
 });
 
@@ -535,12 +461,6 @@ test('no lines above "Do this" promise what the reader cannot see: who already w
   }), 'sell');
   assert.equal(b.headline, 'Vendor 1 filed to place 40 IT people at Kaiser Permanente');
   assert.match(b.steps.find((x) => x.label === 'Say')!.text, /Vendor 1 and Vendor 2/);
-});
-
-test('praise is not a reason for growth', () => {
-  const b = (why: string) => company([release(20, [['sales_reason', `Revenue increased 20%, driven by ${why}.`]])]);
-  assert.doesNotMatch(text(b('continued strong execution in infrastructure')), /you credit/);
-  assert.match(text(b('higher membership fees')), /you credit higher membership fees/);
 });
 
 const STUDY: Research = {
@@ -569,4 +489,336 @@ test('the web study leads where records make no point, and only adds where they 
 test('a damaged web study is left out and does not break the brief', () => {
   const r = all[0];
   for (const bad of [{}, { ...STUDY, findings: [{}] }, { ...STUDY, watch: null }]) assert.deepEqual(buildBrief({ ...r, research: bad as unknown as Research }), buildBrief(r));
+});
+
+// ---------- What an audit of 122 real briefs found wrong ----------
+const factsOf = (items: EvidenceItem[], edit: (r: RunRecord) => void = () => {}) => {
+  const b = buildBrief(change(records.stripe, (r) => {
+    r.entity.name = 'Acme'; r.entity.cik = '1'; r.evidence = items; r.raw_signals = []; r.series = []; r.created_at = new Date(NOW).toISOString();
+    r.sources = r.sources.map((x) => (x.source === 'EDGAR' ? { ...x, status: 'success' } : x));
+    edit(r);
+  }));
+  return Object.assign(b, { of: (id: string) => [...b.changes, ...b.more].find((f) => f.id === id || f.kind === id) });
+};
+const amountOf = (kind: Figure['kind'], value: number, prior: number, extra: Partial<Figure> = {}): EvidenceItem => ({ id: kind, source: 'EDGAR', title: kind, url: 'https://www.sec.gov/q', published_at: '2026-09-30', figure: { kind, value, prior, change: prior > 0 ? (value / prior - 1) * 100 : null, currency: 'USD', period: 'quarter', end: '2026-09-30', ...extra } });
+const report = (date: string, form = '10-Q'): EvidenceItem => ({ id: `r${date}`, source: 'EDGAR', title: `ACME: Report (${form})`, url: 'https://www.sec.gov/q', published_at: date });
+/** Quarters before September 30, 2026, the newest last. */
+const growthBefore = (...values: number[]) => (r: RunRecord) => { r.series = [{ source: 'EDGAR', signal_type: 'revenue_growth', points: values.map((value, i) => ({ ts: new Date(Date.UTC(2026, 9 - 3 * (values.length - i), 0)).toISOString(), value })) }]; };
+
+test('every event a filing can carry becomes a fact, or is left out on purpose', async () => {
+  const saved = process.env.SEC_USER_AGENT;
+  process.env.SEC_USER_AGENT = 'test-agent contact@example.com';
+  try {
+    const seen = new Set<string>();
+    const codes = ['1.01', '1.02', '1.03', '1.04', '1.05', '2.01', '2.02', '2.03', '2.04', '2.05', '2.06', '3.01', '3.02', '3.03', '4.01', '4.02', '5.01', '5.02', '5.03', '5.05', '5.07', '7.01', '8.01', '9.01'];
+    for (const row of [...codes.map((items) => ({ form: '8-K', items })), { form: 'NT 10-Q' }, { form: 'NT 10-K' }]) {
+      const { http } = fakeHttp((url) => (url.pathname.startsWith('/submissions/') ? submissions([{ ...row, date: '2026-06-01' }]) : new Response('', { status: 404 })));
+      const out = await edgar({ mission: mission(), entity: entity('Example Corp', { cik: '0000000001' }), http, now: new Date('2026-06-10T15:30:00Z') } as Parameters<typeof edgar>[0]);
+      for (const e of out.evidence) if (e.event) seen.add(e.event);
+    }
+    assert.ok(seen.has('NT') && seen.has('5.02') && seen.size >= 10, [...seen].join());
+    for (const code of seen) assert.notEqual(code in EVENT_KINDS, NOT_EVENTS.has(code), code);
+    for (const code of Object.keys(EVENT_KINDS)) assert.ok(factsOf([event(code, '2026-12-20')]).more.length + factsOf([event(code, '2026-12-20')]).changes.length > 0, code);
+  } finally { if (saved === undefined) delete process.env.SEC_USER_AGENT; else process.env.SEC_USER_AGENT = saved; }
+});
+
+test('a late report leads while it is missing, and is a line with both dates once it is out', () => {
+  const late: EvidenceItem = { ...event('NT', '2026-11-12'), title: 'ACME: Quarterly report late (NT 10-Q)' };
+  const missing = factsOf([late]).of('late')!;
+  assert.deepEqual([missing.points, missing.tone], [7, 'hard']);
+  assert.match(missing.detail!, /quarterly report would be late\.$/);
+  const filed = factsOf([late, report('2026-11-20')]).of('late')!;
+  assert.equal(filed.points, 3);
+  assert.match(filed.detail!, /followed on Nov 20, 2026/);
+});
+
+test('a leadership filing is read past dots, pay and other people’s titles', () => {
+  const cases: Array<[string, string]> = [
+    ['cfo', 'On August 24, 2026, Jane Doe, the Chief Financial Officer of Acme Widgets, Inc., notified the Company of her decision to resign effective October 30, 2026.'],
+    ['cfo', 'In connection with Mr. Roe’s appointment as Interim Chief Financial Officer his base salary was increased to $400,000 per year.'],
+    ['ceo', 'The Board of Directors of Acme, Inc. elected Dana M. McRoe Chief Executive Officer of the Company effective January 1, 2027.'],
+    ['ceo', 'The Board has not determined any changes to Mr. Roe’s compensation in connection with his appointment as Chief Executive Officer.'],
+    ['ceo', 'The Board appointed the Company’s President, John J. Roe, Jr., to succeed Mr. Poe as President and CEO, effective as of the Transition Date.'],
+    ['executive', 'Jane Doe, Executive Vice President, Special Advisor to the Chief Executive Officer, notified the Company of her intention to retire, effective December 31, 2026.'],
+    ['executive', 'Jane Doe, Assistant to the CEO, will retire on January 5, 2027.'],
+    ['executive', 'The Deputy Chief Executive Officer will retire on January 5, 2027.'],
+    ['pay', 'Under the Separation Agreement, Mr. Roe will continue to receive his current base salary through the Separation Date.'],
+    ['pay', 'Mr. Roe’s separation will be treated as a “Qualifying Termination” for purposes of the Executive Severance Plan.'],
+    ['ceo', 'The Chief Executive Officer announced that Jane Doe will retire on January 5, 2027.'],
+    ['ceo', 'John Roe, Chief Executive Officer of the Company, will retire from the Board on January 5, 2027.'],
+    ['pay', 'The Committee approved the Executive Severance Plan, which will govern all future separations of its executive officers.'],
+  ];
+  for (const [kind, quote] of cases) assert.equal(leadershipKind(quote, 'Acme', 'ACME WIDGETS, INC.'), kind, quote);
+});
+
+test('a serious event stops leading after 60 days and then carries its month', () => {
+  for (const [code, most] of [['1.05', 6], ['4.02', 4]] as const) {
+    const [fresh, old] = ['2026-12-01', '2026-10-01'].map((d) => factsOf([event(code, d)]).of(EVENT_KINDS[code])!);
+    assert.ok(fresh.points >= 8 && old.points <= most);
+    assert.match(old.title, / in October 2026$/);
+  }
+});
+
+test('the bottom line is told when it goes against operating profit, falls much further, or is all we have', () => {
+  const sales = amountOf('sales', 100e9, 95e9);
+  const against = factsOf([sales, amountOf('operating_profit', 11e9, 10e9), amountOf('net_result', 3e9, 9e9)]).of('net')!;
+  assert.deepEqual([against.kind, against.title, against.tone, against.margins], ['net_result', 'Net profit fell 67%, while operating profit rose', 'hard', undefined]);
+  assert.match(factsOf([sales, amountOf('operating_profit', 8.6e9, 10e9), amountOf('net_result', 5e9, 9.5e9)]).of('net')!.title, /far more than operating profit/);
+  assert.equal(factsOf([sales, amountOf('operating_profit', 11e9, 10e9), amountOf('net_result', 9.3e9, 9e9)]).of('net'), undefined);
+  assert.equal(factsOf([sales, amountOf('operating_profit', 11e9, 10e9), amountOf('net_result', 8.5e9, 9e9)]).of('net'), undefined, 'a small move is no story');
+  const alone = factsOf([sales, amountOf('net_result', 2.1e9, 3.7e9)]);
+  assert.equal(alone.of('net')!.title, 'Net profit fell 43%');
+  assert.ok(alone.of('net')!.points >= 5);
+  assert.ok(alone.tiles.some((t) => t.label === 'Net profit'));
+  assert.equal(factsOf([sales]).gap, 'We could not read its profit from its filings.');
+});
+
+test('only operating profit is given as a share of sales', () => {
+  for (const kind of ['pretax_profit', 'net_result'] as const) {
+    const b = factsOf([amountOf('sales', 105.6e9, 95e9), amountOf(kind, 27.1e9, 38.1e9)]);
+    const f = b.of(kind === 'net_result' ? 'net' : 'profit')!;
+    assert.equal(f.margins, undefined);
+    assert.doesNotMatch(JSON.stringify(f), /% of revenue/);
+    assert.doesNotMatch(`${b.headline} ${b.summary}`, /of each dollar|costs grew faster/);
+  }
+});
+
+test('the period covered decides which results lead, not the day they were filed', () => {
+  const release = (published_at: string, figure = true): EvidenceItem => ({ ...event('2.02', published_at, 'Sales rose 13%.'), url: 'https://www.sec.gov/release', ...(figure && { figure: { kind: 'sales', value: 8.8e9, prior: null, change: 13, currency: 'USD', period: 'quarter', end: null } as Figure }) });
+  const march = [amountOf('sales', 8.4e9, 7.8e9, { end: '2026-03-31' }), amountOf('operating_profit', 2e9, 1e9, { end: '2026-03-31' })];
+  // Filed on the same day as a report whose figures we do not have.
+  const b = factsOf([release('2026-11-05'), report('2026-11-05'), ...march]);
+  assert.deepEqual([b.of('sales')!.change, b.of('sales')!.published, b.of('sales')!.source, b.of('profit')!.points], [13, '2026-11-05', 'Results release', 0]);
+  assert.equal(factsOf([release('2026-10-20'), report('2026-11-05')]).of('sales')!.change, 13, 'no filed figure for that quarter');
+  assert.equal(factsOf([release('2026-11-20'), report('2026-11-05'), amountOf('sales', 8.8e9, 8e9)]).of('sales')!.source, 'SEC filing', 'the same quarter, with exact amounts');
+  const stale = factsOf([report('2026-11-05'), ...march.map((e) => structuredClone(e)).map((e) => { e.figure!.end = '2026-06-30'; return e; })]);
+  assert.match(stale.of('sales')!.title, /in the quarter to Jun 2026/);
+  assert.equal(stale.of('sales')!.published, null, 'the newer report did not say this');
+  assert.match(stale.summary, /A newer report is out/);
+});
+
+test('growth is called slowing only when the quarters between agree', () => {
+  const detail = (now: number, before: number[], extra: Partial<Figure> = {}) => factsOf([amountOf('sales', 100 + now, 100, extra)], growthBefore(...before)).of('sales')!.detail!;
+  assert.doesNotMatch(detail(38, [78, -26, 11, 27]), /slow/, 'it has picked up three times in a row');
+  const slowed = (now: number, before: number[]) => { const b = factsOf([amountOf('sales', 100 + now, 100)], growthBefore(...before)); return `${b.headline} ${b.summary}`; };
+  assert.match(slowed(2.5, [7.7, 7.5, 6.8, 4.7]), /slowed to 2\.5%, from 7\.7% a year ago/);
+  assert.doesNotMatch(detail(6.4, [7, 6.4, 31, 53, 53, 52, 27]), /slow/, 'a purchase that dropped out of the comparison');
+  assert.doesNotMatch(detail(2.5, [7.7, 7.5, 6.8, 4.7], { restated: true }), /slow/);
+});
+
+test('a longer quarter is said to be longer, with growth per day', () => {
+  const f = factsOf([amountOf('sales', 108, 100, { days: [98, 91] })], growthBefore(20, 20, 20, 20)).of('sales')!;
+  assert.match(f.detail!, /98 days, against 91 a year earlier\. Per day, revenue was flat\.$/);
+});
+
+test('a profit that is almost gone while sales hold is unusual, and not rounded to all of it', () => {
+  const f = factsOf([amountOf('sales', 25.4e9, 24e9), amountOf('pretax_profit', 34e6, 7.49e9)]).of('profit')!;
+  assert.deepEqual([f.title, f.unusual, f.points], ['Profit before tax fell more than 99%', true, 7]);
+  assert.equal(factsOf([amountOf('sales', 12e9, 24e9), amountOf('pretax_profit', 3e9, 7.49e9)]).of('profit')!.unusual, undefined, 'sales did not hold');
+});
+
+test('profit that stands still while sales grow is a fact, and a gain does not make a fall a rise', () => {
+  const still = factsOf([amountOf('sales', 104.6e8, 100e8), amountOf('operating_profit', 20.05e8, 20e8)]).of('profit')!;
+  assert.ok(still.points >= 4);
+  assert.equal(still.soWhat, 'Sales grew 4.6%, so profit did not keep up.');
+  const gain = factsOf([amountOf('sales', 9.4e9, 9e9), amountOf('operating_profit', 3.3e9, 1.7e9, { gain: { label: 'Gain on separation', value: 2e9 } })]).of('profit')!;
+  assert.deepEqual([gain.kind, gain.title], ['profit_down', 'Without a gain of $2B, operating profit fell 24%']);
+});
+
+test('a year ago with a loss of its own is no normal base', () => {
+  const f = factsOf([amountOf('sales', 3.7e9, 3.4e9), amountOf('gross_profit', 2e8, -4.5e8)]).of('sales')!;
+  assert.equal(f.unusual, true);
+  assert.equal(f.soWhat, null);
+  assert.match(factsOf([amountOf('sales', 3.7e9, 3.4e9), amountOf('gross_profit', 2e8, -4.5e8)]).summary, /unusual loss/);
+});
+
+test('a filing on leadership that we could not read is mentioned next to any other finding', () => {
+  const items = [amountOf('sales', 110, 100), amountOf('operating_profit', 20, 18)];
+  assert.match(factsOf([...items, event('5.02', '2026-11-16')]).gap!, /leadership or pay on Nov 16, 2026 that we could not read/);
+  assert.equal(factsOf(items).gap, null);
+});
+
+test('a purchase or sale stays on the page for five quarters, read or not', () => {
+  const quote = 'Immediately prior to the consummation of the Spin-Off, Acme Freight was a wholly owned subsidiary of the Company.';
+  for (const [day, items] of [['2026-06-01', [event('2.01', '2026-06-01', quote)]], ['2026-06-01', [event('2.01', '2026-06-01')]], ['2025-12-01', [event('2.01', '2025-12-01', quote)]]] as const) {
+    const b = company([...quarter(110, 100), ...items]);
+    assert.ok([...b.changes, ...b.more].some((f) => f.title === 'Completed a deal'), day);
+    assert.match(b.summary, /^It completed a deal by (?:June 1, 2026|December 1, 2025)\.(?! Growth before)/);
+  }
+  assert.doesNotMatch(company([...quarter(110, 100), event('2.01', '2025-06-01', quote)]).summary, /completed/, 'both quarters have it in them');
+});
+
+test('boilerplate announces no closure, savings are no cost, and a look back is no forecast', () => {
+  const release = (about: Said['about'], text: string): EvidenceItem => ({ ...event('2.02', '2026-12-01'), said: [{ about, text }] });
+  assert.equal(factsOf([release('leaving', 'Events that lead to non-GAAP adjustments, such as a decision to exit part of the business, are unpredictable.')]).of('restructuring'), undefined);
+  assert.equal(factsOf([release('leaving', 'The Company will close its Example Outlet business.')]).of('restructuring'), undefined, 'a plan is what a filing under item 2.05 reports');
+  assert.equal(factsOf([release('outlook', 'Third quarter revenues increased 9%, to cover expected increases in medical costs.')]).outlook, null);
+  assert.ok(factsOf([release('outlook', 'The Company expects revenues to grow 9%.')]).outlook);
+  const cut: EvidenceItem = { ...event('2.05', '2026-12-01', 'x'), said: [{ about: 'plan_cost', text: 'The reduction is estimated to result in $5.0 million to $6.0 million in cash compensation expense savings.' }] };
+  assert.doesNotMatch(factsOf([cut]).of('restructuring')!.detail ?? '', /costs/);
+});
+
+test('when the chart stands for a card, the next important fact takes its place', () => {
+  const b = factsOf([amountOf('sales', 120e9, 100e9), amountOf('operating_profit', 15e9, 10e9), amountOf('net_result', 3e9, 9e9), event('5.02', '2026-12-01', 'Jane Doe will retire as Chief Financial Officer on March 31, 2027.')], (r) => {
+    growthBefore(12, 14, 15, 16, 17)(r);
+    r.raw_signals = [{ source: 'EDGAR', entity: 'x', signal_type: 'revenue_growth', raw_value: 20, unit: '%', timestamp: '2026-09-30', window_days: 91, trace: [] }];
+  });
+  assert.equal(b.exhibit?.stands, 'sales');
+  assert.deepEqual(shownFacts(b).map((f) => f.id).sort(), ['e5.022026-12-01', 'net', 'profit']);
+});
+
+const reading = (quote: string) => readLeadership(quote, ['Acme', 'ACME, INC.']);
+test('what would happen, and what a pay plan says, is no change of people', () => {
+  for (const quote of ['If Mr. Roe resigns other than for good reason or is terminated for cause, all unvested PSUs will be forfeited.',
+    'If Mr. Roe’s service as Chief Executive Officer is terminated following a Change in Control, any PSUs shall be deemed earned.',
+    'Upon the retirement of the CEO, Acme may continue to provide office support for three years.',
+    'Further, upon a termination for any reason, other than for cause, the participant will receive pro-rata vesting.',
+    'In the event of a termination by the Company without cause, the Performance Option will vest.', 'Mr. Roe is not expected to be named to any committee of the Board.']) {
+    assert.ok(['pay', 'unread', 'board'].includes(reading(quote).kind), quote);
+    assert.doesNotMatch(company([...quarter(110, 100), event('5.02', '2026-12-01', quote)]).summary, /chief executive/, quote);
+  }
+});
+
+test('the office is that of the whole company, and somebody already in it takes nothing over', () => {
+  assert.equal(reading('John Roe resigned from his position as Burger Barn CEO and all other positions with the Company effective September 1, 2026.').kind, 'executive');
+  assert.equal(reading('The Board appointed Jane Doe, currently Acme’s Chief Financial Officer, as Acme’s Chief Operating Officer & Chief Financial Officer, effective as of December 1, 2026.').sure, null);
+  for (const quote of ['John Roe, a member of the Company’s Board of Directors, notified the Company that he will not stand for re-election.', 'The Board has elected Jane Doe to succeed Mr. Roe as Lead Independent Director.',
+    'He was also appointed to serve as a member of the Audit and Risk Committee of the Board, effective January 1, 2027.']) assert.ok(['board', 'unread'].includes(reading(quote).kind), quote);
+  assert.equal(reading('John Roe will step down as Executive Chair of the Board, effective December 31, 2026.').kind, 'executive');
+});
+
+test('leave is not a departure, and a later filing we could not read is mentioned', () => {
+  const quote = 'On December 1, 2026, Acme announced that John Roe, Chair, President and Chief Executive Officer, will take a temporary medical leave from his role.';
+  const { changes, more } = factsOf([event('5.02', '2026-12-01', quote), { ...event('5.02', '2026-12-10'), quote: undefined }]);
+  const f = [...changes, ...more].find((x) => x.kind === 'ceo')!;
+  assert.equal(f.title, 'A filing about its chief executive');
+  assert.equal(f.quote, quote);
+});
+
+test('a new chief leads only when the filing is certain, with the day it gives', () => {
+  const b = (from: string, goal: Goal = 'join') => company([...quarter(108, 100), event('5.02', '2026-12-10', `On December 9, 2026, the Board appointed Jane Doe as Chief Executive Officer, effective ${from}.`)], goal);
+  assert.equal(b('January 20, 2027').headline, 'Acme has named Jane Doe as chief executive, and its revenue grew 8% last quarter');
+  assert.match(b('January 20, 2027').summary, /^A filing of December 10, 2026 is about its chief executive\./);
+  assert.ok(b('January 20, 2027').signs.some((s) => s.text === 'January 20, 2027: the day its filing gives for the new chief executive.' && s.date === '2027-01-20'));
+  assert.match(b('January 6, 2027', 'sell').steps.map((s) => s.text).join('\n'), /After January 6, when the job of chief executive changes hands/);
+  for (const goal of ['sell', 'join'] as const) assert.doesNotMatch(text(b('January 1, 2027', goal)), /[Hh]as the new|so far|the last one left|Plans agreed|takes over/);
+});
+
+test('a filing on leadership is read for what it proves', () => {
+  assert.equal(reading('The Compensation Committee of the Board approved an Executive Deferred Compensation Plan, under which participants may elect to defer their salary.').kind, 'pay');
+  assert.equal(reading('Subject to the terms and conditions of the Retirement Agreement, Ms. Klein will continue employment with the Company until March 31, 2027 and be deemed to have resigned from all officer positions with the Company.').sure, null);
+});
+
+// ---------- Plans, deals and mergers ----------
+test('two companies of one group that become one are no deal, and a sale that is done has nothing left to separate', () => {
+  const own = company([...quarter(108, 100), event('2.01', '2026-11-07', 'All Acme plc Shares were acquired by Acme Corporation, and each holder received one share for one.')]);
+  assert.ok(![...own.changes, ...own.more].some((f) => f.kind === 'deal'));
+  const sold = company([...quarter(103, 100), event('2.01', '2026-11-07', 'On November 7, 2026, the Company completed the sale to Birch Corp of the rights to the Lakes business in Canada.')]);
+  assert.doesNotMatch(text(sold), /timetable|have to be separated|sites and suppliers will be kept/);
+});
+
+const quarter = (sales: number, prior: number, profit = 20, before = 19): EvidenceItem[] => [amountOf('sales', sales * 1e6, prior * 1e6), amountOf('operating_profit', profit * 1e6, before * 1e6)];
+const planned = (...said: Array<[Said['about'], string]>): EvidenceItem => ({ ...event('2.05', '2026-10-01', 'The Company approved a restructuring plan.'), said: said.map(([about, text]) => ({ about, text })) });
+
+test('a signed merger leads, and says it is not done', () => {
+  const quote = 'On July 18, 2026, Acme, Inc. entered into an Agreement and Plan of Merger by and among the Company, Birch Energy, Inc., a Delaware corporation, and Cedar Merger Sub, LLC.';
+  const b = company([...quarter(124, 100), event('1.01', '2026-07-20', quote)]);
+  assert.equal(b.headline, 'Acme signed a merger agreement, and its revenue grew 24% last quarter');
+  assert.match(b.summary, /^It reported the merger agreement on July 20, 2026\./);
+  assert.equal(b.changes[0].quote, quote);
+  assert.equal(b.changes[0].detail, null, 'the names stand in its sentence');
+  assert.match(b.sure!.unknown, /not a completed one/);
+});
+
+test('a loss of a quarter of sales outweighs a small plan', () => {
+  const b = company([...quarter(64.5, 70.2, -93, -98), planned(['plan_cost', 'Charges of approximately $1.4 million.'])]);
+  assert.equal(b.headline, 'Acme made an operating loss of $93M last quarter, and its revenue fell 8.1%');
+  assert.ok(b.changes.some((f) => f.kind === 'restructuring'));
+});
+
+test('growth that fell when a part was sold is told as the sale, not as a slower pace', () => {
+  const r = (items: EvidenceItem[]) => buildBrief(change(records.stripe, (x) => { x.entity.name = 'Acme'; x.entity.cik = '1'; x.evidence = items; x.raw_signals = []; x.created_at = new Date(NOW).toISOString();
+    x.series = [{ ...(records.nike.series[0] ?? {}), signal_type: 'revenue_growth', points: [11, 11, 12, 12, 12].map((value, i) => ({ value, ts: `${['2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30'][i]}T00:00:00Z` })) }] as typeof x.series;
+    x.sources = x.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'success' } : s)) as typeof x.sources; }));
+  const sale = event('2.01', '2026-08-07', 'On August 7, 2026, the Company completed the sale to Birch Corp of the rights to the Lakes business in the PRC.');
+  assert.match(r(quarter(103.8, 100)).headline, /slowed/);
+  const sold = r([...quarter(103.8, 100), sale]);
+  assert.doesNotMatch(text(sold), /slow/);
+  assert.match(sold.summary, /^It completed a deal by August 7, 2026\. Growth before and after that day does not compare\./);
+});
+
+test('after newer results the last full report stays as dated cards', () => {
+  const parts = { by: 'segment' as const, period: 'quarter' as const, end: '2026-08-31', currency: 'USD', total: 91e6, before: 100e6, list: [{ name: 'West', value: 40e6, prior: 52e6 }, { name: 'East', value: 51e6, prior: 48e6 }] };
+  const on = { end: '2026-08-31' };
+  const b = company([release(-18, []), { ...amountOf('sales', 91e6, 100e6, on), published_at: '2026-10-02', parts }, { ...amountOf('pretax_profit', 4e6, 8e6, on), published_at: '2026-10-02' }]);
+  assert.match(b.headline, /fell 18%|fall 18%/);
+  assert.match(text(b), /Where sales moved in the quarter to August 2026/);
+  assert.match(text(b), /Profit before tax fell 50% in the quarter to Aug/);
+});
+
+test('a company Wikipedia describes in the past is not on the list, and Wikipedia did answer', () => {
+  const b = buildBrief(change(records.stripe, (r) => { r.entity.cik = null; r.entity.description = 'Acme Media, Inc. was an American media company.'; r.evidence = []; r.sources = r.sources.map((x) => (x.source === 'WIKIMEDIA' ? { ...x, status: 'failed' } : x)) as typeof r.sources; }));
+  assert.match(b.headline, /is not on the SEC’s list of listed companies today$/);
+  assert.doesNotMatch(b.summary, /did not answer/);
+});
+
+// ---------- What 216 real briefs taught ----------
+test('the parties of a merger are left to its own sentence, and no sentence says who buys', () => {
+  const withs = [['On August 6, 2026, Acme, Inc., a Delaware corporation, entered into an Agreement and Plan of Merger among Parent, Cedar Speedway, Inc., a Delaware corporation and a wholly owned direct Subsidiary of Parent, and Birch Energy, Inc.', 'Birch Energy'],
+    ['On August 6, 2026, Acme, Inc., a Utah corporation, Cedar Corp., a direct wholly owned subsidiary of Acme, and Birch Energy, Inc., a Virginia corporation, entered into an Agreement and Plan of Merger.', 'Birch Energy'],
+    ['On August 6, 2026, Acme, Inc. entered into an Agreement and Plan of Merger with Birch Energy, Inc. (Birch), Cedar Corp., a wholly owned subsidiary of Birch Energy, and Dale LLC, as the representative of the Sellers.', 'Birch Energy'],
+    ['On August 6, 2026, Acme, Inc. entered into an Agreement and Plan of Merger with Cedar Corp., a wholly owned subsidiary of the Company.', '']];
+  for (const [quote, other] of withs) for (const goal of ['sell', 'buy', 'join', 'general'] as const) {
+    const b = company([...quarter(110, 100, 12, 20), event('1.01', '2026-08-07', quote)], goal);
+    assert.equal(b.headline, 'Acme signed a merger agreement, and its revenue grew 10% last quarter');
+    assert.match(b.summary, /^It reported the merger agreement on August 7, 2026\. Operating profit fell 40%/);
+    const card = b.changes.find((f) => f.kind === 'signed')!;
+    assert.equal(card.quote, quote);
+    assert.ok(!other || !text(b).includes(other), text(b));
+    assert.doesNotMatch(text(b), /shareholders|before it is done|wait for the merger|buys|bought|combined/);
+  }
+});
+
+test('an old agreement is a dated card and not the news', () => {
+  const b = company([...quarter(110, 100), event('1.01', '2026-03-02', 'Acme, Inc. entered into an Agreement and Plan of Merger with Birch Energy, Inc.')]);
+  assert.doesNotMatch(b.headline, /merger/);
+  assert.ok([...b.changes, ...b.more].some((f) => f.kind === 'signed' && f.published === '2026-03-02'));
+});
+
+test('the office is read from a list of offices, and a name only next to its verb and office', () => {
+  const read = (quote: string) => { const r = reading(quote); return [r.kind, r.sure?.name ?? null]; };
+  assert.deepEqual(read('The Board and Ann Poe, the Company’s Chair, Chief Executive Officer and President, have agreed that Ms. Poe will retire from the Company.'), ['ceo', null]);
+  assert.deepEqual(read('John Doe will resign as Chief Executive Officer on December 31, 2026, and Jane Roe, who currently serves as President of the Company, has been appointed CEO of the Company, effective January 1, 2027.'), ['ceo', null], 'two people in one sentence');
+  assert.deepEqual(read('Following the appointment of Jane Roe as the President and Chief Executive Officer of Acme, the Committee approved an award of stock units.'), ['ceo', 'Jane Roe']);
+  assert.equal(read('Ann Poe, Chief Executive Officer, announced that Mr. Doe will retire from the Company.')[1], null, 'who announces it goes nowhere');
+});
+
+test('a near match on the list is asked for, and nothing says that there is none', () => {
+  const near = (maybe?: string) => buildBrief(change(records.stripe, (r) => { r.entity.maybe = maybe; }));
+  assert.equal(near('Stripe Foods').headline, 'Did you mean Stripe Foods?');
+  assert.doesNotMatch(`${near('Stripe Foods').summary} ${near('Stripe Foods').gap}`, /private|foreign|none|Nothing|Did you mean/);
+  assert.match(near().summary, /bought by another company/);
+});
+
+test('a filing that reports no quarter does not move the day of the next results', () => {
+  const next = (...dates: string[]) => company([...quarter(110, 100), release(10, [], dates)]).signs[0].text;
+  assert.match(next('2026-12-17', '2026-11-04', '2026-08-06', '2026-04-29', '2026-02-04'), /around February 3/);
+  assert.match(next('2026-11-04', '2026-08-06', '2026-04-29', '2026-02-04', '2025-11-05'), /around February 3/);
+});
+
+test('which office a filing speaks of, and when a name is certain', () => {
+  const read = (quote: string, ...own: string[]) => { const r = readLeadership(quote, own.length ? own : ['Acme', 'Acme, Inc.']); return [r.kind, r.sure && [r.sure.name, r.sure.does, r.sure.date]]; };
+  const cases: Array<[string, unknown[]]> = [
+    ['The Board elected Jane Doe as President and Chief Executive Officer of the Company, effective January 1, 2027.', ['ceo', ['Jane Doe', 'comes', '2027-01-01']]],
+    ['John J. Roe resigned as Chief Financial Officer, effective December 5, 2026.', ['cfo', ['John J. Roe', 'goes', '2026-12-05']]],
+    ['Jane Doe was appointed interim Chief Executive Officer.', ['ceo', null]],
+    ['Mr. Roe, the Company’s Chief Executive Officer, is taking a temporary medical leave of absence.', ['ceo', null]],
+    ['Jane Doe will join as Executive Vice President and Chief Financial Officer of The Acme Corporation.', ['cfo', null]],
+    ['The Company appointed Jane Doe, President and Chief Executive Officer of Waters Corporation, as a director.', ['board', null]],
+    ['Jane Doe was appointed Chief Executive Officer, Birch Division.', ['executive', null]],
+    ['The Committee approved a stock option award to the Chief Executive Officer, John Roe.', ['pay', null]],
+    ['John Roe will move to the role of Senior Advisor to the Chief Executive Officer.', ['executive', null]],
+  ];
+  for (const [quote, wanted] of cases) assert.deepEqual(read(quote), wanted, quote);
+  assert.equal(read('Jane Doe becomes Chief Executive Officer of The Wendy’s Company.', "Wendy's Co")[0], 'ceo', 'both ways to write an apostrophe');
 });

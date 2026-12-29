@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { SOURCES } from '@/lib/catalog/sources';
-import { shorten } from '@/lib/agents/filing-text';
 import { buildBrief, type Fact, MOST_NAMES, shownFacts } from '@/lib/readout/brief';
 import { type Goal, GOALS } from '@/lib/readout/brief-copy';
 import { briefToMarkdown } from '@/lib/readout/markdown';
@@ -18,17 +17,12 @@ function Change({ fact, topic, fresh }: { fact: Fact; topic: boolean; fresh: boo
       <h3>{fact.title}</h3>
       {fact.detail && <p>{fact.detail}</p>}
       {fact.names && <Names fact={fact} />}
-      {fact.quote && !fact.title.includes(fact.quote) && <Quote text={fact.quote} />}
+      {fact.quote && !fact.title.includes(fact.quote) && <blockquote>“{fact.quote}”</blockquote>}
       {fact.soWhat && <p className="so">{fact.soWhat}</p>}
       <Source label={fact.source} url={fact.url} date={fact.published} />
       {fact.also?.map((s) => <Source key={s.url} label={s.label} url={s.url} />)}
     </li>
   );
-}
-/** Long ones are cut on screen, at the end of a clause where there is one. Paper gets all of it. */
-function Quote({ text }: { text: string }) {
-  const cut = text.length > 300 ? /^.{120,280}[,;:](?=\s)/.exec(text)?.[0].replace(/[,;:]$/, '…') ?? shorten(text, 280) : null;
-  return <blockquote>{cut ? <><span className="no-print">“{cut}”</span><span className="print-only">“{text}”</span></> : `“${text}”`}</blockquote>;
 }
 /** Who or what is behind a count, so it can be followed up. */
 function Names({ fact }: { fact: Fact }) {
@@ -68,7 +62,9 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   const newsLeads = brief.changes.length === 0;
   const live = record.evidence_mode === 'live';
   const cards = shownFacts(brief);
-  const rest = [...cards.slice(SHOWN), ...brief.web.slice(SHOWN)];
+  // Every filing on a top office has its card, also where that makes four of them.
+  const most = topic || brief.study === 'leads' ? SHOWN : cards.length;
+  const rest = [...cards.slice(most), ...brief.web.slice(SHOWN)];
   const more = brief.more.filter((f) => f.points > 0);
   async function copy() {
     try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record, GOALS[goal])); setCopied('yes'); } catch { setCopied('failed'); }
@@ -112,6 +108,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         <h1>{brief.headline}</h1>
         <p className="lede">{brief.summary}</p>
         {brief.gap && <p className="note">{brief.gap}</p>}
+        {brief.maybe && live && <p className="note no-print"><button type="button" className="lnk" onClick={() => onSearch(brief.maybe!)}>Look up {brief.maybe}</button></p>}
       </header>
       {brief.exhibit && <ExhibitChart x={brief.exhibit} />}</div>
 
@@ -143,7 +140,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
       {newsLeads ? !brief.person && <News news={news} brief={brief} link={live} lead /> : (
         <section className="changes" aria-labelledby="changed">
           <h2 id="changed">Why we say this</h2>
-          <ol data-n={Math.min(SHOWN, cards.length)}>{cards.slice(0, SHOWN).map((f) => <Change key={f.id} fact={f} topic={topic} fresh={before !== null && before.asked.has(f.by) && !before.seen.has(sameFact(f))} />)}</ol>
+          <ol data-n={Math.min(most, cards.length)}>{cards.slice(0, most).map((f) => <Change key={f.id} fact={f} topic={topic} fresh={before !== null && before.asked.has(f.by) && !before.seen.has(sameFact(f))} />)}</ol>
         </section>
       )}
 
