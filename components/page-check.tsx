@@ -47,6 +47,6 @@ export function CheckNote({ check }: { check: PageCheck }) {
   );
   return (
     <p className="note" role="status">{CHECK_WORDS[check.state]}
-      {check.state === 'unchecked' && <> <button type="button" className="lnk no-print" onClick={check.again}>Try again</button></>}</p>
+      {check.state === 'unchecked' && <> <button type="button" className="lnk no-print" onClick={check.again}>Check it again</button></>}</p>
   );
 }

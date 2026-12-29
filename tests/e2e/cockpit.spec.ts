@@ -353,5 +353,5 @@ test('what the check finds wrong stands above the headline and goes with a copy'
 test('a page that was not checked says so', async ({ page }) => {
   await openLive(page, null);
   await expect(page.locator('.head')).toContainText('This page was not checked for mistakes.');
-  await expect(page.locator('.head').getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.locator('.head').getByRole('button', { name: 'Check it again' })).toBeVisible();
 });
