@@ -3,7 +3,7 @@ import type { FactKind } from './brief-copy';
 import { chartOf } from './exhibit';
 import { partsLine } from './explain';
 import { REASON } from '@/lib/agents/release-text';
-import { ahead, behind, beside, falls, heavyLoss, type Known, lowest, mover, ordersMoved, type Result, samePeriod, splitFits, unlike } from './known';
+import { ahead, behind, beside, falls, heavyLoss, type Known, lowest, mover, ordersMoved, quietSeason, type Result, samePeriod, splitFits, unlike } from './known';
 import { DAY, grew, list, money, moneyPair, monthYear, pct, possessive, rise, share, wordCount } from './words';
 
 /**
@@ -127,6 +127,7 @@ const weekLine = (k: Known): string | null => {
   return `This quarter had ${k.days[0]} days, against ${k.days[1]} a year earlier.${per === null ? '' : ` Per day, revenue ${grew(per)}.`}`;
 };
 export const slowLine = (k: Known): string | null => (k.slowing && !unlike(k) ? `Growth slowed to ${pct(k.sales!.change)}, from ${pct(k.slowing.from)} ${k.slowing.when}.` : null);
+const seasonLine = (k: Known): string | null => (quietSeason(k) ? `This is a quiet quarter for it: revenue was ${money(k.sales!.value!, k.sales!.currency)}, against ${money(k.sales!.peak!, k.sales!.currency)} in its biggest of the last four. It lost money a year earlier too.` : null);
 export const oddLine = (k: Known): string | null => (k.oddYearAgo ? 'A year ago it made an unusual loss, so take this comparison with care.' : null);
 const lowLine = (k: Known) => { const n = lowest(k); return n === null ? null : `Growth of ${pct(k.sales!.change)} is the lowest of the last ${n} quarters.`; };
 /** The run of falls up to now, as a count. */
@@ -139,7 +140,7 @@ const fieldLine = (k: Known) => (k.peers && (behind(k) || ahead(k)) ? `The middl
 /** What has to be known before the figures are used comes first, then as many figures as fit. */
 function readingOf(id: Diagnosis, k: Known, title: string, facts: Fact[]): string {
   const [s, p, n] = [k.sales, k.profit, k.net];
-  const first = [...peopleLines(k), k.merger && `It reported the merger agreement on ${longDay(k.merger.date)}.`, k.plan && `It reported ${id === 'plan' ? 'the' : 'a restructuring'} plan on ${longDay(k.plan)}.`, (s || p) && dealLine(k), s && jumpLine(k), oddLine(k), s && title.includes('results release') ? null : ratesLine(k), weekLine(k)].filter((t): t is string => !!t);
+  const first = [...peopleLines(k), k.merger && `It reported the merger agreement on ${longDay(k.merger.date)}.`, k.plan && `It reported ${id === 'plan' ? 'the' : 'a restructuring'} plan on ${longDay(k.plan)}.`, (s || p) && dealLine(k), s && jumpLine(k), seasonLine(k), oddLine(k), s && title.includes('results release') ? null : ratesLine(k), weekLine(k)].filter((t): t is string => !!t);
   const apart = beside(p, n);
   const told = (r: Result) => title.includes(shortResult(r)) || title.includes(lossOf(r));
   const amount = s?.value && s.prior ? `Revenue was ${moneyPair(s.value, s.prior, s.currency)[0]}, against ${moneyPair(s.value, s.prior, s.currency)[1]} a year earlier.` : null;

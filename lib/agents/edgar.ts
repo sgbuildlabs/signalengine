@@ -803,6 +803,8 @@ export const edgar: Agent = async (ctx) => {
     const figure = amounts[0].figure!;
     if (SALES_TAGS.some((tag) => wasRestated(factsOf(tag), sales!.end))) figure.restated = true;
     withReport(amounts[0], inReport);
+    const year = revenue.filter((q) => { const back = days(q.end, sales!.end); return back >= 0 && back < 340; });
+    if (year.length === 4) figure.peak = Math.max(...year.map((q) => q.value));
 
     const own = alongside(pairOfQuarters(income));
     const net = alongside(pairOfQuarters(quartersOf(['NetIncomeLoss'])));

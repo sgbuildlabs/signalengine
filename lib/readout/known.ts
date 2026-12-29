@@ -14,7 +14,7 @@ export interface Known {
   name: string;
   /** What it belongs to, for a division. */
   parent: string | null;
-  sales: { change: number; when: string; date: string | null; end: string | null; value: number | null; prior: number | null; currency: string; /** Growth a year ago, unless the company was built differently then. */ yearAgo: number | null; /** Growth in the quarter before. */ before: number | null; period: 'quarter' | 'year' } | null;
+  sales: { change: number; when: string; date: string | null; end: string | null; value: number | null; peak: number | null; prior: number | null; currency: string; /** Growth a year ago, unless the company was built differently then. */ yearAgo: number | null; /** Growth in the quarter before. */ before: number | null; period: 'quarter' | 'year' } | null;
   /** By quarter, the newest last. */
   history: { growth: HistoryPoint[]; margin: HistoryPoint[] };
   /** Growth is below the quarters before it and well below this earlier one. */
@@ -76,6 +76,8 @@ const pointsOf = (r: RunRecord, type: string): HistoryPoint[] => {
 };
 const about = (points: HistoryPoint[], end: string, days: number, slack: number) => points.find((p) => Math.abs(daysBetween(end, p.ts) - days) <= slack);
 
+/** A plan older than this is often done, so it is a dated card and not the news. */
+export const PLAN_DAYS = 120;
 /** Five quarters: a purchase stays in the comparison with a year ago for four, and the results come out later. */
 const DEAL_DAYS = 460;
 export const isDeal = (e: EvidenceItem, name: string, now: number) => e.event === '2.01' && !!e.published_at && !withinItself(e.quote ?? '', name) && (now - Date.parse(e.published_at)) / DAY <= DEAL_DAYS;
@@ -211,7 +213,7 @@ export function learn(record: RunRecord, name: string, facts: Fact[], now: numbe
   const stated = !fresh && !loose && told && change !== null && Math.abs(told.change - change) > 0.3 && change.toFixed(told.decimals) !== told.change.toFixed(told.decimals) ? told.change : null;
   return {
     name, parent: r.entity.parent ?? null,
-    sales: change === null ? null : { change, when: sales!.when ?? 'last quarter', date: sales!.date, end, value: f?.value ?? null, prior: f?.prior ?? null, currency: f?.currency ?? 'USD', yearAgo, before: restated ? null : before, period: f?.period ?? 'quarter' },
+    sales: change === null ? null : { change, when: sales!.when ?? 'last quarter', date: sales!.date, end, value: f?.value ?? null, peak: f?.peak ?? null, prior: f?.prior ?? null, currency: f?.currency ?? 'USD', yearAgo, before: restated ? null : before, period: f?.period ?? 'quarter' },
     history: { growth, margin }, slowing: sales?.slowing ?? null, profit: above, net, collapsed, total: change === null && f?.value && f.end ? { value: f.value, currency: f.currency, end: f.end } : null, period: f?.period ?? 'quarter',
     oddYearAgo: !!sales?.unusual || ((yearAgo ?? 0) <= -10 && !!lossThen[1] && lossThen[1].value < 0 && lossThen.every((p) => !p || p === lossThen[1] || p.value > 0)),
     margins, kept: collapsed ? null : points <= -1 ? 'less' : points >= 1 ? 'more' : null,
@@ -223,7 +225,7 @@ export function learn(record: RunRecord, name: string, facts: Fact[], now: numbe
     rivals: field?.value != null && change !== null && Math.abs(field.value - change) < 1.5 ? { own: Math.abs(field.value - change) <= 0.1 ? change : field.value, list: (field.names ?? []).flatMap((n) => (typeof n.value === 'number' ? [{ name: n.name, value: n.value }] : [])) } : null,
     compared: field?.value != null ? { own: field.value, until: field.until ?? null } : null,
     boss: certain, people, merger: signed ? { date: signed.date!, amended: /\bamended and restated\b/i.test(signed.quote ?? '') } : null,
-    plan: facts.find((x) => x.kind === 'restructuring')?.date ?? null, due: dueOf(r, now),
+    plan: facts.find((x) => x.kind === 'restructuring' && (now - Date.parse(x.date!)) / DAY <= PLAN_DAYS)?.date ?? null, due: dueOf(r, now),
     forecast: covered && !!release?.said?.some((s) => s.about === 'outlook' && salesForecast(s.text, own)), publicMove: publicMoney?.move ?? null,
   };
 }
@@ -259,7 +261,9 @@ export const lowest = (k: Known): number | null => { const all = pace(k); const 
 /** Revenue under contract, when it is worth a quarter of the sales and moved by a tenth. Orders of a company put together differently a year ago are no comparison. */
 export const ordersMoved = (k: Known) => !!k.backlog && !k.restated && !unlike(k) && !!k.sales?.value && k.backlog.value >= k.sales.value / (k.sales.period === 'year' ? 4 : 1) && Math.abs(k.backlog.change) >= 10;
 /** It lost at least a quarter of what it sold. */
-export const heavyLoss = (k: Known) => !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
+/** It loses money now, as a year ago, in a quarter with less than half the sales of its biggest. That is a season, not yet trouble. */
+export const quietSeason = (k: Known) => !!k.profit && k.profit.value < 0 && k.profit.prior < 0 && !!k.sales?.value && !!k.sales.peak && k.sales.value < k.sales.peak / 2;
+export const heavyLoss = (k: Known) => !quietSeason(k) && !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
 /** How the result after everything stands to the profit above it: a loss under a profit, a move the other way, or a profit that moved by a quarter more money. Percentages of a small profit prove nothing. */
 export function beside(above: { value: number; prior: number } | null, net: { value: number; prior: number } | null): 'loss' | 'against' | 'further' | null {
   if (!above || !net) return null;

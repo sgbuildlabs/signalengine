@@ -136,6 +136,8 @@ export interface Figure {
   gain?: { label: string; value: number };
   /** How many days each period has, when they differ by five or more: a 14-week quarter against one of 13. */
   days?: [now: number, prior: number];
+  /** Sales only: the biggest of the last four quarters. A quarter far below it is a quiet season. */
+  peak?: number;
   /** The figure of a year ago was changed since, so older growth rates belong to a differently built company. */
   restated?: boolean;
 }

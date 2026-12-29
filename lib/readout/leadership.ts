@@ -31,7 +31,9 @@ function reads(said: string, own: Array<string | undefined>) {
   // "Its chief executive, John Roe" is a person, "as chief executive, Lakes Division" is a part.
   const elsewhere = new RegExp(String.raw`(?<!\b(?:[Ii]ts|[Tt]he|[Oo]ur|Company[’']s) (?:[\p{L},]+ ){0,4}?(?=(?:${written(CEO)}|${written(CFO)}),))(?:${written(CEO)}|${written(CFO)})(?: (?:of|at|for) |(?:\s?[—–]\s?|, )(?![^,;.]{0,60}\b(?:will|has|was|resigned|informed|notified)\b))(?:[Tt]he )?(?!(?:[Tt]he )?(?:${mine})(?![\p{L}\d])(?! (?:${region})\b)|Company|Corporation|Firm|Registrant|Executive|Senior|President|Chair|Chief|Vice|Inc|a member|Global Chair|Mr|Ms|Dr|and\b|effective)(?:\p{Lu}[\p{L}\d&.’'-]*)`, 'gu');
   const division = /\bas (?:the |its )?(?:\p{Lu}\p{L}+ ){1,3}(?:CEO|CFO)\b/gu;
-  const text = said.replace(BESIDE, ' ').replace(elsewhere, ' ').replace(division, (t) => (/\b(?:Interim|Acting|President|Vice|Company|New)\b/.test(t) ? t : ' '));
+  // "Chief Executive Officer, Americas", "CEO Europe": one region's head.
+  const ofRegion = new RegExp(String.raw`(?:${written(CEO)}|${written(CFO)}),? (?:of )?(?:the )?(?:${['Americas', 'EMEA', 'APAC', 'Europe', 'Asia(?: Pacific)?', 'North America', 'Latin America', 'International'].filter((w) => !own.some((n) => n?.includes(w.split('(')[0]))).join('|') || '$^'})\b`, 'g');
+  const text = said.replace(BESIDE, ' ').replace(ofRegion, ' ').replace(elsewhere, ' ').replace(division, (t) => (/\b(?:Interim|Acting|President|Vice|Company|New)\b/.test(t) ? t : ' '));
   const has = (office: string) => new RegExp(office, 'i').test(text.replace(/\b(?:deputy|former|retired) (?:(?:president|chair\w*) and )?(?:chief|C[EF]O)/gi, ' '));
   const clause = (office: string): Leadership['sure'] => {
     if (/\b(?:interim|acting|deputy|if|subject to|designate|leave of absence|medical leave)\b/i.test(said)) return null;

@@ -218,6 +218,8 @@ test('EDGAR: three signals, native periods, links to filings', async () => {
     ['revenue_growth', 'operating_margin', 'rd_intensity', 'overhead_ratio', 'restructuring_cost', 'debt_level', 'cash_level'], ['material_events'], ['revenue_growth'], ['operating_margin']]);
   const sales = r.evidence.find((e) => e.figure?.kind === 'sales')!.figure!;
   assert.ok(Math.abs(sales.change! - by.revenue_growth.raw_value) < 1e-9 && sales.end === '2026-03-31' && sales.period === 'quarter');
+  // The biggest of the last four quarters, which here is the newest.
+  assert.equal(sales.peak, sales.value);
   assert.ok(calls.every((c) => (c.init.headers as Record<string, string>)['User-Agent'].startsWith('test-agent')));
 });
 

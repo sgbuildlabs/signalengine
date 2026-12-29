@@ -81,11 +81,13 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
   // Without the $ sign, letters that only a small company trades under are more likely another organisation's initials.
   if (ticker && !NOT_THE_TICKER.has(typed) && rows.indexOf(ticker) < LARGE_COMPANY_RANK) return toCompany(ticker, true);
   const partial = distinct(named);
+  // "J.B. Hunt" is registered as "HUNT J B", "VF" as "V F" and "Gaming and Leisure" with an ampersand. So is
+  // "T. Rowe Price", as "PRICE T ROWE GROUP", while its funds start with the name as typed.
+  const key = spelling(typed);
+  const same = key.length > 1 && (partial.length === 0 || wanted.length > 1)
+    ? distinct(rows.map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => r.rank < LARGE_COMPANY_RANK && spelling(r.row.title) === key && !contradicts(typed, r.row.title))) : [];
+  if (same.length === 1) return { ...toCompany(firstShareClass(rows, same[0].row)), title: typed };
   if (partial.length === 0) {
-    // "J.B. Hunt" is registered as "HUNT J B", "VF" as "V F" and "Gaming and Leisure" with an ampersand.
-    const key = spelling(typed);
-    const same = distinct(rows.map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => r.rank < LARGE_COMPANY_RANK && spelling(r.row.title) === key && !contradicts(typed, r.row.title)));
-    if (key.length > 1 && same.length === 1) return { ...toCompany(firstShareClass(rows, same[0].row)), title: typed };
     // "Exxon Mobil" is registered as "ExxonMobil".
     const letters = joined(typed);
     const run = letters.length < 6 ? [] : distinct(rows.slice(0, LARGE_COMPANY_RANK).map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => joined(r.row.title) === letters && !contradicts(typed, r.row.title)));

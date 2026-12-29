@@ -35,9 +35,12 @@ export function adds(sentence: string, own: string[]): boolean {
   const rest = own.map((n) => coreName(n)).filter(Boolean).reduce((s, n) => s.replace(new RegExp(escaped(n), 'gi'), ' '), sentence);
   return rest.split(/[\s,:;.()/’'–—-]+/).some((w) => /\p{L}/u.test(w) && !/\d/.test(w) && !SAME.test(w));
 }
+// "Revenues increased, to cover expected increases in cost" looks back.
+export const looksBack = (t: string) => /\b(?:above|below|exceed\w*|beat|surpass\w*)\b[^.]{0,60}\b(?:guidance|outlook|forecast)\b/i.test(t) && !/\b(?:expects?|anticipates?|will)\b/i.test(t) || /\b(?:increased|decreased|grew|declined|rose|fell)\b/i.test(t) && !/\b(?:expects?|anticipates?|will|forecasts?|guidance|outlook|projects?|raises?|raising|reaffirm\w*|estimates?|targets?|(?:is|are|be|now) expect\w+)\b/i.test(t);
 /** A forecast for all sales: nothing stands before them but the period and the word for expecting, and a figure follows. */
 const AHEAD = /\b(?:expect\w*|now|to|be|forecast\w*|anticipat\w*|continu\w*|project\w*|guid\w*|outlook|rais\w*|(?:re)?affirm\w*|maintain\w*|updat\w*|estimat\w*|currently|management|that|is|are|range|full|FXN)\b/gi;
 export function salesForecast(sentence: string, own: string[]): boolean {
+  if (looksBack(sentence)) return false;
   const after = afterTotal(sentence.replace(AHEAD, ' ').trim(), own);
   return after !== null && /\$\s?\d|\d\s?(?:%|percent)/.test(after) && !/^[^$%]{0,120}\b(?:margin|income|expenses?|costs?|EBITDA|earnings|EPS|cash flow|segment|organic|comparable|percent(?:age)? of)\b/i.test(sentence);
 }

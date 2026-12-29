@@ -7,12 +7,12 @@ import { nameTokens } from '@/lib/agents/text';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
 import { DAY, day, grew, midSentence, money, list, moneyPair, monthYear, pct, possessive, rise, share, signed, wordCount } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
-import { beside, coherent, dealIn, even, isDeal, jumpIn, learn, newestResults, samePeriod as sameQuarter } from './known';
+import { beside, coherent, dealIn, even, isDeal, jumpIn, learn, newestResults, PLAN_DAYS, samePeriod as sameQuarter } from './known';
 import { pointOf, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
 import { partsLine } from './explain';
 import { leadershipKind, type Leadership, readLeadership } from './leadership';
-import { isWhole, leans, plain, type Told, untitled } from './quotes';
+import { isWhole, leans, looksBack, plain, type Told, untitled } from './quotes';
 import { recordFacts } from './records';
 import { type Step, stepsFor } from './steps';
 import { topicPoint } from './topic';
@@ -222,6 +222,14 @@ function lateDetail(r: RunRecord, e: EvidenceItem): { filed: boolean; detail: st
   const which = /annual/i.test(e.title) ? 'annual' : /quarterly/i.test(e.title) ? 'quarterly' : null;
   return { filed: !!report, detail: `It told the SEC that its ${which ? `${which} report` : 'report'} would be late.${report ? ` A report followed on ${day(report.published_at!)}.` : ''}` };
 }
+const SPLIT_DONE = /\bcompleted\b[^.]{0,80}\b(?:separation|spin-?off)\b/i;
+const SPLIT_AHEAD = /\b(?:(?:upon|following|prior to) (?:the )?completion of the (?:proposed |planned )?(?:Separation|Spin-?Off)|(?:proposed|planned) (?:separation|spin-?off) of)\b/i;
+/** A split that is still ahead is often told only inside a filing about something else. */
+function splitAhead(r: RunRecord, name: string, now: number): Fact[] {
+  const e = r.evidence.filter((x) => x.source === 'EDGAR' && x.published_at && (now - Date.parse(x.published_at)) / DAY <= EVENT_DAYS && SPLIT_AHEAD.test(x.quote ?? '')).sort((a, b) => b.published_at!.localeCompare(a.published_at!))[0];
+  if (!e || r.evidence.some((x) => SPLIT_DONE.test(x.quote ?? ''))) return [];
+  return [{ id: 'split', kind: 'deal', points: 6, tone: 'ask', title: `A filing speaks of a separation ahead`, detail: null, quote: untitled(plain(e.quote!)), soWhat: null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, lead: `${name} has a separation ahead`, follow: 'it has a separation ahead' }];
+}
 function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
   return r.evidence.flatMap((e): Fact[] => {
     if (!e.event || NOT_EVENTS.has(e.event) || !e.published_at) return [];
@@ -231,17 +239,18 @@ function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
     const base = kind && EVENTS[kind]?.(name);
     if (!base || (kind === 'deal' ? !isDeal(e, name, now) : age > (kind === 'signed' ? 365 : post ? 183 : EVENT_DAYS))) return [];
     const late = kind === 'late' ? lateDetail(r, e) : null;
-    const faded = FADES.has(kind) && age > LEADS_FOR;
+    const faded = (FADES.has(kind) && age > LEADS_FOR) || (kind === 'restructuring' && age > PLAN_DAYS);
     const month = ` in ${monthYear(e.published_at)}`;
     const office = kind === 'ceo' ? 'chief executive' : 'finance chief';
     const told = post?.sure && (kind === 'ceo' || kind === 'cfo') ? { title: post.sure.does === 'comes' ? `${post.sure.name} is named ${office}` : `${post.sure.name} leaves as ${office}` } : faded ? { title: `${base.title}${month}`, lead: `${base.lead}${month}`, follow: `${base.follow}${month}` } : null;
     // The sentence that stands on its own comes first. Only a top office and a plan are told by one that does not.
     const all = [e.said?.find((x) => x.about === 'plan_what')?.text, e.quote].flatMap((t) => (t ? [untitled(plain(t))] : []));
     const sentence = all.find((t) => !leans(t)) ?? (['ceo', 'cfo', 'restructuring'].includes(kind) ? all[0] : undefined) ?? null;
+    const split = kind === 'deal' && SPLIT_DONE.test(sentence ?? '') ? { title: 'Split off part of the business', lead: `${name} split off part of its business`, follow: 'it split off part of its business' } : null;
     // "It completed the Transaction" names nothing.
     const quote = kind === 'deal' && wordCount(sentence ?? '') < 12 ? null : sentence;
     const points = late?.filed ? 3 : faded ? (kind === 'cyber' ? 6 : 4) : base.points <= 1 ? base.points : base.points + (kind === 'deal' || kind === 'signed' ? (age > EVENT_DAYS ? -3 : 0) : age <= 30 ? 1 : age > 90 && !late && !post ? -2 : 0);
-    return [{ id: e.id, kind, ...base, ...told, points, quote, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, ...(post && { post }),
+    return [{ id: e.id, kind, ...base, ...told, ...split, points, quote, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, ...(post && { post }),
       detail: late ? late.detail : quote === null && kind === 'unread' ? 'We could not read what changed. Open the filing before you mention it.' : quote === null ? `Open the filing to see what ${kind === 'deal' ? 'the deal was' : 'it says'}.` : null }];
   });
 }
@@ -754,7 +763,7 @@ export function buildBrief(record: RunRecord, goal: Goal = 'general'): Brief {
   const topic = !isCompany(r.mission.target_type);
   const name = nameOf(r);
   const person = !!r.entity.is_person;
-  const rough = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...partsBefore(r), ...profitFact(r, name, now), ...netFact(r, name, now), ...eventFacts(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
+  const rough = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...partsBefore(r), ...profitFact(r, name, now), ...netFact(r, name, now), ...eventFacts(r, name, now), ...splitAhead(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
     .sort((a, b) => b.points - a.points || (b.date ?? '').localeCompare(a.date ?? ''));
 
   const status = (list: string[]) => r.sources.filter((s) => list.includes(s.status)).map((s) => s.source);
@@ -793,12 +802,13 @@ export function buildBrief(record: RunRecord, goal: Goal = 'general'): Brief {
   const exhibit = person || topic || point?.id === 'trouble' || point?.id === 'new_owner' ? null : exhibitOf(reader, leads ? facts : picked.some((c) => c.id === 'sales') ? [...picked, ...facts] : [], summary, !leads && picked.length < 2);
   // The chart stands for one of the cards. The next important fact takes its place.
   const room = point && !leads ? MAX_ROWS - shownFacts({ changes: picked, exhibit }).length : 0;
-  const changes = room > 0 ? [...picked, ...facts.filter((f) => f.by === 'EDGAR' && f.points >= IMPORTANT && !picked.some((c) => c.id === f.id)).slice(0, room)] : picked;
+  const missed = point && !leads ? facts.filter((f) => f.by === 'EDGAR' && f.points >= IMPORTANT && !picked.some((c) => c.id === f.id)) : [];
+  // A split or a write-down says more than where the company stands in its field.
+  const gives = missed.some((f) => ['split', 'writedown'].includes(f.id === 'split' ? f.id : f.kind)) && room <= 0 && picked.some((f) => f.kind === 'peers');
+  const changes = gives ? [...picked.filter((f) => f.kind !== 'peers'), missed.find((f) => f.id === 'split' || f.kind === 'writedown')!] : room > 0 ? [...picked, ...missed.slice(0, room)] : picked;
   const more = facts.filter((f) => !changes.some((c) => c.id === f.id)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   const steps = point && !leads ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
   const results = newestResults(r);
-  // "Revenues increased, to cover expected increases in cost" looks back.
-  const looksBack = (t: string) => /\b(?:increased|decreased|grew|declined|rose|fell)\b/i.test(t) && !/\b(?:expects?|anticipates?|will|forecasts?|guidance|outlook|projects?|raises?|raising|reaffirm\w*|estimates?|targets?|(?:is|are|be|now) expect\w+)\b/i.test(t);
   const outlookLines = (results?.said ?? []).flatMap((x) => (x.about === 'outlook' ? [plain(x.text)] : [])).filter((t) => !looksBack(t) && isWhole(t)).slice(0, 3);
 
   const page = r.entity.wikipedia_title ?? /^Wikipedia article: (.+)$/.exec(r.evidence.find((e) => e.source === 'WIKIMEDIA')?.title ?? '')?.[1];
