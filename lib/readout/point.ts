@@ -850,7 +850,7 @@ export function reasonsFor(k: Known): Array<string | null | false> {
   return [visits, ...ownWords(k), ordersMatter(k) && ordersLine(k), !visits && !reasonLine(k) && split ? `${split}.` : null];
 }
 /** Three different things: read without a reason, listed but not read, and not known which. */
-const noReason = (k: Known, /** A page about profit. It can give a reason for its sales. */ profit = false) => profitReason(k) ?? (k.release.state === 'read' ? `Its results release gives no reason ${profit ? 'for its profit ' : ''}that we could read.` : k.release.state === 'unread' && k.release.date ? `Its results came out on ${shortDay(k.release.date)}, but we could not read them.` : `We could not read a reason for ${profit ? 'its profit' : 'this'} from its filings.`);
+const noReason = (k: Known, /** A page about profit. It can give a reason for its sales. */ profit = false) => profitReason(k) ?? (!profit && k.reason && !k.reason.where ? `Its results release names “${k.reason.text}” as a reason.` : k.release.state === 'read' ? `Its results release gives no reason ${profit ? 'for its profit ' : ''}that we could read.` : k.release.state === 'unread' && k.release.date ? `Its results came out on ${shortDay(k.release.date)}, but we could not read them.` : `We could not read a reason for ${profit ? 'its profit' : 'this'} from its filings.`);
 /** `unread`: also a deal that no filing names. It says nothing beyond the day, so only a net profit that something moved has it. */
 export const dealLine = (k: Known, unread = false) => {
   const d = k.deal;

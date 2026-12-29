@@ -181,3 +181,8 @@ test('a public record from today does not make the figures newer', () => {
   const why = acme(10, [], [trials]).sure!.numbers.why;
   assert.match(why, /^from its own filings, the newest from September 2026, and from ClinicalTrials/);
 });
+
+test('a release that names a reason is never said to give none', () => {
+  const b = acme(0.02, [['sales_reason', 'The increase in revenue was driven by the acquisition of Brightline.']]);
+  assert.match(b.summary, /names “the acquisition of Brightline” as a reason/);
+});

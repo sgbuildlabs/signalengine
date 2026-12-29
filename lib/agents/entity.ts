@@ -40,7 +40,7 @@ const GIANT_RANK = 400;
 const farAhead = (rank: number, next: number) => next > rank * 4 + 400;
 /** Words that follow a company's name without being the name: "Ford Motor", "Meta Platforms", "Uber Technologies". */
 const CORPORATE = new Set(['motor', 'motors', 'platforms', 'technologies', 'technology', 'solutions', 'systems', 'international', 'global', 'worldwide', 'communications',
-  'pharmaceuticals', 'therapeutics', 'laboratories', 'industries', 'enterprises', 'brands', 'stores', 'wholesale', 'software', 'services', 'financial',
+  'pharmaceuticals', 'therapeutics', 'laboratories', 'industries', 'enterprises', 'brands', 'stores', 'wholesale', 'software', 'services', 'financial', 'restaurants', 'automotive',
   // The country it files in: "T-Mobile US".
   'us', 'usa', 'america', 'americas']);
 /** The same, for telling whether a single word can stand for the whole name. "Home" cannot stand for Home Depot. */
