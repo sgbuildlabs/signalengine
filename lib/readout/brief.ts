@@ -3,15 +3,16 @@ import { RULES } from '@/lib/catalog/rules';
 import type { EvidenceItem, Figure, HistoryPoint, RunRecord, SourceId } from '@/lib/types/contracts';
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { NO_PART } from '@/lib/agents/report-facts';
-import { escaped, nameTokens } from '@/lib/agents/text';
-import { beside, heldUp } from './claims';
+import { nameTokens } from '@/lib/agents/text';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
-import { DAY, day, grew, midSentence, money, moneyPair, monthYear, pct, possessive, rise, shortDay, signed } from './words';
+import { DAY, day, grew, midSentence, money, list, moneyPair, monthYear, pct, possessive, rise, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
-import { even, fiscalIn, learn, likesOf, planOf, pointOf, said, type Sign, type Sure } from './point';
+import { beside, dealIn, even, isDeal, jumpIn, learn, newestResults, unlike } from './known';
+import { longDay, pointOf, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
-import { dealOf, mergerWith, partsLine, withinItself } from './explain';
-import { leadershipKind, type Leadership, readLeadership, surname } from './leadership';
+import { partsLine } from './explain';
+import { leadershipKind, type Leadership, readLeadership } from './leadership';
+import { isWhole, type Told } from './quotes';
 import { recordFacts } from './records';
 import { type Step, stepsFor } from './steps';
 import { topicPoint } from './topic';
@@ -60,14 +61,8 @@ export interface Fact {
   clean?: boolean;
   /** Growth is slowing, and from what. Decided once, here, for the whole page. */
   slowing?: { from: number; when: 'a year ago' | 'the quarter before' | 'two quarters before' };
-  /** For a change at the top, from the filing's own words: made to go, gone at once, or arranged ahead. null: it does not say. */
-  how?: 'forced' | 'sudden' | 'planned' | null;
-  /** Who takes over, when the filing names one. `interim`: only for now. */
-  successor?: { name: string; interim: boolean } | null;
-  /** All that the filing proves about who comes and goes. */
+  /** Which office a leadership filing is about, and what one simple clause of it leaves no doubt of. */
   post?: Leadership;
-  /** The holder goes, and no filing we read names anybody else. */
-  open?: boolean;
   /** Growth on a year earlier, in percent, and when: "last quarter". */
   change?: number;
   when?: string;
@@ -197,135 +192,57 @@ const EVENTS: Partial<Record<FactKind, (name: string) => EventCopy>> = {
   cyber: (n) => ({ points: 8, tone: 'hard', title: 'Reported a serious cybersecurity incident', lead: `${n} reported a serious cybersecurity incident`, follow: 'it reported a serious cybersecurity incident' }),
   accounts: (n) => ({ points: 8, tone: 'hard', title: 'Said past accounts can no longer be relied on', lead: `${n} says past accounts can no longer be relied on`, follow: 'it says past accounts are unreliable' }),
   control: (n) => ({ points: 8, tone: 'ask', title: 'Control of the company changed', lead: `Control of ${n} has changed`, follow: 'control has changed' }),
-  restructuring: (n) => ({ points: 7, tone: 'hard', title: 'Announced a restructuring or closure', lead: `${n} plans to restructure or close part of its business`, follow: 'it plans cuts or closures' }),
+  restructuring: (n) => ({ points: 7, tone: 'hard', title: 'Filed a restructuring plan', lead: `${n} filed a restructuring plan`, follow: 'it filed a restructuring plan' }),
   writedown: (n) => ({ points: 7, tone: 'hard', title: 'Wrote down the value of assets', lead: `${n} wrote down the value of assets`, follow: 'it wrote down the value of assets' }),
-  deal: (n) => ({ points: 7, tone: 'ask', title: 'Completed a big purchase or sale', lead: `${n} completed a big purchase or sale`, follow: 'it completed a big deal' }),
+  deal: (n) => ({ points: 6, tone: 'ask', title: 'Completed a purchase, sale or split-off', lead: `${n} completed a purchase, sale or split-off`, follow: 'it completed a purchase, sale or split-off' }),
   signed: (n) => ({ points: 8, tone: 'ask', title: 'Signed a merger agreement', lead: `${n} signed a merger agreement`, follow: 'it signed a merger agreement' }),
-  asset_deal: (n) => ({ points: 7, tone: 'ask', title: 'Completed a big purchase or sale', lead: `${n} completed a big purchase or sale`, follow: 'it completed a big deal' }),
-  ceo: (n) => ({ points: 7, tone: 'ask', title: 'Change involving the chief executive', lead: `The chief executive role is changing at ${n}`, follow: 'the chief executive role is changing' }),
-  cfo: (n) => ({ points: 6, tone: 'ask', title: 'Change involving the finance chief', lead: `The finance chief role is changing at ${n}`, follow: 'the finance chief role is changing' }),
-  executive: (n) => ({ points: 4, tone: 'ask', title: 'Change in senior leadership', lead: `Senior leadership is changing at ${n}`, follow: 'senior leadership is changing' }),
+  ceo: (n) => ({ points: 7, tone: 'ask', title: 'A filing about its chief executive', lead: `${n} filed a notice about its chief executive`, follow: null }),
+  cfo: (n) => ({ points: 6, tone: 'ask', title: 'A filing about its finance chief', lead: `${n} filed a notice about its finance chief`, follow: null }),
+  executive: (n) => ({ points: 3, tone: 'ask', title: 'A filing about its senior leadership', lead: `${n} filed a notice about its senior leadership`, follow: null }),
   late: (n) => ({ points: 7, tone: 'hard', title: 'Could not file a report on time', lead: `${n} could not file a report on time`, follow: 'it could not file a report on time' }),
-  board: (n) => ({ points: 3, tone: 'ask', title: 'Change on the board', lead: `${n} is changing its board`, follow: null }),
+  board: () => ({ points: 2, tone: 'ask', title: 'A filing about its board', lead: null, follow: null }),
   auditor: (n) => ({ points: 3, tone: 'ask', title: 'Changed its auditor', lead: `${n} changed its auditor`, follow: null }),
-  finance_role: () => ({ points: 2, tone: 'ask', title: 'Change involving the head of accounting', lead: null, follow: null }),
+  finance_role: () => ({ points: 2, tone: 'ask', title: 'A filing about its head of accounting', lead: null, follow: null }),
   unread: () => ({ points: 1, tone: 'ask', title: 'Filing on leadership, the board or pay', lead: null, follow: null }),
-  pay: () => ({ points: 1, tone: 'ask', title: 'Decision on executive pay', lead: null, follow: null }),
+  pay: () => ({ points: 1, tone: 'ask', title: 'A filing about executive pay', lead: null, follow: null }),
 };
 export const EVENT_KINDS: Record<string, FactKind> = { '1.03': 'bankruptcy', '1.05': 'cyber', '4.02': 'accounts', '5.01': 'control', '2.05': 'restructuring', '2.06': 'writedown', '2.01': 'deal', '1.01': 'signed', '4.01': 'auditor', NT: 'late', /** Told apart by leadershipKind. */ '5.02': 'executive' };
-/** Results are read by salesFact and leavingFact. */
+/** Results are read by salesFact. */
 export const NOT_EVENTS = new Set(['2.02']);
 /** After this many days these are history, unless a new filing brings them back. */
 const LEADS_FOR = 60;
 const FADES = new Set<FactKind>(['cyber', 'accounts']);
 
-/** What a leadership filing says plainly about how somebody left. */
-function leftCopy(name: string, { kind, how, left, conduct }: Leadership): Partial<EventCopy> {
-  if (how !== 'forced' && how !== 'sudden') return {};
-  const role = kind === 'ceo' ? 'chief executive' : kind === 'cfo' ? 'finance chief' : kind === 'executive' ? 'senior leader' : null;
-  if (!role) return {};
-  const did = left === 'has died' ? left : how === 'sudden' ? 'left at once' : left === 'was dismissed' || left === 'was removed' ? left : conduct ? 'left over questions about conduct' : 'was asked to leave';
-  const at = kind === 'executive' ? `A ${role} at ${name}` : `${possessive(name)} ${role}`;
-  return { points: { ceo: 8, cfo: 7 }[kind as string] ?? 6, tone: 'hard', title: `${kind === 'executive' ? 'A' : 'The'} ${role} ${did}`, lead: `${at} ${did}`, follow: `${kind === 'executive' ? 'a' : 'its'} ${role} ${did}` };
-}
-
-/** The same form covers companies and buildings. Teams are merged only after the first kind. */
-const isBusiness = (quote = '') => /\b(?:Inc|Corp|LLC|Ltd|plc|N\.V|S\.A|GmbH|merger|business|subsidiary|outstanding (?:shares|equity|stock)|Parent)\b/i.test(quote)
-  && !/\b(?:propert(?:y|ies)|buildings?|real estate|land|acres|square feet|portfolio of)\b/i.test(quote);
-
-/** The size and the end of a plan, which matter more than its name. */
-function planDetail(p: ReturnType<typeof planOf>, now: number): string | null {
-  const end = !p.end ? null : p.over ? `It was due to be finished by ${p.end.words}.` : p.until ? `It runs to ${p.until}.` : p.end.from >= now ? `It is due to be finished by ${p.end.words}.` : `Its filing gives ${p.end.words} as the end.`;
-  return [p.cost && `${p.over ? 'The company put the cost at' : 'It costs'} ${p.cost}${p.booked ? `, booked until ${p.booked}` : ''}.`, p.savings && `It expects to save ${p.savings}.`, end].filter(Boolean).join(' ') || null;
-}
 /** A late report is no longer missing once a report came out after the notice. */
 function lateDetail(r: RunRecord, e: EvidenceItem): { filed: boolean; detail: string } {
   const report = r.evidence.filter((x) => REPORT.test(x.title) && x.published_at && x.published_at > e.published_at!).sort((a, b) => a.published_at!.localeCompare(b.published_at!))[0];
   const which = /annual/i.test(e.title) ? 'annual' : /quarterly/i.test(e.title) ? 'quarterly' : null;
-  return { filed: !!report, detail: `It told the SEC that its ${which ? `${which} report` : 'report'} would be late. ${report ? `A report followed on ${day(report.published_at!)}.` : 'We found no report since.'}` };
+  return { filed: !!report, detail: `It told the SEC that its ${which ? `${which} report` : 'report'} would be late.${report ? ` A report followed on ${day(report.published_at!)}.` : ''}` };
 }
-/** The head of a part that the company reports by itself matters more than another vice president. */
-function partLed(r: RunRecord, quote: string): string | null {
-  const own = escaped(r.entity.name);
-  const names = r.evidence.flatMap((e) => e.parts?.list ?? []).map((p) => p.name.replace(/ (?:Global )?(?:Division|Segment)$/, '')).filter((n) => (n.length > 2 || n === 'US') && !/^(?:Head office|Other|All other|Corporate)\b/i.test(n));
-  const said = quote.replace(/’/g, "'");
-  return names.find((n) => { const part = /^(?:USA?|U\.S\.|United States)$/.test(n) ? '(?:USA?|U\\.S\\.|United States)(?! \\p{Lu})' : escaped(n); return new RegExp(`(?:Chief Executive(?: Officer)?|CEO|President|Chair\\w*|[Hh]ead)(?:[\\s,—–-]|\\bof\\b|\\bthe\\b|${own})+${part}(?![\\p{L}\\d])|(?<![\\p{L}\\d])${part} (?:Chief Executive|CEO|President)`, 'u').test(said); }) ?? null;
-}
+/** "Acme, Inc., a Delaware corporation": the names in a merger agreement, as the filing gives them and without saying who is on which side. */
+const PARTY = /(?<![\p{L}\d])((?:The )?\p{Lu}[\p{L}\d&’'.-]*(?: (?:and |of )?\p{Lu}[\p{L}\d&’'-]*){0,4},? (?:Inc|Corp|Corporation|Company|LLC|Ltd|Limited|plc|L\.P|N\.V|S\.A)\b\.?)/gu;
+const partiesIn = (quote: string) => [...new Set([...quote.matchAll(PARTY)].map((m) => m[1].replace(/^(?:On|Among|And) /, '')))].slice(0, 5);
 function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
-  const facts = r.evidence.flatMap((e): Fact[] => {
+  return r.evidence.flatMap((e): Fact[] => {
     if (!e.event || NOT_EVENTS.has(e.event) || !e.published_at) return [];
-    const since = (ms: number) => (now - ms) / DAY;
-    const age = since(Date.parse(e.published_at));
-    const who = e.event === '5.02' && e.quote ? readLeadership(e.quote, { name, legalName: r.entity.legal_name ?? '', published: e.published_at }) : null;
-    const known = e.event === '5.02' ? who?.kind ?? 'unread' : EVENT_KINDS[e.event];
-    const kind = known === 'deal' && !isBusiness(e.quote) ? 'asset_deal' : known;
+    const age = (now - Date.parse(e.published_at)) / DAY;
+    const post = e.event === '5.02' ? readLeadership(e.quote, [name, r.entity.legal_name ?? '']) : undefined;
+    const kind = post?.kind ?? EVENT_KINDS[e.event];
     const base = kind && EVENTS[kind]?.(name);
-    if (!base) return [];
-    if (known === 'deal' && withinItself(e.quote ?? '', name)) return [];
-    const which = known === 'deal' && e.quote ? dealOf(e.quote, e.published_at, e.url)?.what : undefined;
-    const did = which && (which === 'left' ? 'completed a sale or split-off' : 'completed an acquisition');
-    const plan = kind === 'restructuring' ? planOf(e, now, fiscalIn(r)) : null;
-    const other = kind === 'signed' ? mergerWith(e.quote ?? '', [name, r.entity.legal_name ?? '']) : null;
-    const told = did ? { title: `C${did.slice(1)}`, lead: `${name} ${did}`, follow: `it ${did}` } : other ? { title: `Signed a merger agreement with ${other}`, lead: `${name} signed a merger agreement with ${other}`, follow: `it signed a merger agreement with ${other}` }
-      : plan?.joins ? { title: `Announced a plan for combining with ${plan.joins.name ?? 'another company'}`, lead: `${name} has a plan for combining with ${plan.joins.name ?? 'another company'}`, follow: `it has a plan for combining with ${plan.joins.name ?? 'another company'}` } : plan?.over ? { title: `Announced a restructuring or closure in ${monthYear(e.published_at)}`, lead: null, follow: null } : null;
-    // What came or left within a year still explains the figures, read or not. A change at the top is news until it has taken effect.
-    const gone = known === 'deal' || kind === 'signed';
-    const ahead = !!who && ((who.effect !== null && who.effect > now) || (who.pending && !r.evidence.some((x) => x.event === '5.02' && x.quote && x.published_at! > e.published_at! && leadershipKind(x.quote, name, r.entity.legal_name ?? '') === kind)));
-    if (age > (gone || ahead ? 365 : EVENT_DAYS)) return [];
-    const counted = ahead ? 0 : who?.effect ? Math.min(age, since(who.effect)) : age;
+    if (!base || (kind === 'deal' ? !isDeal(e, name, now) : age > (kind === 'signed' ? 365 : post ? 183 : EVENT_DAYS))) return [];
     const late = kind === 'late' ? lateDetail(r, e) : null;
     const faded = FADES.has(kind) && age > LEADS_FOR;
     const month = ` in ${monthYear(e.published_at)}`;
-    const away = who?.away ? { title: `The ${kind === 'ceo' ? 'chief executive' : 'finance chief'} went on leave`, lead: `${possessive(name)} ${kind === 'ceo' ? 'chief executive' : 'finance chief'} went on leave`, follow: null } : null;
-    const part = kind === 'executive' && e.quote ? partLed(r, e.quote) : null;
-    const copy: EventCopy = { ...base, ...told, ...(part && { points: 5, title: `Change at the top of ${part}`, lead: `The top of ${part} is changing at ${name}` }), ...(who && leftCopy(name, who)), ...away, ...(faded && { title: `${base.title}${month}`, lead: `${base.lead}${month}`, follow: `${base.follow}${month}` }) };
-    if (part && who?.how === 'forced') copy.title = `The head of ${part} was made to leave`;
-    const closing = who?.left ? /\bin connection with the (?:closing|completion) of the ([A-Z][\w&’'-]*(?: [A-Z][\w&’'-]*){0,4} (?:Transaction|Sale|Separation))\b/.exec(e.quote!)?.[1] : null;
-    const points = kind === 'pay' || kind === 'unread' ? 1 : late?.filed ? 3 : plan?.over ? 4 : faded ? (kind === 'cyber' ? 6 : 4) : copy.points + (age <= 30 ? 1 : late ? 0 : counted > 90 ? (age > EVENT_DAYS ? -3 : -2) : 0);
-    return [{ id: e.id, kind, ...copy, points, detail: late ? late.detail : who?.away ? stillAway(r, e) : plan ? planDetail(plan, now) : kind === 'unread' && !e.quote ? 'We could not read what changed. Open the filing before you mention it.' : closing ? `The filing ties this to the closing of the “${closing}”. We have not read what that covers.` : null, quote: e.said?.find((x) => x.about === 'plan_what')?.text ?? e.quote ?? null, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at,
-      ...(who && { how: who.how, successor: who.successor, post: who }) }];
+    const office = kind === 'ceo' ? 'chief executive' : 'finance chief';
+    const told = post?.sure && (kind === 'ceo' || kind === 'cfo') ? { title: post.sure.does === 'comes' ? `${post.sure.name} is named ${office}` : `${post.sure.name} leaves as ${office}` } : faded ? { title: `${base.title}${month}`, lead: `${base.lead}${month}`, follow: `${base.follow}${month}` } : null;
+    const parties = kind === 'signed' ? partiesIn(e.quote ?? '') : [];
+    const plan = e.said?.find((x) => x.about === 'plan_what')?.text;
+    // A purchase is told by the sentence that says it is done. The others there are about shares and units.
+    const quote = kind === 'deal' && !/\b(?:complet|consummat|acquir)/i.test(e.quote ?? '') ? null : plan ?? e.quote ?? null;
+    const points = late?.filed ? 3 : faded ? (kind === 'cyber' ? 6 : 4) : base.points <= 1 ? base.points : base.points + (kind === 'deal' || kind === 'signed' ? (age > EVENT_DAYS ? -3 : 0) : age <= 30 ? 1 : age > 90 && !late && !post ? -2 : 0);
+    return [{ id: e.id, kind, ...base, ...told, points, quote, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, ...(post && { post }),
+      detail: late ? late.detail : kind === 'signed' ? `The filing is of ${longDay(e.published_at)}.${parties.length > 1 ? ` It names ${list(parties).replace(/\.$/, '')}.` : ''}` : quote === null && kind === 'unread' ? 'We could not read what changed. Open the filing before you mention it.' : quote === null && kind === 'deal' ? `The filing is of ${longDay(e.published_at)}. Open it to see what was bought, sold or split off.` : null }];
   });
-  return withPeople(facts, now);
-}
-/** Someone on leave has the job until a filing says otherwise, and one we could not read may be that filing. */
-function stillAway(r: RunRecord, e: EvidenceItem): string {
-  const later = r.evidence.filter((x) => x.event === '5.02' && x.published_at && x.published_at > e.published_at!);
-  const closed = later.find((x) => !x.quote);
-  return later.some((x) => /\breturn(?:s|ed|ing)? (?:to|from|as)\b/i.test(x.quote ?? '')) ? 'A later filing speaks of a return.' : closed ? `We found no filing that reports a return. We could not read the one from ${day(closed.published_at!)}.` : 'We found no filing that reports a return.';
-}
-/** Two filings on the same job: one says how the old chief left, the other who comes. */
-function withPeople(facts: Fact[], now: number): Fact[] {
-  /** Nobody but the one who goes is named, in that filing or in any later one, and we could read them all. */
-  const open = (f: Fact) => !!f.post && facts.every((x) => x.date! < f.date! || (x.post ? x.post.people.every((p) => f.post!.holder && surname(p) === surname(f.post!.holder)) : x.kind !== 'unread'));
-  const newest = (a: Fact, b: Fact) => b.date!.localeCompare(a.date!);
-  /** Another senior person who goes, by any filing of the past six months: then the change is bigger than one job. */
-  const too = (f: Fact) => {
-    const x = facts.filter((x) => x !== f && ['ceo', 'cfo', 'executive'].includes(x.kind) && (x.kind !== f.kind || f.kind === 'executive') && x.post?.left && x.post.holder && !f.quote?.includes(surname(x.post.holder))).sort(newest)[0];
-    const gone = !!x && (x.post!.effect !== null ? x.post!.effect <= now : x.post!.done);
-    return x && `Another change: ${x.post!.holder} ${gone ? 'left' : 'is leaving'}${x.post!.office ? ` as ${x.post!.office}` : ''}, by a filing of ${day(x.date!)}.`;
-  };
-  return facts.map((f) => {
-    if (f.kind === 'executive') return { ...f, detail: [f.detail, too(f)].filter(Boolean).join(' ') || null };
-    if ((f.kind !== 'ceo' && f.kind !== 'cfo') || !f.post || f.post.away) return f;
-    const others = facts.filter((x) => x !== f && x.kind === f.kind && x.post && !x.post.away && Math.abs(Date.parse(x.date!) - Date.parse(f.date!)) / DAY <= 120).sort(newest);
-    const from = f.successor ? f : others.find((x) => x.successor && !f.quote?.includes(surname(x.successor.name)));
-    const next = from?.successor ?? null;
-    const post = from && from !== f ? { ...f.post, arrives: true, successor: next, when: from.post!.when, effect: from.post!.effect, starts: from.post!.starts, pending: from.post!.pending } : f.post;
-    const starts = post.starts;
-    const on = starts?.day ? ` on ${shortDay(starts.first)}` : /^[A-Z]\w+ 20\d\d$/.test(starts?.text ?? '') ? ` in ${starts!.text}` : '';
-    const detail = [next ? `${next.name} ${starts && starts.last <= now ? 'took' : !on && (post.pending || ((starts ?? post.when)?.last ?? 0) > now) ? 'is to take' : 'takes'} over${next.interim ? ' for now' : ''}${on}.` : (f.how === 'forced' || f.how === 'sudden') && open(f) ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
-    return { ...f, post, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next, detail, open: !next && !post.arrives && open(f) };
-  });
-}
-
-/** Some closures are announced with the results and never get a filing of their own. */
-function leavingFact(r: RunRecord, name: string, now: number): Fact[] {
-  const e = r.evidence.filter((x) => x.event === '2.02').sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))[0];
-  const text = e?.said?.find((x) => x.about === 'leaving')?.text;
-  // What a release says about its own arithmetic announces nothing.
-  if (!text || /non-GAAP|\bsuch as\b|\btypically\b|\bmay\b|adjustments/i.test(text) || !e?.published_at || (now - Date.parse(e.published_at)) / DAY > EVENT_DAYS || r.evidence.some((x) => x.event === '2.05' && x.published_at && (now - Date.parse(x.published_at)) / DAY <= EVENT_DAYS)) return [];
-  return [{ id: `${e.id}:leaving`, kind: 'restructuring', points: 6, tone: 'hard', title: 'Announced that it is giving something up', detail: null, quote: text, soWhat: null, source: 'Results release', by: 'EDGAR', url: e.url, date: e.published_at, published: e.published_at,
-    lead: `${name} plans to close or leave part of its business`, follow: null }];
 }
 
 const signalOf = (r: RunRecord, type: string) => r.raw_signals.find((s) => s.signal_type === type);
@@ -333,7 +250,6 @@ const historyOf = (r: RunRecord, type: string) => r.series.find((s) => s.signal_
 /** The filed figure for the latest period. What a release says about itself is read by freshResults. */
 const figureOf = (r: RunRecord, kind: string) => r.evidence.filter((e) => e.figure?.kind === kind && e.figure.end !== null && e.event !== '2.02').sort((a, b) => b.figure!.end!.localeCompare(a.figure!.end!))[0] as EvidenceItem | undefined;
 const REPORT = /\((?:10-Q|10-K|20-F)\)$/;
-const newestResults = (r: RunRecord) => r.evidence.filter((e) => e.event === '2.02').sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))[0] as EvidenceItem | undefined;
 
 /** Results or a quarterly report that come out this long after a period ended are about a later one. A yearly report takes longer. */
 const isLater = (e: EvidenceItem, end: string, period: 'quarter' | 'year') => !!e.published_at && (Date.parse(e.published_at) - Date.parse(end)) / DAY > (period === 'year' && /\((?:10-K|20-F)\)$/.test(e.title) ? 400 : 95);
@@ -427,14 +343,14 @@ function salesFact(r: RunRecord, name: string, now: number): Fact[] {
     const recent = (now - Date.parse(fresh.published_at!)) / DAY <= 30;
     if (!fresh.figure) {
       const before = reported?.figure && (end - Date.parse(reported.figure.end!)) / DAY > 140 ? `quarter to ${day(reported.figure.end!)}` : 'report before';
-      return [{ id: fresh.id, kind: 'results', points: 4, tone: 'ask', title: `Published new results on ${day(fresh.published_at!)}`, detail: [fresh.opened === false && 'We could not open them.', reported && `The figures further down are from the ${before}.`].filter(Boolean).join(' ') || null, quote: fresh.quote ?? null,
+      return [{ id: fresh.id, kind: 'results', points: 4, tone: 'ask', title: `Published new results on ${day(fresh.published_at!)}`, detail: [fresh.opened === false && 'We could not open them.', reported && `The figures further down are from the ${before}.`].filter(Boolean).join(' ') || null, quote: fresh.quote && isWhole(fresh.quote) ? fresh.quote : null,
         soWhat: null, source: 'Results release', by: 'EDGAR', url: fresh.url, date: fresh.published_at, published: fresh.published_at, lead: recent ? `${name} has just published new results` : `${name} published new results on ${day(fresh.published_at!)}`, follow: null }];
     }
     change = fresh.figure.change;
     if (old) points = [...history, { ts: old.timestamp, value: old.raw_value }];
     stale = isOld(new Date(end).toISOString(), now);
     span = fresh.figure.end ? spanOf('quarter', fresh.figure.end, now) : stale ? `in the quarter reported in ${monthYear(fresh.published_at!)}` : span;
-    at = { url: fresh.url, date: fresh.published_at, published: fresh.published_at, detail: amounts(fresh.figure), quote: said(r, 'sales_reason') ?? said(r, 'regions') ?? fresh.quote ?? null };
+    at = { url: fresh.url, date: fresh.published_at, published: fresh.published_at, detail: amounts(fresh.figure), quote: null };
   } else if (reported?.figure) {
     const f = reported.figure;
     [change, period, end] = [f.change, f.period, Date.parse(f.end!)];
@@ -448,14 +364,14 @@ function salesFact(r: RunRecord, name: string, now: number): Fact[] {
     at = { url: old.source_url ?? '', date: old.timestamp, published: publishedOn(r, old.source_url ?? '', old.timestamp, period), quote: null, detail: `In the quarter to ${day(old.timestamp)}, against the same quarter a year earlier.` };
   } else return [];
   if (change === null) return [];
-  const flat = Math.abs(change) < 1;
+  const flat = Math.abs(change) < 0.5;
   const kind: FactKind = flat || (change > 0 && change < 5) ? 'sales_flat' : change < 0 ? 'sales_down' : 'sales_up';
   const before = period === 'year' ? null : quarterBack(points, end, 1)?.value ?? null;
   const turned = kind === 'sales_down' && before !== null && before > 1;
   const weight = flat ? 4 : turned ? 8 : change <= -3 || change >= 10 ? 7 : 5;
   const days = figure ? daysNote(figure, 'revenue') : null;
   // Growth rates of a company put together differently, of a longer quarter or of an old one say nothing about its pace.
-  const slowing = turned || stale || days || period === 'year' || reported?.figure?.restated || heldUp(likesOf(r)) ? null : slowdown(points, end, change);
+  const slowing = turned || stale || days || period === 'year' || reported?.figure?.restated || dealIn(r, name, now) || jumpIn([...points, ...(points.some((p) => Math.abs(Date.parse(p.ts) - end) < 5 * DAY) ? [] : [{ ts: new Date(end).toISOString(), value: change }])]) ? null : slowdown(points, end, change);
   const pace = fresh && change <= -1 && before !== null && before <= -1 ? `The quarter before, it fell ${share(before)}.` : turned ? `The quarter before, it grew ${share(before!)}.` : slowing && (slowing.when === 'a year ago' ? `A year ago it was growing ${share(slowing.from)}, so growth is slowing.` : slowing.when === 'two quarters before' ? `Two quarters before, it grew ${share(slowing.from)}, so growth is slowing.` : `The quarter before, it grew ${share(slowing.from)}, so growth slowed sharply.`);
   const odd = !fresh && period === 'quarter' && oddYearAgo(r, at.date);
   const words = flat ? 'revenue was flat' : `revenue ${change < 0 ? 'fell' : 'grew'} ${share(change)}`;
@@ -555,14 +471,16 @@ function profitFact(r: RunRecord, name: string, now: number): Fact[] {
   // Costs alone cannot leave more than what came in.
   const over = !gain && !!s?.value && s.currency === f.currency && raw > s.value;
   const unusual = strange || lowBase || gone || leap || over || kind === 'profit_swing';
-  const soWhat = gain && margins ? `Without that gain it keeps ${margins[0].toFixed(1)}% of revenue, against ${margins[1].toFixed(1)}% a year earlier.`
-    : over ? 'It is more than sales, so something other than sales is in it.' : gone ? 'Sales held up, so the fall is not a matter of selling less.'
-      : strange ? 'This is far from its usual level. Find out why before you quote it.' : leap ? `A rise this large can come from a weak ${f.period} a year ago.` : lowBase ? 'The quarter a year ago was unusually weak, so the rise looks stronger than it is.'
-        : kind === 'profit_swing' && usual.length < 4 ? 'A loss a year ago makes this comparison look strong.' : lags && !down ? `Sales grew ${share(s!.change!)}, so profit did not keep up.` : f.kind === 'pretax_profit' && moved >= 10 ? 'Profit before tax can include gains and losses on investments.' : SO_WHAT[kind] ?? null;
-  const once = gain ? { title: `Without a one-time gain, ${words.follow}`, lead: `Without a one-time gain, ${words.lead}`, follow: `without a one-time gain, ${words.follow}` } : null;
+  const soWhat = gain && margins ? `Without that gain it is ${margins[0].toFixed(1)}% of revenue, against ${margins[1].toFixed(1)}% a year earlier.`
+    : over ? 'It is more than sales, so not all of it comes from sales.' : strange ? 'This is far from its usual level. Find out why before you quote it.' : leap ? `A rise this large can come from a weak ${f.period} a year ago.` : lowBase ? 'The quarter a year ago was unusually weak, so the rise looks stronger than it is.'
+        : kind === 'profit_swing' && usual.length < 4 ? 'A loss a year ago makes this comparison look strong.' : lags && !down ? `Sales grew ${share(s!.change!)}, so profit did not keep up.` : SO_WHAT[kind] ?? null;
+  const less = gain && `ithout a gain of ${money(gain.value, f.currency)}, `;
+  const once = less ? { title: `W${less}${words.follow}`, lead: `W${less}${words.lead}`, follow: `w${less}${words.follow}` } : null;
+  /** The other lines of the same accounts, as figures. */
+  const lines = ([['gross_profit', 'gross profit'], ['research_cost', 'research cost'], ['overhead_cost', 'overhead']] as const).flatMap(([kind, label]) => { const x = figureOf(r, kind)?.figure; return samePeriod(x, f) && x!.change !== null && x!.value! > 0 && x!.prior! > 0 ? [`${label} ${Math.abs(x!.change) < 0.5 ? 'was flat' : x!.change > 0 ? climbed(x!.change) : `fell ${share(x!.change)}`}`] : []; });
   const shares = margins && raw >= 0 && s?.value ? ` That is ${((raw / s.value) * 100).toFixed(1)}% of revenue${wasLoss ? '' : ((raw / s.value) * 100).toFixed(1) === margins[1].toFixed(1) ? ', the same as a year earlier' : `, against ${margins[1].toFixed(1)}%`}.` : '';
   return [{ id: net ? 'net' : 'profit', kind, points, tone: down ? 'hard' : loss || unusual || thinner ? 'ask' : 'good', ...(once ?? words), period: f.period,
-    detail: [`${profitAmounts(f)}${shares}`, gain && `It includes a gain of ${money(gain.value, f.currency)}, listed as “${gain.label}”.`, daysNote(f, midSentence(PROFIT[f.kind]!.name))].filter(Boolean).join(' '),
+    detail: [`${profitAmounts(f)}${shares}`, gain && `It includes a gain of ${money(gain.value, f.currency)}, listed as “${gain.label}”.`, lines.length > 0 && `${lines[0][0].toUpperCase()}${list(lines).slice(1)}.`, daysNote(f, midSentence(PROFIT[f.kind]!.name))].filter(Boolean).join(' '),
     quote: null, soWhat, ...(margins && { margins }), ...(gain && { clean: true }), ...(unusual && { unusual: true }), source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];
 }
 
@@ -575,15 +493,13 @@ function netFact(r: RunRecord, name: string, now: number): Fact[] {
   const other = PROFIT[above.kind]!;
   const how = beside({ value: above.value!, prior: above.prior! }, { value: f.value!, prior: f.prior! });
   if (!how || (how === 'against' && moved < 10)) return [];
-  const [label, items] = [midSentence(other.name), above.kind === 'operating_profit' ? 'interest, tax' : 'tax'];
-  const helped = above.gain && !(above.value! < 0) && down ? ' with a one-time gain' : '';
+  const label = midSentence(other.name);
+  const helped = above.gain && !(above.value! < 0) && down ? ' with a gain in it' : '';
   const tail = how === 'loss' ? `although it made ${other.a}` : how === 'against' ? `while ${above.value! >= 0 ? `${label} ${down ? 'rose' : 'fell'}${helped}` : above.prior! < 0 ? `the ${midSentence(other.loss)} ${down ? 'narrowed' : 'widened'}` : `${label} turned into a loss`}` : loss === wasLoss ? `far more than ${label}` : null;
   const with_ = (t: string) => [t, tail].filter(Boolean).join(', ');
   const said_ = how === 'loss' ? { title: 'Made a net loss', lead: `${name} made a net loss`, follow: 'it made a net loss' } : words;
   return [{ id: 'net', kind: 'net_result', points: freshResults(r) ? 0 : (loss && !wasLoss) || (down && moved > 50) ? 6 : 5, tone: down ? 'hard' : 'ask', title: with_(said_.title), lead: with_(said_.lead), follow: with_(said_.follow), period: f.period,
-    detail: profitAmounts(f), quote: null, soWhat: how === 'loss' ? `${items[0].toUpperCase()}${items.slice(1)} and other items took more than the ${label}.`
-      : down && f.prior! > above.prior! && f.prior! - above.prior! > f.value! - above.value! ? `A year ago it was more than ${label}, so something else was in it then.`
-        : above.kind === 'operating_profit' && above.value! > 0 && f.value! > above.value! ? 'It is more than operating profit, so something outside operations is in it.' : above.kind === 'operating_profit' ? 'Something below operating profit moved it: interest, tax, investments or a business it left.' : 'Something below profit before tax moved it: tax, or a business it left.',
+    detail: profitAmounts(f), quote: null, soWhat: null,
     source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];
 }
 
@@ -800,22 +716,22 @@ function openingOf(r: RunRecord, name: string, topic: boolean, coverage: Coverag
   if (r.entity.maybe && edgarStatus(r) === 'no_data' && !isRegistered(r)) return [`Did you mean ${r.entity.maybe}?`, 'That is the closest name on the SEC’s list of companies. Search for that name to see its filings.'];
   switch (coverage) {
     case 'unanswered':
-      if (edgarStatus(r) === 'no_data') return [`Could not check ${name} properly this time`, 'Some of the records we rely on did not answer, and we found no US company filings under this name. Check again in a few minutes.'];
+      if (edgarStatus(r) === 'no_data') return [`Could not check ${name} properly this time`, 'Some of the records we rely on did not answer. Check again in a few minutes.'];
       return [`Could not read company filings for ${name} this time`, notConnected(r) ? 'This copy of the site is not set up to read company filings, where most company facts come from.' : 'We got no answer from the US filings service, where most company facts come from. Check again in a few minutes.'];
     case 'not_found': return [`Nothing found on record for ${name}`, 'None of the records that answered know this name. Check the spelling, or try the full name or the ticker, like $NKE.'];
     case 'thin':
       if (isPublicBody(r)) return [`${name}: little on public record here`, `Most of what we report comes from company filings, and organizations like this do not make them. ${next}`];
       // Its page speaks of it in the past, and the list was read and does not have it.
       if (/^was$|^were$/.test(/\b(?:is|are|was|were)\b/.exec(r.entity.description ?? '')?.[0] ?? '') && r.entity.cik === null) return [`${name} is not on the SEC’s list of listed companies today`, `Its Wikipedia page describes it in the past tense. We did not search the filings it made before. ${next}`];
-      return [`No US company filings found for ${name}`, `Most of what we report comes from US stock market filings, and we found none under this name. It may be private, foreign, renamed, or bought by another company. If its shares trade in the US, try the ticker, like $NKE.${failed.includes('WIKIMEDIA') && !r.entity.description ? ' Wikipedia, which would say who they are, did not answer.' : ''} ${next}`];
+      return [`We read no US company filings for ${name}`, `Most of what we report comes from US stock market filings. It may be private, foreign, renamed, or bought by another company. If its shares trade in the US, try the ticker, like $NKE.${failed.includes('WIKIMEDIA') && !r.entity.description ? ' Wikipedia, which would say who they are, did not answer.' : ''} ${next}`];
     case 'unreadable':
-      if (edgarStatus(r) === 'no_data') return [`Could not read ${possessive(name)} US filings`, `It is registered to file in the US, but we found no report of a kind we can read. ${next}`];
+      if (edgarStatus(r) === 'no_data') return [`Could not read ${possessive(name)} US filings`, `It is registered to file in the US, but we read no report from it. ${next}`];
       return [`Could not read the figures in ${possessive(name)} US filings`, `It files in the US, but we could not take revenue, profit or announcements from its filings. ${next}`];
     case 'read':
       // Saying that nothing stood out would be a claim about a filing we have not read.
       if (facts.some((f) => f.kind === 'unread' && !f.quote)) return [`Could not read a leadership filing from ${name}`, 'It filed something on leadership, the board or pay that we could not read. Open it under “Also on record” before you rely on this page.'];
-      if (!figures) return [`No big announcement in ${possessive(name)} recent US filings`, `We could not read its revenue or profit. ${next}`];
-      return [`No big change in ${possessive(name)} latest US filings`, `Nothing stood out in the figures and announcements we could read. ${next}`];
+      if (!figures) return [`${possessive(name)} US filings, without its figures`, `We could not read its revenue or profit. ${next}`];
+      return [`What we read in ${possessive(name)} US filings`, `The figures and announcements we could read are below. ${next}`];
   }
 }
 const notConnected = (r: RunRecord) => r.sources.some((s) => s.source === 'EDGAR' && /^Not connected/.test(s.message ?? ''));
@@ -833,7 +749,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const topic = !isCompany(r.mission.target_type);
   const name = nameOf(r);
   const person = !!r.entity.is_person;
-  const rough = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...partsBefore(r), ...profitFact(r, name, now), ...netFact(r, name, now), ...eventFacts(r, name, now), ...leavingFact(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
+  const rough = person ? [] : withoutRepeats(topic ? topicFacts(r, name, now) : [...salesFact(r, name, now), ...partsBefore(r), ...profitFact(r, name, now), ...netFact(r, name, now), ...eventFacts(r, name, now), ...contractFact(r, name), ...staffingFact(r, name)], recordFacts(r, name, topic, now))
     .sort((a, b) => b.points - a.points || (b.date ?? '').localeCompare(a.date ?? ''));
 
   const status = (list: string[]) => r.sources.filter((s) => list.includes(s.status)).map((s) => s.source);
@@ -843,8 +759,16 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
 
   const figures = !!figureOf(r, 'sales') || !!profitOf(r) || !!freshResults(r)?.figure || !!signalOf(r, 'revenue_growth');
   const reader = learn(r, name, rough, now);
-  // The comparison holds its own growth to one decimal. Rounded once more it would differ from the headline.
-  const facts = rough.map((f) => (f.kind === 'peers' && reader.sales && reader.compared && Math.abs(reader.compared.own - reader.sales.change) <= 0.1 ? { ...f, title: [grew(reader.compared.own), 'stood still'].reduce((t, w) => t.replace(`${name} ${w}`, `${name} ${grew(reader.sales!.change)}`), f.title) } : f));
+  const told = (f: Fact, as: string, q: Told | null): Fact => (q ? { ...f, detail: [f.detail, `In its results release${as}:`].filter(Boolean).join(' '), quote: q.text, ...(q.url !== f.url && { also: [{ label: 'Results release', url: q.url }] }) } : f);
+  const facts = rough
+    // Growth that was bought or lasted another number of days wins and loses no race.
+    .filter((f) => f.kind !== 'peers' || !(unlike(reader) || reader.days))
+    .map((f) => (f.id === 'sales' ? told(f, '', reader.quotes.sales) : f.id === 'profit' && !freshResults(r) ? told(f, ', on profit', reader.quotes.profit)
+      // The comparison holds its own growth to one decimal. Rounded once more it would differ from the headline.
+      : f.kind === 'peers' && reader.sales && reader.compared && Math.abs(reader.compared.own - reader.sales.change) <= 0.1 ? { ...f, title: [grew(reader.compared.own), 'stood still'].reduce((t, w) => t.replace(`${name} ${w}`, `${name} ${grew(reader.sales!.change)}`), f.title) } : f));
+  // The profit on record is that of the quarter before, so what the release says about profit has a card of its own.
+  const words = reader.quotes.profit;
+  if (words && freshResults(r)) facts.push({ id: 'told', kind: 'results', points: 3, tone: 'ask', title: 'What its results release says about profit', detail: null, quote: words.text, soWhat: null, source: 'Results release', by: 'EDGAR', url: words.url, date: words.date, published: words.date, lead: null, follow: null });
   const point = topic ? null : pointOf(reader, facts, now);
   const subject = topic ? topicPoint(name, facts, now) : null;
   // Figures a company has filed come before anything an AI read. Everywhere else the web study knows more than a contract or a staffing count.
@@ -859,19 +783,17 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const old = freshResults(r) ? undefined : picked.find((f) => f.period && f.date && (isOld(f.date, now) || replaced(r, f.date, f.period)));
   const warning = old && `${old.period === 'year' ? 'These are yearly figures.' : `These figures are from the quarter to ${day(old.date!)}, the newest we could read.${replaced(r, old.date!, old.period!) ? ' A newer report is out.' : ''}`} Check recent news for what has happened since.`;
   const summary = !found ? quietSummary : leads ? study!.why : [`${found.sure.reading[0].toUpperCase()}${found.sure.reading.slice(1)}`, ...(warning ? [warning] : [])].join(' ');
-  const exhibit = person || topic ? null : exhibitOf(r, leads ? null : point?.id ?? null, reader, leads ? facts : picked.some((c) => c.id === 'sales') ? [...picked, ...facts] : [], summary, !leads && picked.length < 2);
+  // Growth before a bankruptcy or a new owner is not what such a page is about.
+  const exhibit = person || topic || point?.id === 'trouble' || point?.id === 'new_owner' ? null : exhibitOf(reader, leads ? facts : picked.some((c) => c.id === 'sales') ? [...picked, ...facts] : [], summary, !leads && picked.length < 2);
   // The chart stands for one of the cards. The next important fact takes its place.
   const room = point && !leads ? MAX_ROWS - shownFacts({ changes: picked, exhibit }).length : 0;
-  const people = (f: Fact) => ['ceo', 'cfo', 'executive'].includes(f.kind);
-  const changes = room > 0 ? [...picked, ...facts.filter((f) => f.by === 'EDGAR' && f.points >= IMPORTANT && !picked.some((c) => c.id === f.id || (people(c) && people(f)))).slice(0, room)] : picked;
+  const changes = room > 0 ? [...picked, ...facts.filter((f) => f.by === 'EDGAR' && f.points >= IMPORTANT && !picked.some((c) => c.id === f.id)).slice(0, room)] : picked;
   const more = facts.filter((f) => !changes.some((c) => c.id === f.id)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-  // A page without a chart may have no room for its job cuts. Then the steps do not speak of them either.
-  const cutsShown = !!reader.cutting && [summary, exhibit?.note, ...picked.map((f) => f.soWhat)].some((t) => t?.includes(reader.cutting!));
-  const steps = point && !leads ? stepsFor(point, cutsShown ? reader : { ...reader, cutting: null }, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
+  const steps = point && !leads ? stepsFor(point, reader, goal, now) : study ? webSteps(study, goal, topic) : subject?.steps ?? [];
   const results = newestResults(r);
   // "Revenues increased, to cover expected increases in cost" looks back.
   const looksBack = (t: string) => /\b(?:increased|decreased|grew|declined|rose|fell)\b/i.test(t) && !/\b(?:expects?|anticipates?|will|forecasts?|guidance|outlook|projects?|raises?|raising|reaffirm\w*|estimates?|targets?|(?:is|are|be|now) expect\w+)\b/i.test(t);
-  const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook' && !looksBack(x.text)).map((x) => x.text).slice(0, 3);
+  const outlookLines = (results?.said ?? []).filter((x) => x.about === 'outlook' && !looksBack(x.text) && isWhole(x.text)).map((x) => x.text).slice(0, 3);
 
   const page = r.entity.wikipedia_title ?? /^Wikipedia article: (.+)$/.exec(r.evidence.find((e) => e.source === 'WIKIMEDIA')?.title ?? '')?.[1];
   const about = page ? { text: r.entity.description ?? null, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(page.replaceAll(' ', '_'))}` } : null;
@@ -896,8 +818,8 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const closed = facts.find((f) => f.kind === 'unread' && !f.quote && f.date && (now - Date.parse(f.date)) / DAY <= 90);
   const missing = !point || leads || !answered.includes('EDGAR') ? null
     : closed ? `It filed something on leadership or pay on ${day(closed.date!)} that we could not read. It is under “Also on record”.`
-      : figures && !profitOf(r) && !r.entity.parent ? 'We could not read its profit from its filings.' : null;
-  const gap = leads ? (unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.` : null) : noFigures ? (coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
+      : figures && !profitOf(r) && !r.entity.parent && !reader.quotes.profit ? 'We could not read its profit from its filings.' : null;
+  const gap = leads ? (unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.` : null) : noFigures ? (['partial', 'failed'].includes(edgarStatus(r) ?? '') ? 'Not all of its company filings came through this time. Check again in a few minutes.' : coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
     : unlisted && !latin ? 'Try its name in English letters, or its ticker, like $NKE.'
       : unlisted && r.entity.maybe ? (headline.startsWith('Did you mean') ? null : `Did you mean ${r.entity.maybe}? Search for that name to see its filings.`)
         : unlisted && coverage !== 'not_found' && !about?.text && !isPublicBody(r) && !/bought by another company/.test(summary) ? 'It may be private, foreign, renamed, or bought by another company. If its shares trade in the US, try the ticker, like $NKE.' : missing;

@@ -45,9 +45,12 @@ Two files are built ahead of time, so they cost nothing during a brief. Rebuild 
 
 `lib/readout/brief.ts` turns a run into facts, each with points for how much it matters and how recent it is. `point.ts` joins them:
 
-1. Rival explanations first. Did the number move because of a deal, currency or an extra week? Is it the whole field?
-2. Then one diagnosis from a fixed order, such as "sales fall and it pays for a plan" or "sells more, keeps less".
-3. What is on record is kept apart from our reading, with how sure we are and what would change it.
+1. Figures from tagged data are ours to state and to do sums with. No cause is attached to them.
+2. What a company says is shown as its own whole sentence, in quotation marks (`quotes.ts`), or not at all.
+3. One topic from a fixed order leads: a signed merger, a new chief executive when the filing leaves no doubt, a filed plan, then the figures.
+4. A completed purchase or sale, and every filing on a top office, stands in the summary with its date.
+
+`known.ts` gathers all of that once. `claims.ts` holds the rules as a check that tests and `scripts/wide-check.ts` run; it never changes a page.
 
 `steps.ts` says what to do about it for each kind of reader, `topic.ts` does the same for industries and topics, and `records.ts` ranks public records by commitment: money and rules, then work under way, then talk. The scores of the model stack are still worked out and saved, but the page does not show them.
 

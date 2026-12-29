@@ -29,6 +29,8 @@ export function htmlToText(html: string): string {
 export const MAX_QUOTE = 260;
 /** The most a sentence taken word for word may run to. */
 export const MAX_SAID = 420;
+/** Words that take back or qualify what stands before them. A cut may not lose them. */
+export const TURNS = /\b(?:offset|excluding|excludes|except|however|but|although|despite|without|net of|compared (?:to|with))\b/i;
 /** Full stops that do not end a sentence. */
 const ABBREVIATION = /(?:\b(?:Mr|Mrs|Ms|Dr|Jr|Sr|St|Inc|Corp|Co|Ltd|No|vs|approx|Messrs|Prof|Gen|Bros|U\.S|U\.K|N\.A|Ph\.D|Adj|Calif|Conn|Mass|Mich|Minn|Tenn|Tex|Wash|Md|Va|Jan|Feb|Aug|Sept?|Oct|Nov|Dec|[A-Z])\.)$/;
 export function sentences(text: string): string[] {
@@ -149,7 +151,8 @@ function withDates(quote: string, text: string): string {
 export function itemQuote(text: string, code: string): string | null {
   // The day a change takes effect comes late in these sentences.
   const longest = code === '5.02' || code === '1.01' ? MAX_SAID : MAX_QUOTE;
-  const show = (s: string) => shorten(withDates(s, text), longest).replace(/([.”])\d$/, '$1');
+  const cut = (s: string) => { const short = shorten(s, longest); return TURNS.test(s.slice(short.length - 1)) ? s : short; };
+  const show = (s: string) => cut(withDates(s, text)).replace(/([.”])\d$/, '$1');
   for (const said of itemSentences(text, code)) {
     // "At that time, the Board had not yet..." goes on with an old story.
     const telling = said.filter((s) => (TELLING[code]?.test(s) ?? true) && !RETOLD.test(s) && !/^At (?:that|the) time\b/.test(s) && !(code === '5.02' && (isConditional(s) || NO_NEWS.test(s))));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { boughtIn, edgar, exhibitsIn, type Fact, marginSeries, toQuarters, totalSales, yearOnYear } from '@/lib/agents/edgar';
+import { edgar, exhibitsIn, type Fact, marginSeries, toQuarters, totalSales, yearOnYear } from '@/lib/agents/edgar';
 import { reportTotals } from '@/lib/agents/report-totals';
 import type { EvidenceItem } from '@/lib/types/contracts';
 import { entity, fakeHttp, mission, type Reply } from './fixtures/builders';
@@ -227,14 +227,6 @@ test('EDGAR: the newest release is asked for before costs, debt, older news and 
   const at = (part: string) => calls.findIndex((c) => c.url.pathname.includes(part));
   for (const later of ['SellingGeneral', 'LongTermDebt', 'GrossProfit', 'form0.htm', 'form2.htm']) assert.ok(at('ex991.htm') < at(later), later);
   assert.equal(calls.filter((c) => c.url.pathname.endsWith('/form0.htm')).length, 1, 'the report is downloaded once');
-});
-
-test('sales a bought business brought along are read only when the release says it was bought', () => {
-  const quote = 'Revenue of $11.6 billion, up 13% Y/Y, including $470 million Vandelay contribution.';
-  assert.deepEqual(boughtIn(quote, 'We completed the acquisition of Vandelay in November.'), { what: 'bought', on: 'sales', amount: 470e6, name: 'Vandelay', text: quote });
-  assert.equal(boughtIn(quote, 'Vandelay is our oldest division.'), null);
-  assert.equal(boughtIn('Sales rose 9%, including $1.2 billion from the acquisition of Hooli.', 'The acquisition of Hooli closed in May.')?.amount, 1.2e9);
-  assert.equal(boughtIn('Revenue rose 9%, driven by demand.', 'acquisition of Hooli'), null);
 });
 
 test('all figures come in one request, and tag by tag only when that fails', async () => {

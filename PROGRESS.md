@@ -139,6 +139,12 @@ A review in the style of two consulting firms found causes nobody had stated, "w
 - Still above the target of 330 words a page: 365 on average over 11 pages, 433 at most (Boeing).
 - Checked against the filed reports of Tesla, Boeing, SpaceX and Verizon. Not checked: splits for Honeywell, Pfizer, Target, Lockheed Martin and JPMorgan, because the SEC file server refuses this workspace.
 
+## Figures and quotations only
+Rounds of wording rules did not carry over to companies we had not seen. Nearly every serious fault was our paraphrase of a filing, or a false "it does not say". That layer is gone.
+- Out: reasons in our words, rates lifted out of sentences, one-time amounts and visits read from prose, names of successors, cost and dates of a plan, statements that a filing lacks something.
+- In: whole sentences in quotation marks, two rates when report and release differ, a purchase or a jump in growth in the summary, a card for every filing that mentions the chief executive or finance chief and is not only about pay.
+- `lib/readout/claims.ts` checks a page against this with a few structural rules.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.

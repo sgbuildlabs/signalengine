@@ -75,12 +75,6 @@ export interface EvidenceItem {
   record?: PublicRecord;
   /** How the total splits up, now and a year earlier, as the report tags it. */
   parts?: Parts;
-  /** Amounts that came once, each with the sentence that gives it. */
-  one_offs?: OneOff[];
-  /** Operating profit as the company adjusts it, kept only when it adjusted nothing this time. */
-  adjusted?: { value: number; prior: number };
-  /** Visits and spend per visit on a year earlier, in percent. */
-  traffic?: { visits: number; spend: number };
 }
 export interface Part { name: string; value: number; prior: number }
 export interface Parts {
@@ -97,19 +91,6 @@ export interface Parts {
   rest?: Part;
   /** The part this page is about, when it is a division. */
   own?: string;
-}
-export interface OneOff {
-  /** A refund of import duties, credits taken back, or a business it bought. */
-  what: 'refund' | 'credits' | 'bought';
-  on: 'sales' | 'profit';
-  /** What it added to the figure in the quarter. Below zero when it lowered it. */
-  amount: number;
-  /** The business that was bought. */
-  name?: string;
-  /** The company calls it the main reason for this amount, not all of it. */
-  mainly?: boolean;
-  /** The sentence that says so. */
-  text: string;
 }
 export interface Said {
   /** `sales_reason` is about the whole company; the plan ones come from a restructuring filing. */

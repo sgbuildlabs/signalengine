@@ -110,3 +110,10 @@ test('the closing is quoted before what holders of units got, and an agreement o
   assert.equal(itemQuote(htmlToText(filing('1.01', '<p>On May 30, 2026, the Company entered into a credit agreement with Birch Bank.</p>')), '1.01'), null);
   assert.match(itemQuote(htmlToText(filing('1.01', '<p>On May 30, 2026, the Company entered into an Agreement and Plan of Merger with Birch Energy, Inc. and Cedar Merger Sub, LLC.</p>')), '1.01')!, /Birch Energy/);
 });
+
+test('EDGAR: a sentence that turns at its end is kept whole', () => {
+  const long = `On May 1, 2026, the Company approved a plan to reduce its workforce, close its plants in ${Array.from({ length: 28 }, (_, i) => `Town ${i}`).join(', ')}`;
+  const read = (tail: string) => itemQuote(htmlToText(filing('2.05', `<p>${long}${tail}.</p>`)), '2.05')!;
+  assert.match(read(' and expects charges of $300 million, partially offset by gains on the sale of land'), /partially offset by gains on the sale of land\.$/);
+  assert.match(read(' and expects to finish the plan by the end of next year'), /…$/);
+});

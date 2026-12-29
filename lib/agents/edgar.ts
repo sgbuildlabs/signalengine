@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { isCompany } from '@/lib/catalog/sources';
-import type { EvidenceItem, Figure, HistoryPoint, OneOff } from '@/lib/types/contracts';
+import type { EvidenceItem, Figure, HistoryPoint } from '@/lib/types/contracts';
 import { resolveCompany, SEC_LIMIT, secHeaders } from './entity';
 import { htmlToText, itemQuote, pickRelease } from './filing-text';
 import { fetchJson, type HttpClient, HttpError, type HttpOptions } from './http';
 import { amountIn, readPlan, readRelease, type Release, statementOf } from './release-text';
-import { adjustedProfit, boughtInDivision, chooseParts, fiscalOf, oneOffsIn, partNamed, partsInReport, trafficIn } from './report-facts';
+import { chooseParts, fiscalOf, partNamed, partsInReport } from './report-facts';
 import { reportTotals, type ReportTotals } from './report-totals';
 import {
   type Agent, AgentIssue, countMeasurement, DAY, describeError, evidence, isoDate, type Measurement, MIN_HISTORY, output, startOfDay,
@@ -402,7 +402,7 @@ async function openRelease(form: string, name: string, text: Text, underway: () 
     const words = htmlToText(await asked);
     return { url: folder + encodeURIComponent(file), words, release: readRelease(words, name) };
   };
-  const tells = ({ words, release }: { words: string; release: Release }) => release.sales !== null || release.said.length > 0 || trafficIn(words) !== null;
+  const tells = ({ release }: { release: Release }) => release.sales !== null || release.said.length > 0;
   try {
     const listing = z.object({ directory: z.object({ item: z.array(z.object({ name: z.string() })) }) }).parse(JSON.parse(await text(`${folder}index.json`, true)));
     const file = pickRelease(listing.directory.item.map((f) => f.name), decodeURIComponent(form.slice(at)));
@@ -431,16 +431,15 @@ async function withQuote(e: EvidenceItem, text: Text): Promise<EvidenceItem> {
   } catch { return e; }
 }
 /** What a release says, on the announcement it came with. */
-function withRelease(e: EvidenceItem, opened: Opened, quarters: Quarter[], profit: { value: number; prior: number } | null, errors: string[]): EvidenceItem {
+function withRelease(e: EvidenceItem, opened: Opened, quarters: Quarter[], errors: string[]): EvidenceItem {
   const unread = (why: string, url = e.url) => { errors.push(`incomplete: results release of ${e.published_at} not read: ${why}`); return { ...e, url, opened: false }; };
   if ('why' in opened) return unread(opened.why);
-  const { url, words, release: { sales, said } } = opened;
+  const { url, release: { sales, said } } = opened;
   const published = Date.parse(e.published_at ?? '');
   const value = sales && (sales.value ?? amountIn(sales.quote));
   // A total that cannot be this company's quarter means the release was misread, so none of it is used.
   if (sales && !plausible(value, quarters.at(-1)?.value ?? null)) return unread('its total does not fit the company', url);
-  const [traffic, oneOffs, adjusted] = [trafficIn(words), oneOffsIn(words, null, published).filter((o) => o.on === 'profit'), profit ? adjustedProfit(words, profit.value, profit.prior) : null];
-  const read = { ...e, url, opened: true, ...(said.length > 0 && { said }), ...(traffic && { traffic }), ...(oneOffs.length > 0 && { one_offs: oneOffs }), ...(adjusted && { adjusted }) };
+  const read = { ...e, url, opened: true, ...(said.length > 0 && { said }) };
   if (!sales) return read;
   const change = sales.yearly || matchesYearAgo(value, sales.change, published, quarters) ? sales.change : filedChange(value, published, quarters);
   const figure: Figure = { kind: 'sales', value: sales.value, prior: null, change, currency: /€/.test(sales.quote) ? 'EUR' : /£/.test(sales.quote) ? 'GBP' : 'USD', period: 'quarter', end: null };
@@ -460,14 +459,6 @@ function totalsOf(opened: Opened | null) {
   const row = (r: { now: number; before: number } | null | undefined) => (r && st ? { value: r.now * st.unit, prior: r.before * st.unit } : null);
   const agreed = st && Math.abs((st.sales.now * st.unit) / value - 1) <= 0.01;
   return { value, sales: agreed ? row(st.sales) : null, change: sales.yearly ? sales.change : null, profit: agreed ? row(st.profit) : null };
-}
-/** "including $470 million Initech contribution": sales a bought business brought along. The release has to say it was bought. */
-export function boughtIn(quote: string, words: string): OneOff | null {
-  const NAME = String.raw`([A-Z][\w&-]*(?: [A-Z][\w&-]*)?)`;
-  const money = String.raw`\bincluding (?:approximately |about |a )?(?:contribution of )?\$\s?([\d,.]*\d) (million|billion)`;
-  const m = new RegExp(String.raw`${money} ${NAME} contribution\b`).exec(quote) ?? new RegExp(String.raw`${money} (?:of (?:net )?(?:revenues?|sales) |contribution )?from (?:the )?(?:acquisition of |acquired )?${NAME}`).exec(quote);
-  if (!m || !new RegExp(String.raw`\bacqui\w+[^.\n]{0,80}\b${m[3]}\b|\b${m[3]}\b[^.\n]{0,40}\bacqui`, 'i').test(words)) return null;
-  return { what: 'bought', on: 'sales', amount: Number(m[1].replace(/,/g, '')) * (m[2] === 'billion' ? 1e9 : 1e6), name: m[3], text: quote };
 }
 /** The total in a release should be near the last quarter we know. A division or a full year is not. */
 const plausible = (value: number | null, latest: number | null): boolean => value === null || latest === null || (value > latest * 0.5 && value < latest * 2);
@@ -613,19 +604,16 @@ export async function againstStatement(amounts: EvidenceItem[], statement: { of:
 }
 
 // ---------- The report itself ----------
-type Report = ReturnType<typeof partsInReport> & { words: string; totals: ReportTotals | null; fiscal: ReturnType<typeof fiscalOf> };
+type Report = ReturnType<typeof partsInReport> & { totals: ReportTotals | null; fiscal: ReturnType<typeof fiscalOf> };
 /** Reports run to megabytes, so nobody waits long. It is only missed when it has figures the data service lacks. */
 const readReport = (http: HttpClient, { url, external_id, published_at }: EvidenceItem, opts: HttpOptions): Promise<Report | null> => http.text(url, { ...opts, ttlSeconds: 0, timeoutMs: 15_000, retries: 0 })
-  .then((html) => ({ ...partsInReport(html), words: htmlToText(html), totals: reportTotals(html, published_at ?? '', external_id ?? ''), fiscal: fiscalOf(html) })).catch(() => null);
-/** Puts the split and the one-time amounts on the sales figure, when the report is about the same period. */
+  .then((html) => ({ ...partsInReport(html), totals: reportTotals(html, published_at ?? '', external_id ?? ''), fiscal: fiscalOf(html) })).catch(() => null);
+/** Puts the split on the sales figure, when the report is about the same period. */
 function withReport(sales: EvidenceItem | undefined, report: Report | null): void {
   const f = sales?.figure;
   if (!sales || !f || !report || f.value === null || !f.end) return;
   const parts = chooseParts(report.sets.filter((p) => p.end === f.end && p.period === f.period && p.currency === f.currency && Math.abs(p.total / f.value! - 1) <= 0.01));
   if (parts) sales.parts = parts;
-  if (f.period !== 'quarter') return;
-  const once = oneOffsIn(report.words, f.end).filter((o) => o.on === 'sales' && Math.abs(o.amount) < f.value!);
-  if (once.length > 0) sales.one_offs = once;
 }
 
 /** A division files nothing itself. Its parent's report says what it brought in. */
@@ -640,9 +628,8 @@ async function divisionEvidence(ctx: Parameters<Agent>[0], parent: string, opts:
   if (!listed || !report || !parts || !own || days(Date.parse(parts.end), Number(ctx.now)) > (parts.period === 'year' ? MAX_YEAR_AGE_DAYS : MAX_FACT_AGE_DAYS)) return [];
   const pair = (p: { value: number; prior: number }) => ({ ...p, end: Date.parse(parts.end) });
   const [sales] = figureEvidence('sales', pair(own), parts.period, parts.currency, own.name, listed.url);
-  const bought = parts.period === 'quarter' ? [boughtInDivision(report.words, own.name, parts.end)].filter((o) => o !== null) : [];
   const profit = parts.by === 'segment' ? report.profits[own.name] : undefined;
-  return [{ ...sales, parts, ...(bought.length > 0 && { one_offs: bought }) }, ...(profit ? figureEvidence('operating_profit', pair(profit), parts.period, parts.currency, own.name, listed.url) : []), listed];
+  return [{ ...sales, parts }, ...(profit ? figureEvidence('operating_profit', pair(profit), parts.period, parts.currency, own.name, listed.url) : []), listed];
 }
 
 export const edgar: Agent = async (ctx) => {
@@ -811,8 +798,6 @@ export const edgar: Agent = async (ctx) => {
     const figure = amounts[0].figure!;
     if (SALES_TAGS.some((tag) => wasRestated(factsOf(tag), sales!.end))) figure.restated = true;
     withReport(amounts[0], inReport);
-    const bought = inRelease && 'url' in inRelease.opened && inRelease.opened.release.sales ? boughtIn(inRelease.opened.release.sales.quote, inRelease.opened.words) : null;
-    if (bought && bought.amount < sales.value && !amounts[0].one_offs?.some((o) => o.what === 'bought')) amounts[0].one_offs = [...(amounts[0].one_offs ?? []), bought];
 
     const own = alongside(pairOfQuarters(income));
     const net = alongside(pairOfQuarters(quartersOf(['NetIncomeLoss'])));
@@ -872,9 +857,7 @@ export const edgar: Agent = async (ctx) => {
     found.push(series.map((points) => quarterly(type, points, ctx.now, linkTo(undefined))).find((m) => m !== null) ?? null);
   }
 
-  const profitNow = amounts.find((e) => e.figure?.kind === 'operating_profit')?.figure;
-  const reported = profitNow?.value != null && profitNow.prior !== null ? { value: profitNow.value, prior: profitNow.prior } : null;
-  const read = items.map(({ e, opened }) => (opened ? withRelease(e, opened, revenue, reported, errors) : e));
+  const read = items.map(({ e, opened }) => (opened ? withRelease(e, opened, revenue, errors) : e));
   const examined = (recent?.form.length ?? 0) + SALES_TAGS.reduce((n, tag) => n + toQuarters(service.get(tag) ?? []).length, 0);
   return output(ctx, found.filter((m) => m !== null), [...read, ...amounts], errors, examined);
 };
