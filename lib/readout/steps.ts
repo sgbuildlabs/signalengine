@@ -1,9 +1,9 @@
 import type { Fact } from './brief';
 import type { Goal } from './brief-copy';
-import { ahead, behind, broken, type Ctx, falling, leapt, market, mostlyBought, moreVisits, quiet, splitFits } from './claims';
+import { ahead, behind, broken, boughtSince, type Ctx, falling, lossKind, market, moreOrders, mostlyBought, moreVisits, quiet, sharp, splitFits } from './claims';
 import { triggerOf } from './exhibit';
 import { leadPart, lowPart, topPart } from './explain';
-import { below, type Boss, type Diagnosis, elsewhere, type Known, lastDay, mover, partsShown, type Point, type Result, subject, type Trade } from './point';
+import { aLoss, below, type Boss, type Diagnosis, elsewhere, type Known, lastDay, LOSS_OPEN, mover, partsShown, type Point, type Result, resultWords, subject, type Trade } from './point';
 import { DAY, grew, list, midSentence, money, pct, rise, shortDay } from './words';
 
 /** What to do with the page. The facts are the same for every reader; only this part changes with why they are looking. */
@@ -36,12 +36,15 @@ const TERMS: Record<Trade, Terms> = {
   power: { change: 'your rate', write: 'Which rate you are on, and what can change it.', from: 'Which places and customers the growth comes from.', open: 'Is more used, or are rates higher?' },
   ground: { change: 'prices or terms', write: 'Price, quantity and dates, for the whole term.', from: 'Whether it sold more, or only at a higher market price.', open: 'Did it sell more, or did the market price rise?' },
   goods: { change: 'prices or delivery times', write: 'Prices, delivery dates and a named contact.', from: 'Which products and customers the growth comes from.', open: 'More customers, or higher prices?' },
+  shop: { change: 'prices or offers', write: 'Its rules on returns, refunds and changes.', from: 'Which products and customers the growth comes from.', open: 'More customers, or higher prices?' },
   other: { change: 'prices or terms', write: 'Prices, response times and a named contact.', from: 'Which products and customers the growth comes from.', open: 'More customers, or higher prices?' },
 };
 /** A trade nobody has on record gets the words that fit all of them. */
 const termsOf = (k: Known): Terms => (k.trade ? TERMS[k.trade] : PLAIN);
 /** Most customers of a network can neither leave nor bargain. What they pay is approved, and that is public. */
 const POWER: Partial<Play> = { buy: 'Check if a rate change has been filed where you are, and from when it applies.', write: TERMS.power.write };
+/** Nobody bargains with a shop, a restaurant or an airline, or signs with it. */
+const SHOP: Partial<Play> = { buy: 'Compare its prices and offers with others first.', write: TERMS.shop.write };
 /** True for every company, so it stands in wherever a line of its own has no support. */
 const any = (k: Known): Play => ({
   who: 'The person whose budget pays for what you offer.',
@@ -55,13 +58,11 @@ const any = (k: Known): Play => ({
 const PROFIT = { operating_profit: 'Operating profit', pretax_profit: 'Profit before tax', net_result: 'Net profit' } as const;
 const upOrDown = (k: Known) => (Math.abs(k.sales!.change) < 1 ? 'flat' : `${k.sales!.change < 0 ? 'down' : 'up'} ${pct(k.sales!.change)}`);
 /** "Sales are up 6%", and with the year or quarter when that is not the last one. */
-const salesAre = (k: Known) => (k.sales!.when === 'last quarter' ? `Sales are ${upOrDown(k)}` : `Sales were ${upOrDown(k)} ${k.sales!.when}`);
+const salesAre = (k: Known) => (k.sales!.when === 'last quarter' ? `Revenue is ${upOrDown(k)}` : `Revenue was ${upOrDown(k)} ${k.sales!.when}`);
 /** The same for the profit that moved, "operating profit fell 21%". */
 const profitWords = (k: Known, first: Result | null = k.profit) => {
-  const p = [first, k.profit, k.net].find((x) => x?.change != null);
-  if (p?.over) return `${PROFIT[p.kind].toLowerCase()} was more than sales`;
-  if (p && !p.clean && p.change! < -95) return `almost all of the ${PROFIT[p.kind].toLowerCase()} is gone`;
-  return p && !p.clean ? `${PROFIT[p.kind].toLowerCase()} ${Math.abs(p.change!) < 0.5 ? 'was flat' : p.change! < 0 ? `fell ${pct(p.change!)}` : rise(p.change!)}` : null;
+  const p = [first, k.profit, k.net].find((x) => x && (x.change !== null || x.value < 0 !== x.prior < 0));
+  return !p || (p.clean && !p.over) ? null : !p.over && p.change !== null && p.change < -95 ? `almost all of the ${PROFIT[p.kind].toLowerCase()} is gone` : resultWords(p).replace(/^it made/, 'you made');
 };
 
 const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
@@ -79,7 +80,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     };
     return {
       who: 'The head of the area you serve, then finance.',
-      say: `“You have announced a plan${cost ? ` that costs ${cost}` : ' to restructure'}${k.sales ? `, with sales ${upOrDown(k)}` : ''}. Is ${AREA} part of the plan, or on hold because of it?”`,
+      say: `“You have announced a plan${cost ? ` that costs ${cost}` : ' to restructure'}${k.sales ? `, with revenue ${upOrDown(k)}` : ''}. Is ${AREA} part of the plan, or on hold because of it?”`,
       stop: 'nobody can name an owner or a budget. There is a plan, but not one for you.',
       buy: 'Ask whether your contacts, terms or the service you get change under the plan.', write: `The same contact and service terms${k.plan?.until && (lastDay(k.plan.until)?.to ?? Infinity) - Date.parse(k.sales?.date ?? '') < 550 * DAY ? ` until the plan ends in ${k.plan.until}` : ' for the next 12 months'}.`,
       find: k.where ? `Who gained in ${k.where}, where ${k.whereSaid ? 'it says sales fell' : 'sales fell most'}.` : 'Which products and places it is pulling back from.', careful: 'Do not assume the lost sales went to you or to any one rival.',
@@ -89,18 +90,18 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
   },
   shrink: (k) => ({
     who: k.where ? `Whoever is responsible for ${k.where}. That is where ${k.whereSaid ? 'it says sales fell' : 'sales fell most'}.` : 'The person whose budget pays for what you offer. Finance may join early.',
-    say: `“Sales were down ${pct(k.sales!.change)} ${k.sales!.when}${behind(k) ? ', more than in the rest of your field' : ''}. Is money for ${AREA} protected this year, or under review?”`,
+    say: `“Revenue was down ${pct(k.sales!.change)} ${k.sales!.when}${!behind(k) ? '' : k.peers!.median > 0 ? `, while the middle company in your field grew ${pct(k.peers!.median)}` : ', more than at the middle company in your field'}. Is money for ${AREA} protected this year, or under review?”`,
     stop: 'the answer is “under review” and nobody can give you a date.',
-    buy: `Ask if ${termsOf(k).change} will change while sales are down.`, write: 'A fixed price and notice before anything you rely on is dropped.',
-    find: k.smaller ? 'How sales did without the closed or sold parts.' : k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from.', careful: 'Do not assume you are the one who won those sales.',
+    buy: `Ask if ${termsOf(k).change} will change while revenue is down.`, write: 'A fixed price and notice before anything you rely on is dropped.',
+    find: k.smaller ? 'How sales did without the closed or sold parts.' : k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from.', careful: k.trade === 'money' ? 'Do not read it as customers leaving. The figure can include gains and losses on investments.' : 'Do not assume you are the one who won those sales.',
     ask: '“What would have to happen this year for this team to call it a good one?”', avoid: 'Do not offer a diagnosis of the fall. Ask how the team sees it.',
-    wonder: k.smaller ? 'How much of the fall is left without the closures and sales of businesses?' : market(k) ? 'Will it recover with its field, or later?' : falling(k) ? 'What would have to change for sales to grow again?' : 'Is this a bad quarter, or a lasting change in what people buy?',
+    wonder: k.smaller ? 'How much of the fall is left without the closures and sales of businesses?' : market(k) ? 'Will it recover with its field, or later?' : falling(k) ? 'What would have to change for sales to grow again?' : k.trade === 'money' ? 'Was it the business itself, or other items such as investments?' : 'Is this one bad quarter, or the start of a longer fall?',
   }),
   refocus: (k) => {
     const moves = !!k.plan?.moves;
     return {
       who: `The head of the area you serve. Ask first ${moves ? 'which side of the cuts it is on' : 'if the cuts touch it'}.`,
-      say: `“You are cutting in some places while sales are ${upOrDown(k)}. ${moves ? `Is ${AREA} getting more of the money this year, or less?` : `Do the cuts touch ${AREA}?`}”`,
+      say: `“You are cutting in some places while revenue is ${upOrDown(k)}. ${moves ? `Is ${AREA} getting more of the money this year, or less?` : `Do the cuts touch ${AREA}?`}”`,
       stop: moves ? 'your area is on the side that gets less.' : 'your area is one of those being cut.',
       buy: 'Ask if the cuts touch the product you use, or the people who support it.', write: 'How long the product you rely on will be supported.',
       find: moves ? 'What it is moving money into.' : 'Whether it saves this money or spends it somewhere else.',
@@ -123,7 +124,10 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     };
   },
   recount: (k) => {
-    const say = `“${k.like ? `${k.like.how === 'existing' ? k.like.words.replace('at existing locations', 'At locations open a year or more') : k.like.words[0].toUpperCase() + k.like.words.slice(1)}, your sales ${did(k.like.change)}` : 'Your reported sales changed because the business did'}. What does that ${k.like && k.like.change < 1 ? 'mean for' : 'make possible in'} ${AREA} this year?”`;
+    const drop = sharp(k);
+    const fell = drop && drop.value < drop.prior && !drop.clean ? `, ${(k.like?.change ?? 1) < 0 ? 'and' : 'but'} ${resultWords(drop).replace(/^it made/, 'you made').replace(/, against .*/, '')}` : '';
+    const own = k.like?.words.replace(' its own ', ' your own ');
+    const say = `“${own ? `${own[0].toUpperCase()}${own.slice(1)}, your sales ${did(k.like!.change)}` : 'Your reported sales changed because the business did'}${fell}. What does that ${fell || (k.like && k.like.change < 1) ? 'mean for' : 'make possible in'} ${AREA} this year?”`;
     const reported = Math.abs(k.sales!.change) < 1 ? 'flat total' : k.sales!.change < 0 ? 'fall' : 'rise';
     const careful = k.like && k.like.change < 0 && k.sales!.change < 0 ? 'It is shrinking either way. Compare the figure that leaves the change out.' : k.sales!.change < 1 ? 'Do not tell customers it is shrinking on the total alone.' : 'Do not read the growth as customers won from you.';
     const common = { say, careful, ask: '“How is this team’s part of the business doing?”', avoid: `Do not quote the reported ${reported} on its own.` };
@@ -137,7 +141,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       ...common, careful: `Do not take the total at face value. It ${k.like!.change >= 1 ? `grew only ${pct(k.like!.change)}` : grew(k.like!.change)} ${k.like!.words}.`,
       who: 'The head of the area you serve. The reported number will not tell you how that area does.', stop: 'their own area is not one that grows.',
       buy: 'Ask if service will stay the same where you use it today.',
-      find: 'Where the rest of the growth comes from.', wonder: 'Where does the rest of the growth come from?',
+      find: k.reason ? 'How much of the growth each reason it gives brought.' : 'Where the rest of the growth comes from.', wonder: k.reason ? 'How much of the growth did each reason it gives bring?' : 'Where does the rest of the growth come from?',
     };
     if (!k.counted) {
       const out = k.like!.how === 'without' ? k.like!.words.replace(/^without | and other items$/g, '') : null;
@@ -147,9 +151,9 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
         ...common,
         who: out && better && rest ? `Somebody on the side that grows, not the one that sells ${out}.` : out && !better ? `Somebody who answers for more than ${out}. ${rest ? 'The rest grows more slowly.' : k.like!.change < 0 ? 'The rest is shrinking.' : 'The rest hardly grew.'}` : 'The head of the area you serve. The reported number will not tell you how that area does.',
         stop: out && better && rest ? `your contact works on ${out}.` : out && !better ? `your contact works on ${out}. That part holds the total up.` : 'their own area is not one that grows.',
-        buy: !better ? `The reported number looks better than the business did${out ? ` without ${out}` : ''}. Ask about service levels.` : out ? `Ask if you depend on ${out}. ${rest ? 'The rest is growing.' : 'That is where sales fell most.'}` : 'Do not expect a better price because the reported number looks weak.',
+        buy: !better ? `The reported number looks better than the business did${out ? ` without ${out}` : ''}. Ask about service levels.` : out ? `Ask if you depend on ${out}. That part pulls the total down.` : 'Do not expect a better price because the reported number looks weak.',
         find: `Which parts ${rest ? 'grow' : 'do better'} ${k.like!.words}. The reported number will mislead you.`, careful: better ? careful : `Do not take the total at face value. It ${rest ? `grew only ${pct(k.like!.change)}` : grew(k.like!.change)} ${k.like!.words}.`,
-        ask: out ? `“Does this team work on ${out}, or on ${rest ? 'the products that grow' : 'the rest'}?”` : common.ask,
+        ask: out ? `“Does this team work on ${out}, or on the rest?”` : common.ask,
         wonder: out ? `How long will ${out} keep ${better ? 'pulling the total down' : 'holding the total up'}?` : 'Which number does the company steer by?',
       };
     }
@@ -186,7 +190,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     if (!known && !cost && k.costs === null) return {
       who: 'Finance, or whoever runs the area you serve.',
       say: `“${fact}. Does that touch ${AREA}, or not at all?”`, stop: 'they say it has nothing to do with their area.',
-      buy: `Ask if ${termsOf(k).change} will change this year.`, write: 'Price, for as long as you can get it.',
+      buy: `Ask if ${termsOf(k).change} will change this year.`, write: termsOf(k).write,
       find: `${fell ? `Why ${label} fell${bare}` : `What kept ${label} from growing with sales`}. We could not read it.`,
       ask: `“${open}”`,
       wonder: k.profit?.kind === 'pretax_profit' ? 'Was it the business itself, or other items such as investments?' : open,
@@ -195,13 +199,13 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       who: 'Finance, or whoever runs the area you serve.',
       say: `“${fact}. What does that change for ${AREA}?”`,
       stop: 'your offer adds cost before it saves any.',
-      buy: `Ask if it plans to change ${k.trade === 'goods' ? PLAIN.change : termsOf(k).change} at your next renewal.`, write: 'A cap on increases before the current term ends.',
+      buy: `Ask if ${termsOf(k).change} will change this year.`, write: termsOf(k).write,
       find: cost ? `Why ${cost} takes a larger share of sales, and if that stays.` : 'Whether the reason it gives hits you too.', careful: 'Do not take this as a price cut to win customers. The figures do not say so.',
       // A pension item or a charge is not a matter of watching costs.
       ask: k.profitWhy?.down ? `“Does the lower ${k.profitWhy.what} change anything for this team?”` : '“Where is the company watching costs most closely?”', avoid: 'Do not sell yourself only on growth. Bring an example of getting more from less.',
       wonder: cost ? `Why did ${cost} rise faster than sales?` : 'Is the reason it gives here to stay?',
       // An item of its pension accounts says nothing about budgets or prices.
-      ...(k.profitWhy?.down && /\bFAS\/CAS\b|\bpension\b/i.test(k.profitWhy.text) && { stop: 'they say it has nothing to do with their area.', buy: `Ask if ${termsOf(k).change} will change this year.`, write: termsOf(k).write, find: 'How profit did without the pension item.', avoid: any(k).avoid }),
+      ...(k.profitWhy?.down && /\bFAS\/CAS\b|\bpension\b/i.test(k.profitWhy.text) && { stop: 'they say it has nothing to do with their area.', find: 'How profit did without the pension item.', avoid: any(k).avoid }),
     };
   },
   profit: (k) => {
@@ -211,9 +215,9 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     const cost = k.cost && midSentence(k.cost.name);
     return {
       who: 'The finance lead, or whoever decides on spending in the area you serve.',
-      say: `“Your sales were ${upOrDown(k)}${k.sales!.when === 'last quarter' ? '' : ` ${k.sales!.when}`}${p ? `, and ${p}` : k.kept === 'more' ? ', and you keep more of each dollar than a year ago' : ''}. What does that change for ${AREA}?”`,
+      say: `“Your revenue was ${upOrDown(k)}${k.sales!.when === 'last quarter' ? '' : ` ${k.sales!.when}`}${p ? `, and ${p}` : k.kept === 'more' ? ', and you keep more of each dollar than a year ago' : ''}. What does that change for ${AREA}?”`,
       stop: 'the money is already promised elsewhere.',
-      buy: up && k.kept === 'more' ? 'Ask for a better price. It keeps more of each sale than a year ago.' : `Ask if ${termsOf(k).change} will change this year.`, write: 'Price, for as long as you can get it.',
+      buy: up && k.kept === 'more' ? 'Ask for a better price. It keeps more of each sale than a year ago.' : `Ask if ${termsOf(k).change} will change this year.`, write: termsOf(k).write,
       find: k.profitWhy ? 'Whether the reason it gives will last.' : after ? `What moved net profit, when ${after} moved far less.` : cost ? `Why ${cost} takes a ${k.cost!.now > k.cost!.before ? 'larger' : 'smaller'} share of sales, and if that stays.` : 'What moved its profit: prices, volume or costs.', careful: 'Do not read it as strength or weakness before you know what moved it.',
       ask: `“What changed that moved ${PROFIT[subject(k)?.kind ?? 'operating_profit'].toLowerCase()} this much?”`,
       wonder: k.profitWhy?.once ? 'What does profit look like without the amounts that came once?' : k.profitWhy ? (/,| and /.test(k.profitWhy.text) ? 'Which of the reasons it gives will last?' : 'Will the reason it gives last?') : after ? `What lies between ${after} and net profit this time?` : cost ? `Will ${cost} stay at this share of sales?` : 'What made profit move so much more than sales?',
@@ -231,7 +235,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
   grow: (k) => {
     const asks = { price: k.drivers.price && !k.drivers.volume && !moreVisits(k), volume: moreVisits(k) };
     const words = termsOf(k);
-    const bought = mostlyBought(k) ? k.once.find((o) => o.what === 'bought' && o.name)?.name ?? 'the business it bought' : k.joined;
+    const bought = mostlyBought(k) ? k.once.find((o) => o.what === 'bought' && o.name)?.name ?? 'the business it bought' : k.joined ?? (boughtSince(k) && k.deal!.what === 'bought' ? k.deal!.name ?? 'the business it bought' : null);
     const [part, top, low] = splitFits(k) ? [leadPart(k.parts), topPart(k.parts), lowPart(k.parts)] : [null, null, null];
     const behindIt = top && `What is behind the growth in ${top.name}, the part that added the most sales: ${top.added}.`;
     // The page has the comparison already. What is open is where the difference comes from.
@@ -252,7 +256,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     who: 'Whoever is responsible for sales in the part of the business you serve.',
     say: `“The middle company in your field grew ${pct(k.peers!.median)}, and you ${Math.abs(k.sales!.change) < 1 ? 'stood still' : `${grew(k.sales!.change)}`}. Is ${AREA} part of closing that gap?”`,
     stop: 'they see no gap. Then it is not a problem anyone there is paid to solve.',
-    buy: 'Ask if it will offer more to keep you. Its field is growing faster.', write: termsOf(k).write,
+    buy: moreOrders(k) ? `Ask how long you would wait. Revenue under contract is up ${pct(k.backlog!.change)}.` : 'Ask if it will offer more to keep you. Its field is growing faster.', write: termsOf(k).write,
     find: 'Where the faster ones grow, and whether it sells there.', careful: 'Do not assume its customers went to you or to anyone else. The figures do not say.',
     ask: '“What does this team expect to change in the next 12 months?”', avoid: 'Do not lead with the comparison. Ask first how they see the market.',
     wonder: 'Are the faster ones in a better part of the market, or doing something it is not?',
@@ -314,14 +318,15 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
   }),
   loss: (k) => {
     const p = k.profit;
-    const calm = leapt(k) && { stop: any(k).stop, buy: 'Read what its report says caused the loss.', write: any(k).write, find: 'What made the loss so much larger in one quarter.', careful: 'Do not take one quarter as a sign that it is running out of money.',
+    const kind = lossKind(k);
+    const calm = kind && { stop: any(k).stop, buy: 'Read what its report says caused the loss.', write: any(k).write, find: `${LOSS_OPEN[kind]}.`, careful: 'Do not take one quarter as a sign that it is running out of money.',
       ask: any(k).ask, avoid: any(k).avoid, wonder: 'Is this one bad quarter, or the start of larger losses?' };
     return {
       who: 'The head of the area you serve, and finance.',
-      say: `“${p && p.value < 0 ? `You lost ${money(-p.value, p.currency)} ${k.sales?.when ?? 'last quarter'}${p.prior < 0 ? `, ${p.value > p.prior ? 'less' : 'more'} than a year ago` : ''}` : 'Your last report shows a loss'}. Does ${AREA} have to pay for itself this year?”`,
+      say: `“${p && p.value < 0 ? `You reported ${aLoss(p)} of ${money(-p.value, p.currency)} ${k.sales?.when ?? 'last quarter'}${p.prior < 0 ? `, ${p.value > p.prior ? 'less' : 'more'} than a year ago` : ', after a profit a year ago'}` : 'Your last report shows a loss'}. Does ${AREA} have to pay for itself this year?”`,
       stop: 'your offer takes longer to pay back than they can wait.',
       buy: 'Check that it can keep supplying you. Read what its report says about cash.', write: 'What happens to your data, stock or deposit if it stops.',
-      find: 'Which customers or prices are costing it money.', careful: 'Do not match its prices before you know if they cover its costs.',
+      find: 'Which of its costs turn its sales into a loss.', careful: 'Do not take low prices for the reason. The figures do not say so.',
       ask: '“How is this team funded for the next 12 months?”', avoid: 'Do not leave the money question for later. It is fair to ask.',
       wonder: 'What has to go right for it to make money, and by when?',
       ...calm,
@@ -412,9 +417,9 @@ const inPlace = (b: Boss | null, day: number): Boss | null => (b?.date && Date.p
 const ON_FIGURES = new Set<Diagnosis>(['thin', 'profit', 'slow', 'grow', 'lag', 'steady', 'shrink', 'recount', 'new_sites']);
 /** Lines that hold whatever the reading of the figures is. */
 const over = (id: Diagnosis, k: Known, facts: Fact[]): Partial<Play> => ({
-  ...(ON_FIGURES.has(id) && k.trade === 'power' && POWER),
+  ...(ON_FIGURES.has(id) && k.trade === 'power' && POWER), ...(ON_FIGURES.has(id) && k.trade === 'shop' && SHOP),
   // A card that asks a customer to act comes first.
-  ...(ON_FIGURES.has(id) && facts.some((f) => f.kind === 'flaws') && { buy: 'Ask which versions of its products are safe from the flaws listed here.', write: 'How fast it will fix flaws in what you use.' }),
+  ...(ON_FIGURES.has(id) && facts.some((f) => f.kind === 'flaws') && { buy: 'If you use a product listed here, check that you have its newest version.' }),
   ...(ON_FIGURES.has(id) && k.cutting && { who: 'The head of the area you serve. Ask first if the job cuts touch it.', ask: '“Do the job cuts change anything for this team?”' }),
 });
 const SOON = 14;
@@ -433,7 +438,7 @@ export function stepsFor(point: Point, k: Known, goal: Goal, now: number): Step[
   const sign = (text: string | null | undefined) => (text && broken(text, k, { ...c, at: 'step' }).length === 0 ? text : null);
   switch (goal) {
     case 'sell': return [p('who', 'Talk to'), row('When', when), p('say', 'Say'), p('stop', 'Stop if')];
-    case 'buy': return [p('buy', 'Check first'), p('write', 'Get in writing'), row('Look again', k.nextAbout ? `Around ${k.nextAbout}, when new results come out.` : 'Before your next renewal.')];
+    case 'buy': return [p('buy', 'Check first'), p('write', play.write === SHOP.write ? 'Look up' : 'Get in writing'), row('Look again', k.nextAbout ? `Around ${k.nextAbout}, when new results come out.` : 'When new results come out.')];
     case 'compete': return [p('find', 'Find out'), p('careful', 'Be careful'), row('Look again', point.signs[0]?.text ?? 'In a month.')];
     case 'join': return [p('ask', 'Ask'), p('avoid', 'Avoid'), row('Read', 'The first link below, before you talk to them.')];
     default: return [p('wonder', 'The open question'), row('What would change our view', sign(triggerOf(point.id, k)) ?? point.signs.at(-1)?.text ?? 'New figures, or a new filing.')];

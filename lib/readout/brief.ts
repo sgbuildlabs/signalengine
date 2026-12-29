@@ -501,7 +501,7 @@ function profitWords(f: Figure, value: number, prior: number, name: string, span
 }
 function profitAmounts(f: Figure): string {
   const [now, then] = moneyPair(Math.abs(f.value!), Math.abs(f.prior!), f.currency);
-  return `${f.value! < 0 ? 'A loss of ' : ''}${now} in the ${f.period} to ${day(f.end!)}, against ${f.prior! < 0 ? 'a loss of ' : ''}${then} a year earlier.`;
+  return `${f.value! < 0 ? 'A loss of ' : ''}${now} in the ${f.period} to ${day(f.end!)}, against ${f.prior! < 0 ? 'a loss of ' : f.value! < 0 ? 'a profit of ' : ''}${then} a year earlier.`;
 }
 /** More than half of it is gone although sales held, whatever the quarters before looked like. */
 const collapsed = (value: number, prior: number, sales: Figure | undefined) => prior > 0 && value < prior / 2 && sales?.change != null && sales.change > -5;
@@ -582,7 +582,8 @@ function netFact(r: RunRecord, name: string, now: number): Fact[] {
   const said_ = how === 'loss' ? { title: 'Made a net loss', lead: `${name} made a net loss`, follow: 'it made a net loss' } : words;
   return [{ id: 'net', kind: 'net_result', points: freshResults(r) ? 0 : (loss && !wasLoss) || (down && moved > 50) ? 6 : 5, tone: down ? 'hard' : 'ask', title: with_(said_.title), lead: with_(said_.lead), follow: with_(said_.follow), period: f.period,
     detail: profitAmounts(f), quote: null, soWhat: how === 'loss' ? `${items[0].toUpperCase()}${items.slice(1)} and other items took more than the ${label}.`
-      : above.kind === 'operating_profit' && above.value! > 0 && f.value! > above.value! ? 'It is more than operating profit, so something outside operations is in it.' : above.kind === 'operating_profit' ? 'Something below operating profit moved it: interest, tax, investments or a business it left.' : 'Something below profit before tax moved it: tax, or a business it left.',
+      : down && f.prior! > above.prior! && f.prior! - above.prior! > f.value! - above.value! ? `A year ago it was more than ${label}, so something else was in it then.`
+        : above.kind === 'operating_profit' && above.value! > 0 && f.value! > above.value! ? 'It is more than operating profit, so something outside operations is in it.' : above.kind === 'operating_profit' ? 'Something below operating profit moved it: interest, tax, investments or a business it left.' : 'Something below profit before tax moved it: tax, or a business it left.',
     source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];
 }
 

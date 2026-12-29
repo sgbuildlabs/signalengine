@@ -148,7 +148,7 @@ test('a reported slowdown is not told as one when the like-for-like figure held'
 });
 
 test('how long sales have been falling is a number, and then it is no bad quarter', () => {
-  assert.match(acme(-8, [], [], [5, 4, 3, -3, -4]).summary, /Sales have been below a year earlier for 3 quarters in a row/);
+  assert.match(acme(-8, [], [], [5, 4, 3, -3, -4]).summary, /Revenue has been below a year earlier for 3 quarters in a row/);
   assert.doesNotMatch(acme(-8, [], [], [5, 4, 3, 2, -4]).summary, /below a year earlier/);
 });
 

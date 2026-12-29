@@ -114,7 +114,7 @@ test('costs that grow faster than sales are the headline, without a fall in prof
   assert.match(page([figure('sales', 108, 100), release({ said })]).headline, /costs grew 12% while its revenue grew 8%/);
   const flat = buildBrief({ ...base, created_at: '2026-12-20T00:00:00Z', entity: { ...base.entity, name: 'Acme', cik: '0000000001' }, evidence: [filed, figure('sales', 1006, 1000), release({ said })], raw_signals: [], series: [], rules: 2 } as unknown as RunRecord, 'sell');
   assert.equal(flat.stepsTitle, 'Do this');
-  assert.ok(flat.steps.some((s) => /Sales are flat and costs are up 12%/.test(s.text)));
+  assert.ok(flat.steps.some((s) => /Revenue is flat and costs are up 12%/.test(s.text)));
 });
 
 test('refunds in profit are taken out, on the same footing a year ago', () => {
@@ -327,7 +327,7 @@ test('two lines above the cards: its own reason, then a deal, and nothing twice'
   // The card on net profit says it, so the card on operating profit does not.
   assert.equal(cuts.changes.filter((f) => /Net profit fell 44%/.test(`${f.title} ${f.soWhat}`)).length, 1);
   const thin = page([figure('sales', 110, 100), figure('operating_profit', 8, 10), release({ opened: true, said: [why] })]);
-  assert.match(thin.summary, /gives no reason for its profit that we could read/, 'its reason for sales stands on the same page');
+  assert.match(thin.summary, /^It puts the growth down to “higher prices”/, 'its reason for sales comes before the word that it gives none');
 });
 
 test('the words of a step fit the trade, and are neutral when the trade is not on record', () => {

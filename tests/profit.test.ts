@@ -19,11 +19,12 @@ const page = (evidence: EvidenceItem[], more: object = {}, goal: 'sell' | 'buy' 
 const whole = (b: ReturnType<typeof buildBrief>) => [b.headline, b.summary, ...b.changes.flatMap((f) => [f.title, f.detail, f.soWhat]), ...b.steps.map((s) => s.text), ...b.signs.map((s) => s.text), b.sure?.unknown].join('\n');
 
 test('a profit that collapsed is measured against the costs on record, and no charge is guessed', () => {
-  const b = page([figure('sales', 1000, 990), figure('operating_profit', 25, 58), figure('gross_profit', 220, 180), figure('research_cost', 98, 57)], margins(2.5, [5.9, 5.7, 4.2, 4.1]));
+  const b = page([figure('sales', 1000, 990), figure('operating_profit', 25, 58), figure('gross_profit', 180, 180), figure('research_cost', 98, 57)], margins(2.5, [5.9, 5.7, 4.2, 4.1]));
   assert.match(b.summary, /Research rose from 5\.8% to 9\.8% of sales/);
   assert.doesNotMatch(whole(b), /one-time|charge/);
+  assert.doesNotMatch(whole(page([figure('sales', 1000, 990), figure('operating_profit', 25, 58), figure('gross_profit', 220, 180), figure('research_cost', 98, 57)])), /Research rose from/, 'the costs on record do not add up to this fall');
   const none = page([figure('sales', 1060, 1000), figure('operating_profit', 3, 75), figure('gross_profit', 700, 675)]);
-  assert.match(none.summary, /Gross profit rose 3\.7%, so the cost of what it sells is not the reason/);
+  assert.match(none.summary, /Gross profit rose 3\.7%, so the cost of what it sells is not why operating profit fell/);
   assert.doesNotMatch(whole(none), /one-time|charge/);
 });
 
@@ -150,4 +151,44 @@ test('pension accounting is said to be that, and gives no advice on budgets', ()
 test('revenue under contract that halved is told in amounts while sales grow', () => {
   const b = page([figure('sales', 1100, 1000), figure('operating_profit', 90, 110), figure('backlog', 1880, 3910)]);
   assert.match(whole(b), /Revenue under contract but not yet earned is \$1\.88B, against \$3\.91B a year earlier\./);
+});
+
+const trade = (title: string) => item('field', { source: 'SECTOR', title, url: 'https://www.census.gov/x' });
+test('a loss names its measure and both amounts, and a small one after a profit raises no alarm', () => {
+  const turned = page([figure('sales', 111, 100), figure('operating_profit', -0.5, 20)], {}, 'buy');
+  assert.doesNotMatch(whole(turned), /still lost|\bit lost\b|how long it can go on|keep supplying|if it stops/i);
+  assert.match(whole(turned), /operating loss/);
+  assert.match(whole(page([figure('sales', 110, 100), figure('operating_profit', -40, -30), figure('net_result', -60, -45)])), /Its operating loss was \$40M, against \$30M a year earlier/);
+  const crossed = page([figure('sales', 1000, 990), figure('operating_profit', 20, 60), figure('net_result', -74, 47)]);
+  assert.match(crossed.summary, /Its net loss was \$74M, against a profit of \$47M a year earlier/);
+});
+
+test('a sharp move in profit is above the cards, whatever leads the page', () => {
+  for (const said of [[['comparable', 'Comparable store sales increased 0.4%.'], ['sales_reason', 'Sales increased 5%, driven by new store openings.']], [['comparable', 'Organic sales grew 9%.']], []] as Array<Array<[string, string]>>)
+    assert.match((({ headline, summary }) => `${headline} ${summary}`)(page([figure('sales', 105, 100), figure('operating_profit', 16, 20), release(said)])), /operating profit fell 20%/i);
+});
+
+test('a bank or an insurer lost no sales, and a shop has no terms to sign', () => {
+  const fell = [figure('sales', 70, 100), figure('pretax_profit', 5, 20)];
+  assert.doesNotMatch(whole(page([...fell, trade('US firms in finance and insurance rate their outlook 60 of 100')], {}, 'compete')), /what people buy|won those sales|sales were lost/);
+  for (const change of [70, 101, 130]) assert.doesNotMatch(whole(page([figure('sales', change, 100), figure('operating_profit', 12, 8), trade('20% of US firms in retail trade use AI')], {}, 'buy')), /better price|response times|renewal|named contact|as long as you can get it/i);
+});
+
+test('growing orders give a buyer no better terms, and a restated or shrunk base gives no comparison', () => {
+  const behind = [figure('sales', 104, 100), item('peers', { source: 'PEERS', title: 'Acme 4%, the middle one of 24 other makers of tools grew 14%', url: 'https://www.sec.gov/f', published_at: '2026-09-30', record: { kind: 'peers', unit: 'percent', value: 4, prior: 14, weighted: 12, of: 24, until: '2026-09-30' } })];
+  assert.match(whole(page([...behind, figure('backlog', 300, 300)], {}, 'buy')), /offer more to keep you/);
+  assert.doesNotMatch(whole(page([...behind, figure('backlog', 420, 300)], {}, 'buy')), /offer more to keep you/);
+  assert.doesNotMatch(whole(page([figure('sales', 104, 100, { restated: true }), figure('backlog', 420, 300)])), /up 40%|against \$300M/);
+});
+
+test('a reason on volume or fuel is read, and what worked against it is not cut without a word', () => {
+  assert.match(whole(page([figure('sales', 114, 100), figure('operating_profit', 20, 19.8), release([['sales_reason', 'Revenue increased 14% on a volume increase of 3% year-over-year, and higher fuel surcharges.']])])), /volume increase of 3%/);
+  assert.match(whole(page([figure('sales', 106, 100), release([['sales_reason', 'Sales up 6%, driven by growth in the Americas and EMEA, partially offset by a decline in China.']])])), /with other things working against it/);
+  assert.doesNotMatch(whole(page([figure('sales', 114, 100), release([['sales_reason', 'Sales increased, driven by our 13th consecutive quarter of growth.']])])), /13th consecutive/);
+});
+
+test('all of the growth came from one part only when no other part grew', () => {
+  const of = (...list: Array<[string, number, number]>) => { const [total, before] = [1, 2].map((i) => list.reduce((n, p) => n + (p[i] as number), 0)); return whole(page([item('sales', { figure: { kind: 'sales', value: total * 1e6, prior: before * 1e6, change: (total / before - 1) * 100, end: '2026-09-30', period: 'quarter', currency: 'USD' }, parts: { by: 'segment', period: 'quarter', end: '2026-09-30', currency: 'USD', total: total * 1e6, before: before * 1e6, list: list.map(([name, v, p]) => ({ name, value: v * 1e6, prior: p * 1e6 })) } })])); };
+  assert.doesNotMatch(of(['Servers', 700, 300], ['Games', 200, 235], ['Embedded', 110, 85]), /All of the growth/);
+  assert.match(of(['Servers', 700, 300], ['Games', 200, 235], ['Embedded', 85, 85]), /All of the growth/);
 });

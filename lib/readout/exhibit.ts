@@ -1,9 +1,9 @@
 import type { HistoryPoint, RunRecord } from '@/lib/types/contracts';
 import type { Fact } from './brief';
 import type { Tone } from './brief-copy';
-import { ahead, behind, keep, splitFits } from './claims';
+import { ahead, behind, keep, lowOfYear, splitFits } from './claims';
 import { allParts, onceLine, partsLine, restName, restOf } from './explain';
-import { cutLine, dealLine, type Diagnosis, elsewhere, even, type Known, mover, oddLine, paceLine, slowLine } from './point';
+import { aLoss, cutLine, dealLine, type Diagnosis, elsewhere, even, type Known, mover, oddLine, paceLine, slowLine } from './point';
 import { DAY, grew, midSentence, money, moneyPair, monthYear, pct, signed } from './words';
 
 /** The one chart of a page: the numbers behind the headline, picked by what explains most. */
@@ -47,7 +47,7 @@ function byParts(k: Known, id: Diagnosis | null, sales: Fact, summary: string): 
   const what = { segment: 'division', region: 'region', product: 'product' }[p.by];
   return {
     form: 'rows', title: own ? `${own.name} ${grew(change(own.value, own.prior) ?? 0)}. All of ${k.parent ?? 'the company'} ${grew(change(p.total, p.before) ?? 0)}` : summary.includes(line!) ? `Where the change came from, by ${what}` : line!,
-    note: [`Change in ${p.period === 'year' ? 'yearly' : 'quarterly'} sales on a year earlier, by ${what}.`, k.days && `This one had ${k.days[0]} days, against ${k.days[1]}.`, id === 'recount' && k.like?.words === 'without deals and currency' && 'These are reported figures. Deals and currency are still in them.', once && !summary.includes(once) && once].filter(Boolean).join(' '),
+    note: [`Change in ${p.period === 'year' ? 'yearly' : 'quarterly'} sales on a year earlier, by ${what}.`, k.days && `This one had ${k.days[0]} days, against ${k.days[1]}.`, k.partLike && `On a comparable basis, ${k.partLike.name} ${grew(k.partLike.change)}.`, id === 'recount' && k.like?.how === 'underlying' && `These are reported figures, not those ${k.like.words}.`, once && !summary.includes(once) && once].filter(Boolean).join(' '),
     bars: list.map((x) => ({ label: x.name, value: x.value - x.prior, text: `${cash(x.value - x.prior, p.currency)} (${moved(x)})`, tone: own && x !== own ? 'past' : toneOf(change(x.value, x.prior) ?? x.value - x.prior), full: `${x.name}: ${money(x.value, p.currency)}, against ${money(x.prior, p.currency)} a year earlier` })),
     table: { head: [what[0].toUpperCase() + what.slice(1), 'Sales', 'A year earlier', 'Change'], rows: [...list.map((x) => [x.name, money(x.value, p.currency), money(x.prior, p.currency), moved(x)]), ['Total', money(p.total, p.currency), money(p.before, p.currency), moved({ value: p.total, prior: p.before })]] },
     source: { label: sales.source, url: sales.url, date: sales.published },
@@ -102,7 +102,7 @@ export function chartOf(id: Diagnosis | null, k: Known, facts: Fact[], summary: 
   const at = (all: HistoryPoint[]) => { const points = all.slice(-QUARTERS); return k.sales!.date && points.length > 0 && Math.abs(Date.parse(points.at(-1)!.ts) - Date.parse(k.sales!.date)) <= 5 * DAY ? points : []; };
   const profit = facts.find((f) => f.id === 'profit');
   const share = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
-  const settled = k.once.length === 0 && (id !== 'recount' || elsewhere(k)) && !k.counted && k.deal?.what !== 'left';
+  const settled = k.once.length === 0 && (id !== 'recount' || elsewhere(k) || k.like?.words === 'on a comparable basis') && !k.counted && k.deal?.what !== 'left';
   if (profit?.margins && k.margins && !k.cleanProfit && settled && k.kept && (id === 'thin' || id === 'profit')) {
     const [now, before] = k.margins;
     const chart = byQuarter(at(k.history.margin), { title: k.sales.currency === 'USD' ? `${k.name} keeps ${now.toFixed(1)} cents of each dollar it sells, against ${before.toFixed(1)} a year ago` : `${k.name} keeps ${now.toFixed(1)}% of its sales, against ${before.toFixed(1)}% a year ago`, note: 'Operating profit as a share of sales, by quarter.', unit: 'Share of sales kept', say: share, tone: (v, y) => toneOf(v - y), source: profit, stands: 'profit' });
@@ -163,10 +163,11 @@ export function triggerOf(id: Diagnosis, k: Known): string | null {
   if (id === 'recount' && k.like) return `Growth ${midSentence(k.like.words)} ${k.like.change < 0 ? 'rises above' : 'falls below'} zero (now ${signed(k.like.change)}).`;
   if (id === 'slow' || (id === 'grow' && k.slowing)) return `Growth is back above ${pct(s.before ?? k.slowing!.from)}, its rate the quarter before (now ${signed(s.change)}).`;
   if (id === 'grow') {
-    // The lowest of the quarters shown is a mark it has not passed. Without one, half of today's rate is.
-    const low = Math.min(...k.history.growth.slice(-5, -1).map((x) => x.value));
+    // The lowest of the last four quarters is a mark it has not passed. Without one, half of today's rate is.
+    const low = lowOfYear(k) ?? 0;
     return low > 0 && low <= 0.85 * s.change && pct(low) !== pct(s.change) && s.before !== null ? `Growth falls below ${pct(low)}, its lowest in the last year (now ${signed(s.change)}).` : `Growth falls below ${pct(s.change / 2)}, half of what it is now (${signed(s.change)}).`;
   }
+  if (id === 'profit' && p && p.value > 0 && p.prior < 0) return `It makes ${aLoss(p)} again (now a profit of ${money(p.value, p.currency)}).`;
   if (!['shrink', 'steady', 'profit'].includes(id) || !s.value || !s.prior || k.oddYearAgo) return null;
   const span = s.period === 'year' ? 'a year' : 'a quarter';
   return `Sales for ${span} ${s.change < 0 ? 'pass' : 'drop below'} ${money(s.prior, s.currency)}, the level of a year ago (now ${money(s.value, s.currency)}).`;

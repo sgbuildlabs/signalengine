@@ -32,12 +32,9 @@ export function isShare(parts: Parts, part: Part): boolean {
   const change = parts.total - parts.before;
   return change !== 0 && by(part) * change > 0 && Math.abs(by(part)) < 0.95 * Math.abs(change) && noneAgainst(parts, part);
 }
-/** It went against the total, and by enough to be named before a small part that moved more. */
-const matters = (parts: Parts, p: Part) => { const change = parts.total - parts.before; return by(p) * change < 0 && Math.abs(by(p)) >= 0.25 * Math.abs(change) && Math.abs(by(p)) >= 0.01 * p.prior; };
-const largest = (list: Part[]): Part | null => list.reduce<Part | null>((a, b) => (a && a.value >= b.value ? a : b), null);
 const noneAgainst = (parts: Parts, part: Part) => { const change = parts.total - parts.before; return allParts(parts).every((p) => p.name === part.name || by(p) * change >= 0 || Math.abs(by(p)) <= 0.1 * Math.abs(change)); };
 /** One part is the whole story: the others together hardly moved. */
-export const isAll = (parts: Parts, part: Part): boolean => { const share = by(part) / (parts.total - parts.before); return share >= 0.95 && share <= 1.1 && noneAgainst(parts, part); };
+export const isAll = (parts: Parts, part: Part): boolean => { const share = by(part) / (parts.total - parts.before); const change = parts.total - parts.before; return share >= 0.95 && share <= 1.1 && noneAgainst(parts, part) && allParts(parts).every((p) => p.name === part.name || by(p) * Math.sign(change) <= 0.05 * Math.abs(change)); };
 
 /** Where a change came from: "US down 14%, China down 7.9%, everywhere else up 32%". Null when no part stands out. */
 export function partsLine(parts: Parts): string | null {
@@ -53,7 +50,7 @@ export function partsLine(parts: Parts): string | null {
   const counts = (p: Part) => isAll(parts, p) || (isShare(parts, p) && Math.abs(by(p)) >= 0.4 * Math.abs(change));
   // A part with no sales a year earlier has no percentage, but it can be most of the story.
   const added = named.filter((p) => p.prior <= 0 && p.value >= 0.1 * Math.abs(change)).sort((a, b) => b.value - a.value)[0];
-  if (added) return change > 0 && counts(added) ? share(added) : null;
+  if (added) return change > 0 && (counts(added) || (isShare(parts, added) && by(added) >= 0.25 * change)) ? share(added) : null;
   const list = named.filter((p) => p.prior > 0 && p.value >= 0);
   if (list.length < 2) return null;
   const moved = (p: Part) => (p.value / p.prior - 1) * 100;
@@ -71,11 +68,10 @@ export function partsLine(parts: Parts): string | null {
     if (restName(parts, rest) !== rest.name && together * change > 0) return `Its divisions together ${change > 0 ? 'added' : 'lost'} ${cash(together)}, but sales outside them ${change > 0 ? 'fell' : 'grew'} ${cash(by(rest))}`;
     return `${list.every((p) => by(p) * change > 0) ? `${NUMBER[list.length]} parts` : start(word(lead))} ${change > 0 ? 'grew' : 'fell'}, but ${rest.name[0].toLowerCase()}${rest.name.slice(1)} ${change > 0 ? 'took' : 'put'} ${cash(by(rest))} ${change > 0 ? 'off' : 'back on'} the total`;
   }
-  // The largest part going the other way is worth a word before a small one that moved more.
-  const main = largest(list)!;
-  const other = matters(parts, main) ? main : against;
+  // What no name covers brought more than any part, so no part comes first.
+  if (rest && by(rest) * change > 0 && Math.abs(by(rest)) > Math.abs(by(lead))) return isShare(parts, rest) ? share({ ...rest, name: restName(parts, rest) }) : null;
   // Something large went the other way, so the total hides two stories.
-  if (by(against) * change < 0 && Math.abs(by(against)) >= 0.25 * Math.abs(change) && Math.abs(moved(other)) >= 1) return start(change > 0 ? `${word(lead)} grew ${pct(moved(lead))} while ${word(other)} fell ${pct(moved(other))}` : `${word(lead)} fell ${pct(moved(lead))} while ${word(other)} grew ${pct(moved(other))}`);
+  if (by(against) * change < 0 && Math.abs(by(against)) >= 0.25 * Math.abs(change) && Math.abs(moved(against)) >= 1) return start(change > 0 ? `${word(lead)} grew ${pct(moved(lead))} while ${word(against)} fell ${pct(moved(against))}` : `${word(lead)} fell ${pct(moved(lead))} while ${word(against)} grew ${pct(moved(against))}`);
   // A small part can bring a good piece of the change next to one that is nearly the whole company.
   const small = whole(lead) && list.filter((p) => p !== lead && isShare(parts, p) && Math.abs(by(p)) >= 0.25 * Math.abs(change) && Math.abs(moved(p)) >= 2 * Math.abs(moved(lead))).sort((a, b) => Math.abs(by(b)) - Math.abs(by(a)))[0];
   if (small) return `${share(lead)}, and ${word(small)} ${cash(by(small))}`;
@@ -83,7 +79,7 @@ export function partsLine(parts: Parts): string | null {
   if (counts(lead)) return whole(lead) ? null : share(lead);
   if (list.length === named.length && list.every((p) => by(p) * change > 0) && noneAgainst(parts, lead)) return `${NUMBER[list.length]} parts ${change > 0 ? 'grew' : 'fell'}, ${word(lead)} by the most: ${cash(by(lead))}`;
   if (list.length === named.length && list.every((p) => p === lead || by(p) * change <= 0)) return `Only ${word(lead)} ${change > 0 ? 'grew' : 'fell'}, by ${cash(by(lead))}`;
-  return start(`${word(lead)} ${change > 0 ? 'grew' : 'fell'} the most, by ${cash(by(lead))}${by(main) * change < 0 && Math.abs(moved(main)) >= 1 ? `, while ${word(main)} ${change > 0 ? 'fell' : 'grew'} ${pct(moved(main))}` : ''}`);
+  return start(`${word(lead)} ${change > 0 ? 'grew' : 'fell'} the most, by ${cash(by(lead))}`);
 }
 /** "with product revenue up 32% and services revenue up 1%": two halves of its sales, as the company gives them. */
 export function partsSaid(text: string | null): string | null {
@@ -97,9 +93,9 @@ export function partsSaid(text: string | null): string | null {
 /** "Revenue By Client Type" is the heading of a table, no part of a business. A name that says nothing outside the filing is none either. */
 const growing = (parts: Parts | null): Part[] => (!parts || parts.own || parts.total - parts.before < 0.01 * parts.before || parts.list.some((p) => /\b(?:by|total) /i.test(p.name)) ? [] : parts.list.filter((p) => p.name !== REST && partWords(parts, p.name) === p.name).sort((a, b) => by(b) - by(a)));
 /** The part that added the most sales to a total that grew. */
-export const topPart = (parts: Parts | null): { name: string; added: string } | null => { const p = growing(parts).find((p) => by(p) > 0 && parts!.list.every((x) => by(x) <= by(p))); return p ? { name: p.name, added: money(by(p), parts!.currency) } : null; };
-/** The part that stood still or fell while the total grew: the largest one when its fall matters, or else the one that lost the most sales. */
-export const lowPart = (parts: Parts | null): { name: string; change: number } | null => { const all = growing(parts); const main = largest(all); const p = main && matters(parts!, main) ? main : all.at(-1); const change = p && p.prior > 0 ? (p.value / p.prior - 1) * 100 : null; return change !== null && change < 0.5 ? { name: p!.name, change } : null; };
+export const topPart = (parts: Parts | null): { name: string; added: string } | null => { const p = growing(parts).find((p) => by(p) > 0 && allParts(parts!).every((x) => by(x) <= by(p))); return p ? { name: p.name, added: money(by(p), parts!.currency) } : null; };
+/** The part that lost the most sales, or stood still, while the total grew. A part too small to matter to the total is none. */
+export const lowPart = (parts: Parts | null): { name: string; change: number } | null => { const p = growing(parts).at(-1); const change = p && p.prior > 0 && (p.prior >= 0.05 * parts!.before || -by(p) >= 0.1 * (parts!.total - parts!.before)) ? (p.value / p.prior - 1) * 100 : null; return change !== null && change < 0.5 ? { name: p!.name, change } : null; };
 /** The part that brought most of the growth, by a name that says something, when the sentence above points at it. */
 export function leadPart(parts: Parts | null): string | null {
   const top = parts?.list.find((p) => p.name === topPart(parts)?.name);
@@ -113,20 +109,21 @@ export function weakestPart(parts: Parts | null): string | null {
 }
 
 // ---------- What the company itself gives as a reason ----------
-const CAUSE = /(?:due to|driven (?:primarily |mainly |largely )?by|fuell?ed by|supported by|helped by|thanks to|reflect(?:s|ed|ing)|as a result of|because of|attributable to|led by)\s+(.*)/i;
+const CAUSE = /(?:due to|(?:primarily|mainly|largely) from|driven (?:primarily |mainly |largely )?by|fuell?ed by|supported by|helped by|thanks to|reflect(?:s|ed|ing)|as a result of|because of|attributable to|led by|including (?=[^,;.]*\b(?:head|tail)winds?\b)|\bon (?=(?:an? )?(?:[\w-]+ )?(?:volume|price|pricing)\b))\s*(.*)/i;
 /** Where the reasons end and what worked against them begins: "partially offset by", "which more than offset". */
 const OFFSET = /;|,? (?:(?:which|that|and) )?(?:(?:more than|partially|partly|largely|mostly|fully|only) )*offset\b|,? (?:partially|partly) /i;
 /** Only the first reason. What comes after "partially offset by" points the other way. */
-export const firstCause = (text: string | null) => CAUSE.exec(text ?? '')?.[1]?.split(/,|;| partially | partly | offset | and /i)[0] ?? '';
+const causes = (text: string | null) => { const m = CAUSE.exec(text ?? ''); return m && !/\boffset\b/i.test(m.input.slice(0, m.index)) ? m[1] : ''; };
+export const firstCause = (text: string | null) => causes(text).split(/,|;| partially | partly | offset | and /i)[0];
 /** All the reasons up to what points the other way. */
-export const allCauses = (text: string | null) => (CAUSE.exec(text ?? '')?.[1]?.split(OFFSET)[0] ?? '').trim().replace(/[.,]$/, '');
+export const allCauses = (text: string | null) => causes(text).split(OFFSET)[0].trim().replace(/[.,]$/, '');
 /** What a sentence says before it gives the reason: which figure moved, and which way. */
 export const beforeCause = (text: string) => text.slice(0, CAUSE.exec(text)?.index ?? text.length);
 /** Praise, or a sum of what the total is made of. Neither is a reason. */
-const PRAISE = /\b(?:execution|momentum|performance|broad-based (?:strength|growth|demand))\b|^(?:continued )?(?:strong|solid) (?:growth|results|quarter)$/i;
+const PRAISE = /\b(?:execution|momentum|performance|records?|consecutive (?:quarter|year)|broad-based (?:strength|growth|demand))\b|^(?:continued )?(?:strong|solid) (?:growth|results|quarter)$/i;
 const SUM = /\borganic\b|percentage[- ]point|\bunderlying (?:sales|revenue|growth)|\boperational(?:ly)? (?:increase|decrease|growth|decline)|\badjusted (?:operating|gross|net)\b/i;
 /** Growth because sales grew somewhere says where, not why. Names are told by their capitals, so that part must not ignore case. */
-const WHERE = /segments?\b|division|across|region|sectors\b|internationally|\b(?:our|its|both|all|the) (?:[\w&-]+ ){1,5}(?:business|programs?|segments?|services|solutions|network)\b|(?:growth|increases?|decreases?|declines?) in (?:both|all|our|its)\b|(?:higher|lower|increased|decreased|growth in|increase in|decrease in|decline in) (?:[\w-]+ ){0,4}(?:sales|revenues?)\b/i;
+const WHERE = /segments?\b|division|across|region|sectors\b|internationally|\b(?:our|its|both|all|the) (?:[\w&-]+ ){1,5}(?:business|programs?|segments?|services|solutions|network)\b|(?:growth|increases?|decreases?|declines?) in (?:both|all|our|its)\b|(?:higher|lower|increased|decreased|growth in|increase in|decrease in|decline in) (?:(?!and )[\w-]+ ){0,4}(?:sales|revenues?)\b(?! leverage)/i;
 const IN_PLACE = /(?:[Gg]rowth|[Ii]ncreases?|[Dd]ecreases?|[Dd]eclines?) in \p{Lu}/u;
 /** "double-digit growth in cloud applications", said about sales. */
 const GREW_IN = /^(?:[\w%.-]+ ){0,4}(?:growth|increases?|decreases?|declines?|strength) in /i;
@@ -156,7 +153,7 @@ type Figured = 'sales' | 'profit' | 'costs';
 /** The end of a clause that goes on, so no end of a quotation. */
 export const OPEN_END = /\b(?:and|or|which|that|than|by|of|in|the|an?|to|with|for|from|as|more|partially)$/i;
 /** `text` is word for word. `whole`: nothing the company listed was left out. */
-export interface Reason { text: string; where: boolean; whole: boolean }
+export interface Reason { text: string; where: boolean; whole: boolean; /** The sentence goes on with what worked the other way. */ against?: boolean }
 /** The items of a list that are reasons for a move this way, as one piece of the sentence. `up`: whether the figure rose. */
 export function reasonIn(sentence: string | null, about: { on?: Figured; up?: boolean | null; names?: string[] } = {}, most = 24): Reason | null {
   if (!sentence || (SEQUENTIAL.test(sentence) && !YEARLY.test(sentence))) return null;
@@ -177,7 +174,7 @@ export function reasonIn(sentence: string | null, about: { on?: Figured; up?: bo
   if (text.length < 4 || wordCount(text) > most || OPEN_END.test(text)) return null;
   // "Mounjaro and Zepbound" are products, and a phrase with the name of a part in it is about that part.
   const places = /^(?:\p{Lu}[\w®™’-]*(?: |$)|(?:and|the|of) )+$/u.test(first) || names.some((n) => first.toLowerCase().includes(n.toLowerCase().split(/ and | & /)[0]));
-  return { text, where: places || ((WHERE.test(first) || IN_PLACE.test(first) || (on === 'sales' && GREW_IN.test(first))) && !PRICE.test(first) && !VOLUME.test(first)), whole: text === all };
+  return { text, where: places || ((WHERE.test(first) || IN_PLACE.test(first) || (on === 'sales' && GREW_IN.test(first))) && !PRICE.test(first) && !VOLUME.test(first)), whole: text === all, ...(/\boffset\b/i.test(sentence.slice(sentence.indexOf(all) + all.length)) && { against: true }) };
 }
 export const PRICE = /\bpric(?:e|es|ing)\b|\byields?\b|surcharge|average (?:ticket|transaction|check)|rate increases/i;
 export const VOLUME = /\bvolumes?\b|\b(?:more|new|additional|number of|growth in|increase in) (?:[\w-]+ )?customers?\b|\bcustomer (?:growth|additions|gains)\b|\btraffic\b|\btransactions\b|memberships?\b|\bsubscribers?\b|concentrate sales|\bunits\b/i;
@@ -251,6 +248,13 @@ export function movedCost(sales: Figure, kept: [now: number, before: number], co
   const against = (c: Cost) => (c.now - c.before) * -Math.sign(by);
   const top = costs.flatMap(({ name, figure: f }): Cost[] => (f.value !== null && f.prior !== null && f.end === sales.end && f.period === sales.period && f.currency === sales.currency ? [{ name, now: (f.value / sales.value!) * 100, before: (f.prior / sales.prior!) * 100 }] : [])).sort((a, b) => against(b) - against(a))[0];
   const paid = (c: [number, number]): [number, number] => [c[0] * sales.value! / 100, c[1] * sales.prior! / 100];
+  // All the costs on record together have to lead to this move. When they point the other way, one that is not listed made it. In money that shows once both large ones are known.
+  const all = costs.filter((c) => c.figure.value !== null && c.figure.prior !== null);
+  const sum = all.reduce((n, { figure: f }) => n + f.value! / sales.value! - f.prior! / sales.prior!, 0) * -100;
+  const left = sales.value - sales.prior - all.reduce((n, { figure: f }) => n + f.value! - f.prior!, 0);
+  const profit = (kept[0] * sales.value - kept[1] * sales.prior) / 100;
+  const covers = (known: number, move: number) => known * move > 0 && Math.abs(known) >= Math.abs(move) / 2;
+  if (!covers(sum, by) || (['The cost of what it sells', 'Overhead'].every((name) => all.some((c) => c.name === name)) && profit * by > 0 && !covers(left, profit))) return null;
   return top && Math.abs(by) >= 0.2 && against(top) >= 0.5 && against(top) >= Math.abs(by) / 2 && costInMoney({ value: sales.value, prior: sales.prior }, paid(kept), paid([top.now, top.before])) ? top : null;
 }
 

@@ -249,7 +249,7 @@ function unitsOf(lines: Line[], name: string): Unit[] {
 }
 
 // ---------- What each sentence is about ----------
-const REASON = /\b(?:due (?:primarily |mainly |largely |principally )?to|driven (?:\w+ )?by|reflect(?:s|ed|ing)?|as a result of|because of|attribut(?:able|ed) (?:\w+ )?to|led by|resulting from|resulted (?:\w+ )?from|result of|fueled by|supported by|benefit(?:ed|ing) from|on (?:higher|lower|strong|stronger|improved|broad|broad-based|favorable))\b/i;
+const REASON = /\b(?:due (?:primarily |mainly |largely |principally )?to|driven (?:\w+ )?by|reflect(?:s|ed|ing)?|as a result of|because of|attribut(?:able|ed) (?:\w+ )?to|led by|resulting from|resulted (?:\w+ )?from|result of|fueled by|supported by|benefit(?:ed|ing) from|on (?:higher|lower|strong|stronger|improved|broad|broad-based|favorable|(?:an? )?(?:[\w-]+ )?(?:volume|price|pricing)))\b/i;
 /** "The increase was primarily due to...": the reason comes in a sentence of its own. */
 const FOLLOW_UP = /^(?:This|These|The) (?:[\w-]+ ){0,7}?(?:increase|decrease|decline|growth|improvement|change|difference|expansion|contraction|results?|was|were|is|reflects?)\b/i;
 /** "Service revenue growth of 2.9 percent was offset by a 9.0 percent decline in equipment revenue." */
