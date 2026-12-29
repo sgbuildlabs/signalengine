@@ -20,6 +20,8 @@ export interface Known {
   /** Growth is below the quarters before it and well below this earlier one. */
   slowing: { from: number; when: 'a year ago' | 'the quarter before' | 'two quarters before' } | null;
   profit: Result | null; net: Result | null;
+  /** The total of the newest report when it has no growth to tell, and the kind of period it and the profit are for. */
+  total: { value: number; currency: string; end: string } | null; period: 'quarter' | 'year';
   /** More than half of the profit is gone while sales held up. */
   collapsed: boolean;
   /** A year ago sales had dropped and it made a loss, so that quarter is no yardstick. */
@@ -62,7 +64,7 @@ export interface Known {
   publicMove: number | null;
 }
 export type Role = 'chief executive' | 'finance chief';
-export interface Deal { date: string; many: boolean; /** All of them after the quarter we show. */ later: boolean }
+export interface Deal { date: string; many: boolean; /** All of them after the quarter we show. */ later: boolean; /** Growth went another 8 points or more from the last quarter before one of them to a quarter after it. */ moved: boolean }
 export interface Jump { end: string; from: number; to: number }
 
 const recordsOf = (r: RunRecord, kind: RecordKind): Array<EvidenceItem & { record: PublicRecord }> => r.evidence.filter((e): e is EvidenceItem & { record: PublicRecord } => e.record?.kind === kind);
@@ -79,7 +81,37 @@ const DEAL_DAYS = 460;
 export const isDeal = (e: EvidenceItem, name: string, now: number) => e.event === '2.01' && !!e.published_at && !withinItself(e.quote ?? '', name) && (now - Date.parse(e.published_at)) / DAY <= DEAL_DAYS;
 export function dealIn(r: RunRecord, name: string, now: number, end?: string | null): Deal | null {
   const all = r.evidence.filter((e) => isDeal(e, name, now)).sort((a, b) => b.published_at!.localeCompare(a.published_at!));
-  return all.length ? { date: all[0].published_at!, many: all.length > 1, later: !!end && all.every((e) => e.published_at! > end) } : null;
+  const points = pointsOf(r, 'revenue_growth');
+  const newest = r.evidence.flatMap((e) => (e.figure?.kind === 'sales' && e.figure.period === 'quarter' && e.figure.change !== null ? [{ ts: e.figure.end ?? new Date(Date.parse(e.published_at!) - 40 * DAY).toISOString(), value: e.figure.change }] : [])).filter((n) => !points.some((p) => Math.abs(daysBetween(p.ts, n.ts)) < 45));
+  const growth = even([...points, ...newest].sort((a, b) => a.ts.localeCompare(b.ts)));
+  const moves = (day: string) => { const before = growth.filter((p) => p.ts < day).at(-1); return !!before && growth.some((p) => p.ts >= day && Math.abs(p.value - before.value) >= 8); };
+  return all.length ? { date: all[0].published_at!, many: all.length > 1, later: !!end && all.every((e) => e.published_at! > end), moved: all.some((e) => moves(e.published_at!)) } : null;
+}
+/** Growth and history that belong to a total which does not hold go with it. */
+const without = (r: RunRecord, sales: EvidenceItem, figure: Partial<Figure>): RunRecord => {
+  const own = new Set(['revenue_growth', 'operating_margin']);
+  return { ...r, raw_signals: r.raw_signals.filter((s) => !own.has(s.signal_type)), series: r.series.filter((s) => !own.has(s.signal_type)),
+    evidence: r.evidence.filter((e) => e.record?.kind !== 'peers').map((e) => (e === sales ? { ...e, parts: undefined, figure: { ...e.figure!, ...figure } } : e)) };
+};
+/** Totals that do not fit the other figures of the same quarter are not told. Older runs hold some. */
+export function coherent(r: RunRecord): RunRecord {
+  const item = r.evidence.filter((e) => e.figure?.kind === 'sales' && e.figure.end && e.event !== '2.02').sort((a, b) => b.figure!.end!.localeCompare(a.figure!.end!))[0] as EvidenceItem | undefined;
+  const s = item?.figure;
+  if (!item || !s?.value || !s.end) return r;
+  const same = (kind: Figure['kind']) => r.evidence.find((e) => e.figure?.kind === kind && e.figure.end && e.figure.period === s.period && e.figure.currency === s.currency && Math.abs(daysBetween(e.figure.end, s.end!)) <= 5)?.figure;
+  // A bank can tag its fees alone as revenue. Its profit then comes out larger than what it took in.
+  const field = r.evidence.filter((e) => e.source === 'SECTOR').map((e) => e.title);
+  const profit = same('pretax_profit') ?? same('operating_profit');
+  if (profit?.value && profit.value > s.value && (field.length ? field.some((t) => /\bfinance and insurance\b/.test(t)) : profit.kind === 'pretax_profit')) return without(r, item, { value: null, prior: null, change: null });
+  // The total of a year ago can be that of one segment. The share left after the cost of the goods then jumps, and nothing else bears the growth out.
+  const gross = same('gross_profit');
+  if (!s.prior || !gross?.value || !gross.prior || gross.prior < 0 || Math.abs(gross.value / s.value - gross.prior / s.prior) <= 0.06) return r;
+  const release = newestResults(r);
+  const late = release?.published_at ? daysBetween(release.published_at, s.end) : -1;
+  const told = late >= 0 && late <= 80 ? quotesOf(release, [r.entity.name, r.entity.legal_name ?? '']).stated : null;
+  const total = !!told?.amount && Math.abs(told.amount[0] - s.value) <= told.amount[1];
+  const apart = told && (total || told.dated) && s.change !== null ? Math.abs(told.change - s.change) > 2 : !r.series.some((x) => x.signal_type === 'revenue_growth' && x.points.length >= 4);
+  return apart ? without(r, item, { prior: null, change: total ? told!.change : null }) : r;
 }
 /** Growth by quarter with none missing, the newest last. */
 function unbroken(points: HistoryPoint[]): HistoryPoint[] {
@@ -134,7 +166,8 @@ function dueOf(r: RunRecord, now: number): Known['due'] {
   const third = d.getUTCDate() <= 10 ? 'early ' : d.getUTCDate() <= 20 ? 'mid-' : 'late ';
   return at > now ? { at, about: `${third}${d.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' })}`, exact: false } : null;
 }
-export function learn(r: RunRecord, name: string, facts: Fact[], now: number): Known {
+export function learn(record: RunRecord, name: string, facts: Fact[], now: number): Known {
+  const r = coherent(record);
   const sales = facts.find((f) => f.id === 'sales');
   const change = sales?.change ?? null;
   const release = newestResults(r);
@@ -179,7 +212,7 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   return {
     name, parent: r.entity.parent ?? null,
     sales: change === null ? null : { change, when: sales!.when ?? 'last quarter', date: sales!.date, end, value: f?.value ?? null, prior: f?.prior ?? null, currency: f?.currency ?? 'USD', yearAgo, before: restated ? null : before, period: f?.period ?? 'quarter' },
-    history: { growth, margin }, slowing: sales?.slowing ?? null, profit: above, net, collapsed,
+    history: { growth, margin }, slowing: sales?.slowing ?? null, profit: above, net, collapsed, total: change === null && f?.value && f.end ? { value: f.value, currency: f.currency, end: f.end } : null, period: f?.period ?? 'quarter',
     oddYearAgo: !!sales?.unusual || ((yearAgo ?? 0) <= -10 && !!lossThen[1] && lossThen[1].value < 0 && lossThen.every((p) => !p || p === lossThen[1] || p.value > 0)),
     margins, kept: collapsed ? null : points <= -1 ? 'less' : points >= 1 ? 'more' : null,
     parts: readable(item?.parts), partsBefore: fresh ? readable(r.evidence.find((e) => e.figure?.kind === 'sales' && e.figure.end)?.parts) : null,
@@ -202,9 +235,9 @@ export const splitFits = (k: Known): boolean => {
   const shown = p?.own ? p.list.find((x) => x.name === p.own)?.value : p?.total;
   return !!shown && !!k.sales?.value && Math.abs(shown / k.sales.value - 1) <= 0.01;
 };
-/** Growth before and after a purchase, a sale or an extra week does not compare, neither with others nor with its own past. */
-export const unlike = (k: Known): boolean => !!k.deal || !!k.jump;
-const samePeriod = (k: Known) => !!k.sales && !!k.compared && Math.abs(k.compared.own - k.sales.change) < (k.sales.prior === null ? 0.6 : 0.25) && !(k.compared.until && k.sales.end && Math.abs(daysBetween(k.compared.until, k.sales.end)) > 100);
+/** Growth that moved with a deal, or jumped, does not compare with others or with its own past. */
+export const unlike = (k: Known): boolean => !!k.deal?.moved || !!k.jump;
+export const samePeriod = (k: Known) => !!k.sales && !!k.compared && Math.abs(k.compared.own - k.sales.change) < (k.sales.prior === null ? 0.6 : 0.25) && !(k.compared.until && k.sales.end && Math.abs(daysBetween(k.compared.until, k.sales.end)) > 100);
 /** How it stands against its field: the middle company, and where most of the money went. */
 const apart = (k: Known, side: 1 | -1) => !!k.peers && !unlike(k) && !k.days && samePeriod(k) && (k.peers.own - k.peers.median) * side > 5 && k.peers.weighted !== null && (k.peers.own - k.peers.weighted) * side > 5;
 export const behind = (k: Known) => apart(k, -1);

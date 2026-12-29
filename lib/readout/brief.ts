@@ -7,7 +7,7 @@ import { nameTokens } from '@/lib/agents/text';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
 import { DAY, day, grew, midSentence, money, list, moneyPair, monthYear, pct, possessive, rise, share, signed, wordCount } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
-import { beside, dealIn, even, isDeal, jumpIn, learn, newestResults, unlike } from './known';
+import { beside, coherent, dealIn, even, isDeal, jumpIn, learn, newestResults, samePeriod as sameQuarter } from './known';
 import { pointOf, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
 import { partsLine } from './explain';
@@ -103,6 +103,8 @@ export interface Brief {
   about: { text: string | null; url: string } | null;
   headline: string;
   summary: string;
+  /** A listed company the name may stand for, to look up with one press. */
+  maybe: string | null;
   /** The facts behind the headline. */
   changes: Fact[];
   /** What to do with it. The only part that depends on why the reader is looking. */
@@ -170,6 +172,8 @@ const ACRONYMS = new Set(['ibm', 'hsbc', 'sap', 'ups', 'amd', 'ge', 'gm', 'hp', 
 /** What people call it. A name typed in small letters gets its capitals from whoever knows them. */
 function nameOf(r: RunRecord): string {
   const typed = r.entity.name.trim();
+  // A name that is an ordinary word without its last one keeps that one.
+  if (/^\S+ Corp\.?$/.test(r.entity.wikipedia_title ?? '') && r.entity.wikipedia_title!.startsWith(`${typed} `)) return r.entity.wikipedia_title!;
   if (/\p{Lu}/u.test(typed)) return typed;
   if (ACRONYMS.has(typed) || (typed.length <= 5 && /[&\d]/.test(typed))) return typed.toUpperCase();
   if (typed === 'jpmorgan') return 'JPMorgan';
@@ -193,7 +197,7 @@ const EVENTS: Partial<Record<FactKind, (name: string) => EventCopy>> = {
   control: (n) => ({ points: 8, tone: 'ask', title: 'Control of the company changed', lead: `Control of ${n} has changed`, follow: 'control has changed' }),
   restructuring: (n) => ({ points: 7, tone: 'hard', title: 'Filed a restructuring plan', lead: `${n} filed a restructuring plan`, follow: 'it filed a restructuring plan' }),
   writedown: (n) => ({ points: 7, tone: 'hard', title: 'Wrote down the value of assets', lead: `${n} wrote down the value of assets`, follow: 'it wrote down the value of assets' }),
-  deal: (n) => ({ points: 6, tone: 'ask', title: 'Completed a purchase, sale or split-off', lead: `${n} completed a purchase, sale or split-off`, follow: 'it completed a purchase, sale or split-off' }),
+  deal: (n) => ({ points: 6, tone: 'ask', title: 'Completed a deal', lead: `${n} completed a deal`, follow: 'it completed a deal' }),
   signed: (n) => ({ points: 8, tone: 'ask', title: 'Signed a merger agreement', lead: `${n} signed a merger agreement`, follow: 'it signed a merger agreement' }),
   ceo: (n) => ({ points: 7, tone: 'ask', title: 'A filing about its chief executive', lead: `${n} filed a notice about its chief executive`, follow: null }),
   cfo: (n) => ({ points: 6, tone: 'ask', title: 'A filing about its finance chief', lead: `${n} filed a notice about its finance chief`, follow: null }),
@@ -234,11 +238,11 @@ function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
     // The sentence that stands on its own comes first. Only a top office and a plan are told by one that does not.
     const all = [e.said?.find((x) => x.about === 'plan_what')?.text, e.quote].flatMap((t) => (t ? [untitled(plain(t))] : []));
     const sentence = all.find((t) => !leans(t)) ?? (['ceo', 'cfo', 'restructuring'].includes(kind) ? all[0] : undefined) ?? null;
-    // A purchase is told by the sentence that says it is done, and "completed the Transaction" names nothing.
-    const quote = kind === 'deal' && (!/\b(?:complet|consummat|acquir)/i.test(sentence ?? '') || wordCount(sentence!) < 12) ? null : sentence;
+    // "It completed the Transaction" names nothing.
+    const quote = kind === 'deal' && wordCount(sentence ?? '') < 12 ? null : sentence;
     const points = late?.filed ? 3 : faded ? (kind === 'cyber' ? 6 : 4) : base.points <= 1 ? base.points : base.points + (kind === 'deal' || kind === 'signed' ? (age > EVENT_DAYS ? -3 : 0) : age <= 30 ? 1 : age > 90 && !late && !post ? -2 : 0);
     return [{ id: e.id, kind, ...base, ...told, points, quote, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, ...(post && { post }),
-      detail: late ? late.detail : quote === null && kind === 'unread' ? 'We could not read what changed. Open the filing before you mention it.' : quote === null ? `Open the filing to see what ${kind === 'deal' ? 'was bought, sold or split off' : 'it says'}.` : null }];
+      detail: late ? late.detail : quote === null && kind === 'unread' ? 'We could not read what changed. Open the filing before you mention it.' : quote === null ? `Open the filing to see what ${kind === 'deal' ? 'the deal was' : 'it says'}.` : null }];
   });
 }
 
@@ -368,7 +372,7 @@ function salesFact(r: RunRecord, name: string, now: number): Fact[] {
   const weight = flat ? 4 : turned ? 8 : change <= -3 || change >= 10 ? 7 : 5;
   const days = figure ? daysNote(figure, 'revenue') : null;
   // Growth rates of a company put together differently, of a longer quarter or of an old one say nothing about its pace.
-  const slowing = turned || stale || days || period === 'year' || reported?.figure?.restated || dealIn(r, name, now) || jumpIn([...points, ...(points.some((p) => Math.abs(Date.parse(p.ts) - end) < 5 * DAY) ? [] : [{ ts: new Date(end).toISOString(), value: change }])]) ? null : slowdown(points, end, change);
+  const slowing = turned || stale || days || period === 'year' || reported?.figure?.restated || dealIn(r, name, now)?.moved || jumpIn([...points, ...(points.some((p) => Math.abs(Date.parse(p.ts) - end) < 5 * DAY) ? [] : [{ ts: new Date(end).toISOString(), value: change }])]) ? null : slowdown(points, end, change);
   const odd = !fresh && period === 'quarter' && oddYearAgo(r, at.date);
   const words = flat ? 'revenue was flat' : `revenue ${change < 0 ? 'fell' : 'grew'} ${share(change)}`;
   return [{ id: 'sales', kind, points: stale ? weight - 2 : weight, tone: change < 0 && !flat ? 'hard' : kind === 'sales_flat' ? 'ask' : 'good', title: `${words[0].toUpperCase()}${words.slice(1)} ${span}`, ...at, detail: [at.detail, days].filter(Boolean).join(' ') || null,
@@ -474,7 +478,11 @@ function profitFact(r: RunRecord, name: string, now: number): Fact[] {
   const once = less ? { title: `W${less}${words.follow}`, lead: `W${less}${words.lead}`, follow: `w${less}${words.follow}` } : null;
   /** The other lines of the same accounts, as figures. */
   const lines = ([['gross_profit', 'gross profit'], ['research_cost', 'research cost'], ['overhead_cost', 'overhead']] as const).flatMap(([kind, label]) => { const x = figureOf(r, kind)?.figure; return samePeriod(x, f) && x!.change !== null && x!.value! > 0 && x!.prior! > 0 ? [`${label} ${Math.abs(x!.change) < 0.5 ? 'was flat' : x!.change > 0 ? climbed(x!.change) : `fell ${share(x!.change)}`}`] : []; });
-  const shares = margins && raw >= 0 && s?.value ? ` That is ${((raw / s.value) * 100).toFixed(1)}% of revenue${wasLoss ? '' : ((raw / s.value) * 100).toFixed(1) === margins[1].toFixed(1) ? ', the same as a year earlier' : `, against ${margins[1].toFixed(1)}%`}.` : '';
+  // Two shares that only look alike once rounded get the digit that tells them apart.
+  const share_ = margins && s?.value ? (raw / s.value) * 100 : 0;
+  const alike = !!margins && Math.abs(share_ / margins[1] - 1) < 0.01;
+  const digits = [1, 2, 3].find((n) => alike || (margins && share_.toFixed(n) !== margins[1].toFixed(n))) ?? 1;
+  const shares = margins && raw >= 0 && s?.value ? ` That is ${share_.toFixed(digits)}% of revenue${wasLoss ? '' : share_.toFixed(digits) === margins[1].toFixed(digits) ? ', the same as a year earlier' : `, against ${margins[1].toFixed(digits)}%`}.` : '';
   return [{ id: net ? 'net' : 'profit', kind, points, tone: down ? 'hard' : loss || unusual || thinner ? 'ask' : 'good', ...(once ?? words), period: f.period,
     detail: [`${profitAmounts(f)}${shares}`, gain && `It includes a gain of ${money(gain.value, f.currency)}, listed as “${gain.label}”.`, lines.length > 0 && `${lines[0][0].toUpperCase()}${list(lines).slice(1)}.`, daysNote(f, midSentence(PROFIT[f.kind]!.name))].filter(Boolean).join(' '),
     quote: null, soWhat, ...(margins && { margins }), ...(gain && { clean: true }), ...(unusual && { unusual: true }), source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];
@@ -709,7 +717,7 @@ function openingOf(r: RunRecord, name: string, topic: boolean, coverage: Coverag
     return [`${name}: nothing unusual on record`, `Nothing stood out from the usual level in the records that answered.${missing} ${next}`];
   }
   // A near match on the list is the better answer, and then nothing may say that there is none.
-  if (r.entity.maybe && edgarStatus(r) === 'no_data' && !isRegistered(r)) return [`Did you mean ${r.entity.maybe}?`, 'That is the closest name on the SEC’s list of companies. Search for that name to see its filings.'];
+  if (r.entity.maybe && edgarStatus(r) === 'no_data' && !isRegistered(r) && !isPublicBody(r)) return [`Did you mean ${r.entity.maybe}?`, `That is the closest name on the SEC’s list of companies. Look it up to see its filings.`];
   switch (coverage) {
     case 'unanswered':
       if (edgarStatus(r) === 'no_data') return [`Could not check ${name} properly this time`, 'Some of the records we rely on did not answer. Check again in a few minutes.'];
@@ -740,7 +748,8 @@ function withoutRepeats(facts: Fact[], extra: Fact[]): Fact[] {
   return [...facts.filter((f) => !dated.has(f.url)).map((f) => (f === contracts && payers ? { ...f, names: payers.names } : f)), ...extra.filter((f) => f !== payers)];
 }
 
-export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
+export function buildBrief(record: RunRecord, goal: Goal = 'general'): Brief {
+  const r = coherent(record);
   const now = Date.parse(r.created_at);
   const topic = !isCompany(r.mission.target_type);
   const name = nameOf(r);
@@ -758,10 +767,11 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const told = (f: Fact, as: string, q: Told | null): Fact => (q ? { ...f, detail: [f.detail, `In its results release${as}:`].filter(Boolean).join(' '), quote: q.text, ...(q.url !== f.url && { also: [{ label: 'Results release', url: q.url }] }) } : f);
   const facts = rough
     // Growth that was bought or lasted another number of days wins and loses no race.
-    .filter((f) => f.kind !== 'peers' || !(unlike(reader) || reader.days))
+    .filter((f) => f.kind !== 'peers' || !(reader.deal?.moved || reader.days))
     .map((f) => (f.id === 'sales' ? told(f, '', reader.quotes.sales) : f.id === 'profit' && !freshResults(r) ? told(f, ', on profit', reader.quotes.profit)
       // The comparison holds its own growth to one decimal. Rounded once more it would differ from the headline.
-      : f.kind === 'peers' && reader.sales && reader.compared && Math.abs(reader.compared.own - reader.sales.change) <= 0.1 ? { ...f, title: [grew(reader.compared.own), 'stood still'].reduce((t, w) => t.replace(`${name} ${w}`, `${name} ${grew(reader.sales!.change)}`), f.title) } : f));
+      : f.kind === 'peers' && reader.sales && reader.compared && Math.abs(reader.compared.own - reader.sales.change) <= 0.1 ? { ...f, title: [grew(reader.compared.own), 'stood still'].reduce((t, w) => t.replace(`${name} ${w}`, `${name} ${grew(reader.sales!.change)}`), f.title) } : f))
+    .map((f) => (f.kind === 'peers' && reader.compared?.until && !sameQuarter(reader) ? { ...f, title: `${f.title}, in the quarter around ${monthYear(reader.compared.until)}` } : f));
   // The profit on record is that of the quarter before, so what the release says about profit has a card of its own.
   const words = reader.quotes.profit;
   if (words && freshResults(r)) facts.push({ id: 'told', kind: 'results', points: 3, tone: 'ask', title: 'What its results release says about profit', detail: null, quote: words.text, soWhat: null, source: 'Results release', by: 'EDGAR', url: words.url, date: words.date, published: words.date, lead: null, follow: null });
@@ -815,9 +825,9 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   const missing = !point || leads || !answered.includes('EDGAR') ? null
     : closed ? `It filed something on leadership or pay on ${day(closed.date!)} that we could not read. It is under “Also on record”.`
       : figures && !profitOf(r) && !r.entity.parent && !reader.quotes.profit ? 'We could not read its profit from its filings.' : null;
-  const gap = leads ? (unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.` : null) : noFigures ? (['partial', 'failed'].includes(edgarStatus(r) ?? '') ? 'Not all of its company filings came through this time. Check again in a few minutes.' : coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
+  const gap = leads ? (unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? It is on the SEC’s list of companies.` : null) : noFigures ? (['partial', 'failed'].includes(edgarStatus(r) ?? '') ? 'Not all of its company filings came through this time. Check again in a few minutes.' : coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
     : unlisted && !latin ? 'Try its name in English letters, or its ticker, like $NKE.'
-      : unlisted && r.entity.maybe ? (headline.startsWith('Did you mean') ? null : `Did you mean ${r.entity.maybe}? Search for that name to see its filings.`)
+      : unlisted && r.entity.maybe ? (headline.startsWith('Did you mean') ? null : `Did you mean ${r.entity.maybe}? It is on the SEC’s list of companies.`)
         : unlisted && coverage !== 'not_found' && !about?.text && !isPublicBody(r) && !/bought by another company/.test(summary) ? 'It may be private, foreign, renamed, or bought by another company. If its shares trade in the US, try the ticker, like $NKE.' : missing;
 
   // What the page shows, not what a source sent: a figure on the whole economy is not something about this name.
@@ -831,7 +841,7 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
   /** The SEC knows a registered company, even when it holds nothing we can use. */
   const knownThere = (id: SourceId) => id === 'EDGAR' && isRegistered(r);
   return {
-    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, changes, steps, exhibit, stepsTitle: point && !leads && goal === 'general' ? 'Our read' : 'Do this', older: r.evidence_mode === 'live' && !person && !topic && !!(r.entity.cik || r.entity.parent) && (r.rules ?? 1) < RULES, sure: found?.sure ?? null, signs: found?.signs ?? [], study: study ? (leads ? 'leads' : 'adds') : null, web: leads ? [] : web, asked: r.mission.question && r.mission.question.toLowerCase() !== name.toLowerCase() ? r.mission.question : null, parent: r.entity.parent ?? null, outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
+    name, typed: r.entity.typed && r.entity.typed.replace(/^\$/, '') !== r.entity.ticker ? r.entity.typed : null, ticker: r.entity.ticker ?? null, topic, coverage, about, headline, summary, maybe: unlisted ? r.entity.maybe ?? null : null, changes, steps, exhibit, stepsTitle: point && !leads && goal === 'general' ? 'Our read' : 'Do this', older: r.evidence_mode === 'live' && !person && !topic && !!(r.entity.cik || r.entity.parent) && (r.rules ?? 1) < RULES, sure: found?.sure ?? null, signs: found?.signs ?? [], study: study ? (leads ? 'leads' : 'adds') : null, web: leads ? [] : web, asked: r.mission.question && r.mission.question.toLowerCase() !== name.toLowerCase() ? r.mission.question : null, parent: r.entity.parent ?? null, outlook: outlookLines.length > 0 ? { lines: outlookLines, url: results!.url, date: results!.published_at } : null, shared: !!r.entity.is_shared, person, tiles, more, news, around, suppliers, gap,
     filing: noFigures && newest ? { ...line(newest), text: newest.title.replace(/^.*?: /, '') } : null,
     recheck: !notConnected(r) && ((coverage === 'unanswered' && !leads) || failed.some((id) => id === 'EDGAR' || (id === 'WIKIMEDIA' && !about?.text) || (id === 'USASPENDING' && !topic) || (topic && !leads && TOPIC_SOURCES.includes(id)))),
     sources: { tooShort, used: answered.filter(uses), other: [...answered.filter((id) => !uses(id)), ...nothing.filter(knownThere)], empty: nothing.filter((id) => !knownThere(id) && id !== 'SECTOR'), failed, noIndustry: nothing.includes('SECTOR') },

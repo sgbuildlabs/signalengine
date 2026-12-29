@@ -72,8 +72,7 @@ export function exhibitOf(k: Known, facts: Fact[], summary: string, /** The page
   const x = chartOf(k, facts, summary);
   const hidden = x && !alone ? facts.find((f) => f.id === x.stands) : undefined;
   // The card it replaces may hold a warning. It moves under the title.
-  const twice = x && summary.includes('The quarter before, revenue') ? { ...x, title: x.title.replace(/ and \S+ the quarter before$/, '') } : x;
-  return twice && { ...twice, note: [twice.note, hidden?.soWhat].filter(Boolean).join(' ') };
+  return x && { ...x, note: [x.note, hidden?.soWhat].filter(Boolean).join(' ') };
 }
 /** What growth did over the quarters shown, not only between the two ends. */
 function growthTitle(k: Known, now: number, yearAgo: number, before: number): string {
@@ -96,7 +95,7 @@ export function chartOf(k: Known, facts: Fact[], summary: string): Exhibit | nul
     const paced = even(k.history.growth);
     const yearAgo = points.find((p) => Math.abs((Date.parse(last.ts) - Date.parse(p.ts)) / DAY - 365) <= 25);
     const title = growthTitle(k, k.sales.change, k.sales.yearAgo, points.at(-2)?.value ?? k.sales.yearAgo);
-    const plain = unlike(k) || summary.includes(title) || (!k.slowing && [yearAgo, points.at(-2)].some((p) => p && !paced.includes(p)));
+    const plain = unlike(k) || summary.includes(title) || (summary.includes('The quarter before, revenue') && title.endsWith('the quarter before')) || (!k.slowing && [yearAgo, points.at(-2)].some((p) => p && !paced.includes(p)));
     const chart = byQuarter(points, { title: plain ? `Sales growth over the last ${points.length} quarters` : title,
       note: `Sales growth on a year earlier, by quarter.${points.some((p) => !paced.includes(p)) ? ' Not all of them had as many weeks as a year earlier.' : ''}`, unit: 'Sales growth', say: signed, tone: toneOf, source: sales, stands });
     if (chart) return chart;
@@ -106,7 +105,7 @@ export function chartOf(k: Known, facts: Fact[], summary: string): Exhibit | nul
     const { own, list } = k.rivals;
     const all = [{ name: k.name, value: own }, ...list.slice(0, 5)].sort((a, b) => b.value - a.value);
     return {
-      form: 'rows', title: `${k.name} ${grew(own)}${Math.abs(own - k.sales.change) >= 0.5 && k.compared?.until ? ` in the quarter around ${monthYear(k.compared.until)}` : ''}. ${list.slice(0, 2).map((x) => `${x.name} ${grew(x.value)}`).join(', ')}`, note: 'Sales growth on a year earlier, in the last quarter we can compare them in. The largest in its field, then the fastest.',
+      form: 'rows', title: `${k.name} ${grew(own)}${Math.abs(own - k.sales.change) >= 0.5 && k.compared?.until ? ` in the quarter around ${monthYear(k.compared.until)}` : ''}. ${list.slice(0, 2).map((x) => `${x.name} ${grew(x.value)}`).join(', ')}`, note: 'Sales growth on a year earlier, in the last quarter we can compare them in. The fastest is on top. The others are the largest and the fastest in its field.',
       bars: all.map((x) => ({ label: x.name, value: x.value, text: short(x.value), tone: x.name === k.name ? toneOf(own) : 'past', full: `${x.name}: ${signed(x.value)}` })),
       table: { head: ['Company', 'Sales growth'], rows: all.map((x) => [x.name, signed(x.value)]) }, source: { label: field.source, url: field.url, date: field.published }, stands: field.id,
     };

@@ -108,6 +108,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         <h1>{brief.headline}</h1>
         <p className="lede">{brief.summary}</p>
         {brief.gap && <p className="note">{brief.gap}</p>}
+        {brief.maybe && live && <p className="note no-print"><button type="button" className="lnk" onClick={() => onSearch(brief.maybe!)}>Look up {brief.maybe}</button></p>}
       </header>
       {brief.exhibit && <ExhibitChart x={brief.exhibit} />}</div>
 

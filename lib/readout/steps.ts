@@ -1,6 +1,7 @@
 import type { Fact } from './brief';
 import type { Goal } from './brief-copy';
-import { behind, falls, type Known } from './known';
+import { behind, falls, heavyLoss, type Known, splitFits, unlike } from './known';
+import { partsLine } from './explain';
 import { type Diagnosis, type Point, triggerOf } from './point';
 import { DAY, list, shortDay } from './words';
 
@@ -33,7 +34,7 @@ const ANY: Play = {
 /** Whether a fall is new is a count, not a guess. */
 function fallen(k: Known): string {
   const f = falls(k);
-  return !k.deal && !k.jump && k.sales!.period !== 'year' && f.of >= 5 && f.times === 1 ? 'Is this one bad quarter, or the start of a longer fall?' : 'What would have to change for sales to grow again?';
+  return !unlike(k) && k.sales!.period !== 'year' && f.of >= 5 && f.times === 1 ? 'Is this one bad quarter, or the start of a longer fall?' : 'What would have to change for sales to grow again?';
 }
 const PLAYS: Partial<Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>>> = {
   trouble: () => ({ who: 'Your usual contact. Offer help, not a product.', say: `“I read your filing. Does it change anything for ${AREA}?”`, stop: 'they are busy with the incident. Come back later.', buy: 'Ask what it means for your data, your orders and your money.', write: 'What they will tell you, and when.', find: 'What its customers were told.', careful: 'Do not use it in your marketing. It can happen to you.', ask: '“What does this change for the team I would join?”', avoid: 'Do not sign before you have read the filing.', wonder: 'What will this cost, and who pays?' }),
@@ -41,12 +42,13 @@ const PLAYS: Partial<Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play
   merger: () => ({ say: `“You have signed a merger agreement. Does it change anything for ${AREA}?”`, stop: 'they want to wait until the merger is settled.', buy: 'Ask if the merger changes your contact or your terms.', write: 'That your terms hold once the merger is completed.', find: 'What each of the parties sells to your customers.', careful: 'Do not treat it as done. The filing speaks of an agreement.', ask: '“What would the merger change for this team?”', avoid: 'Do not leave without knowing which of the companies you would work for.', wonder: 'What would each side get from it?' }),
   new_boss: (k) => ({ who: `${ANY.who} The chief executive is rarely the right first call.`, say: `“${k.boss!.does === 'comes' ? 'A new chief executive has been named' : 'Your chief executive is leaving'}. Does that change what ${AREA} has to deliver this year?”`, buy: 'Ask if your contact and your terms stay the same.', find: 'What the new chief executive did before.', careful: 'Do not expect a change of course before anybody has announced one.', ask: '“What does the change at the top mean for this team?”', avoid: 'Do not ask for opinions on the people involved.', wonder: 'What will the new chief executive keep, and what will change?' }),
   plan: () => ({ who: 'The head of the area you serve. Ask first if the plan touches it.', say: `“You have filed a restructuring plan. Is ${AREA} part of it?”`, stop: 'nobody can name an owner or a budget.', buy: 'Ask if the plan touches what you buy, or the people who support it.', write: 'How long what you rely on will be supported.', find: 'What the plan covers. Start with the filing.', careful: 'Do not guess at the reason for the plan. Read what the filing says.', ask: '“Does the plan change anything for this team?”', avoid: 'Do not accept before you know if the job is part of the plan.', wonder: 'What will this company stop doing, and who decides?' }),
-  loss: () => ({ who: `${ANY.who} Finance may have to agree.`, say: `“What does ${AREA} have to prove this year to keep its budget?”`, buy: 'Ask if what you buy is still being developed.', write: 'What happens to your money and your data if it stops the product.', find: 'How much cash it has, and how long that lasts.', careful: 'One loss is no proof of trouble.', ask: '“How is this team’s budget decided?”', avoid: 'Do not skip the question of how long the money lasts.', wonder: 'What would it take to make a profit?' }),
-  shrink: (k) => ({ say: `“Is money for ${AREA} protected this year, or under review?”`, stop: 'the answer is “under review” and nobody can give you a date.', write: 'Notice before anything you rely on is dropped.', find: 'Which product or region the fall comes from.', careful: 'Do not assume that the difference went to you.', wonder: fallen(k) }),
+  loss: (k) => ({ who: `${ANY.who} Finance may have to agree.`, say: `“What does ${AREA} have to prove this year to keep its budget?”`, buy: 'Ask if what you buy is still being developed.', ...(heavyLoss(k) ? { write: 'What happens to your money and your data if it stops the product.', find: 'How much cash it has, and how long that lasts.', avoid: 'Do not skip the question of how long the money lasts.' } : { find: 'What it spends most on, and if that is growing.' }), careful: 'One loss is no proof of trouble.', ask: '“How is this team’s budget decided?”', wonder: 'What would it take to make a profit?' }),
+  shrink: (k) => ({ say: `“Is money for ${AREA} protected this year, or under review?”`, stop: 'the answer is “under review” and nobody can give you a date.', write: 'Notice before anything you rely on is dropped.', find: k.parts && splitFits(k) && partsLine(k.parts) ? 'Why the parts in the chart moved as they did.' : 'Which product or region the fall comes from.', careful: 'Do not assume that the difference went to you.', wonder: fallen(k) }),
   lag: (k) => ({ ...(k.peers && behind(k) && { find: 'Which of the others in its field grew most, and where.', careful: 'Do not assume it lost customers. Growing less is not the same.', wonder: 'What do the faster ones in its field do differently?' }) }),
-  thin: () => ({ find: 'What kept its profit from growing as fast as its sales.', wonder: 'What would let profit grow as fast as sales?' }),
+  // Only where both grew can one of them keep up with the other.
+  thin: (k) => (k.sales!.change >= 0.5 && (k.profit?.change ?? -1) > 0 ? { find: 'What kept its profit from growing as fast as its sales.', wonder: 'What would let profit grow as fast as sales?' } : { find: 'What held its profit back.', wonder: 'What held its profit back?' }),
   slow: () => ({ find: 'Where growth slowed: by product, by region or by customer.', wonder: 'Is this a pause, or its new pace?' }),
-  grow: (k) => (k.deal && !k.deal.later ? { find: 'What it bought or sold, and what growth would be without it.', wonder: 'How much of the growth comes from what it bought or sold?' } : k.jump ? { find: 'What changed when growth jumped, such as a purchase or prices.', wonder: 'What made growth jump, and will it last?' } : { find: 'What the growth comes from, and whether you see the same.', wonder: 'What is behind the growth, and will it last?' }),
+  grow: (k) => (k.deal?.moved ? { find: 'What the deal was, and what growth would be without it.', wonder: 'How much of the growth comes from the deal?' } : k.jump ? { find: 'What was different in the quarter when growth jumped.', wonder: 'What made growth jump, and will it last?' } : { find: 'What the growth comes from, and whether you see the same.', wonder: 'What is behind the growth, and will it last?' }),
   public_money: (k, facts) => {
     const top = facts.find((f) => f.rung === 3);
     const from = top?.names?.[0]?.name;
@@ -61,7 +63,7 @@ const PLAYS: Partial<Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play
     const there = top?.kind === 'staffing' ? (top.names ?? []).slice(0, 3).map((n) => n.name) : [];
     if (there.length) return { who: 'Whoever runs IT there. That is where these people were meant to work.', say: `“${list(there)} filed to place people with you. Is ${AREA} covered by them, or open?”`, stop: 'they buy this only through firms already on their list. Then ask one of those to bring you in.', find: `What ${there[0]} does there, and until when.`, careful: 'Filings show plans, not contracts.', ask: '“How much of this team works for outside firms?”', avoid: 'Do not assume all IT work goes to outside firms.', wonder: 'What does it keep in its own hands?' };
     const about = top?.kind === 'lobbying' ? 'what it asks the government for' : top?.kind === 'trials' ? 'its trials' : top?.kind === 'recalls' ? 'its recalls' : 'this';
-    return { who: top?.kind === 'recalls' ? 'Whoever is responsible for quality.' : top?.kind === 'trials' ? 'Whoever runs clinical operations.' : 'The person whose work this touches.', say: `“I read about ${about}. Does that change anything in ${AREA}?”`, stop: 'it does not. Then this page gives you no reason to call.', buy: `Ask if ${about} affects what you buy.`, write: 'Only what the answer changes for you.', find: 'Whether money follows. Look for job adverts and announcements on the same subject.', careful: 'Do not treat this as a plan. It is a clue.', ask: `“How does ${about} touch this team?”`, avoid: 'Do not guess at its results. We have no figures for them here.', wonder: `Why does ${about} matter to it now?` };
+    return { who: top?.kind === 'recalls' ? 'Whoever is responsible for quality.' : top?.kind === 'trials' ? 'Whoever runs clinical operations.' : 'The person whose work this touches.', say: `“I read about ${about}. Does that change anything in ${AREA}?”`, stop: 'it does not. Then leave it there.', buy: `Ask if ${about} affects what you buy.`, write: 'Only what the answer changes for you.', find: 'Whether money follows. Look for job adverts and announcements on the same subject.', careful: 'Do not treat this as a plan. It is a clue.', ask: `“How does ${about} touch this team?”`, avoid: 'Do not guess at its results. We have no figures for them here.', wonder: `Why does ${about} matter to it now?` };
   },
 };
 
@@ -83,10 +85,11 @@ export function stepsFor(point: Point, k: Known, goal: Goal, now: number): Step[
   const play: Play = { ...ANY, ...PLAYS[point.id]?.(k, point.facts), ...(point.facts.some((f) => f.kind === 'flaws') && { buy: 'If you use a product listed here, check that you have its newest version.' }) };
   const row = (label: string, text: string): Step => ({ label, text });
   const due = k.due ? `Around ${k.due.about}, when new results come out.` : 'When new results come out.';
+  const figures = k.sales || k.profit;
   switch (goal) {
     case 'sell': return [row('Talk to', play.who), row('When', contact(k, now).text), row('Say', play.say), row('Stop if', play.stop)];
-    case 'buy': return [row('Check first', play.buy), row('Get in writing', play.write), row('Look again', k.sales ? due : 'In a month.')];
-    case 'compete': return [row('Find out', play.find), row('Be careful', play.careful), row('Look again', k.sales ? `${due}${k.forecast ? ' Compare them with its own forecast for sales, further down.' : ''}` : 'In a month.')];
+    case 'buy': return [row('Check first', play.buy), row('Get in writing', play.write), row('Look again', figures ? due : 'In a month.')];
+    case 'compete': return [row('Find out', play.find), row('Be careful', play.careful), row('Look again', figures ? `${due}${k.forecast ? ' Compare them with its own forecast for sales, further down.' : ''}` : 'In a month.')];
     case 'join': return [row('Ask', play.ask), row('Avoid', play.avoid), row('Read', 'The first link below, before you talk to them.')];
     default: return [row('The open question', play.wonder), row('What would change our view', triggerOf(point.id, k) ?? point.signs.at(-1)?.text ?? 'New figures, or a new filing.')];
   }

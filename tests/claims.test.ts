@@ -101,8 +101,16 @@ function made(seed: number): RunRecord {
   const jumped = d.chance(0.12) ? d.pick([1, 2, 3, 4, 5]) : null;
   const [growth, margins] = [history(change * 100, d.pick([2, 20])), history((now / value) * 100, 6)];
   if (jumped !== null) growth.forEach((p, i) => { p.value = i < jumped ? change * 100 - 35 : change * 100; });
+  // Its own dice, so that the companies above stay as they were: a bank that tags its fees, a year ago of one segment, a deal that moved nothing, a jump of the whole field.
+  const e = dice(seed * 7919);
+  const [odd, own_] = [e.chance(0.25) ? e.pick(['bank', 'segment', 'still', 'field'] as const) : null, evidence.find((x) => x.id === 'sales')];
+  const instead = (id: string, item: EvidenceItem) => { const at = evidence.findIndex((x) => x.id === id); evidence.splice(at < 0 ? evidence.length : at, at < 0 ? 0 : 1, item); };
+  if (odd === 'bank') { instead('field', doc({ id: 'field', source: 'SECTOR', title: TRADES[0], url: 'https://www.census.gov/x' })); instead('profit', doc({ id: 'profit', figure: figure('pretax_profit', value * e.between(1.2, 3), prior * e.between(1.2, 3)) })); }
+  if (odd === 'segment' && own_) instead('gross', doc({ id: 'gross', figure: figure('gross_profit', value * 0.5, prior * e.pick([0.3, 0.6])) }));
+  if (odd === 'still') { instead('deal', doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: 'The proceeds of the notes were used to pay for the cash part of the mergers with Birch.' })); growth.forEach((p, i) => { p.value = change * 100 + (i % 2 ? 2 : 0); }); }
+  if (odd === 'field' && change > 0) { growth.forEach((p, i) => { p.value = change * 100 - (i < 3 ? 30 : 0); }); instead('peers', doc({ id: 'peers', source: 'PEERS', title: `Acme ${change * 100}%, the middle one of 24 other oil and gas producers grew 8%`, url: 'https://www.sec.gov/f', published_at: '2026-09-30', record: { kind: 'peers', unit: 'percent', value: change * 100, prior: change * 100 - 2, weighted: change * 100 - 1, of: 24, until: '2026-09-30', names: [] } })); }
   const signal = (signal_type: string, points: Array<{ ts: string; value: number }>) => ({ ...base.raw_signals[0], source: 'EDGAR', signal_type, raw_value: points[5].value, timestamp: points[5].ts });
-  const full = d.chance(0.8);
+  const full = d.chance(0.8) && odd !== 'segment';
   // The results of the quarter before give their own like-for-like figure.
   if (d.chance(0.6)) evidence.push(doc({ id: 'release2', event: '2.02', title: 'Acme: Quarterly results (8-K item 2.02)', url: 'https://www.sec.gov/r2', published_at: '2026-07-21', said: [{ about: 'comparable', text: said.find((s) => s.about === 'comparable' && d.chance(0.7))?.text ?? d.pick(COMPARABLE) }] }));
   return { ...base, created_at: new Date(NOW).toISOString(), rules: 2, entity: { ...base.entity, name: 'Acme', legal_name: undefined, cik: '0000000001' }, evidence, sources: base.sources.map((s) => (s.source === 'EDGAR' ? { ...s, status: 'success' } : s)),
@@ -123,7 +131,7 @@ test('no sentence without its support, whatever the figures are', () => {
     const r = made(seed);
     const { b, k, wrong: list } = check(r, goal);
     wrong.push(...list.map((v) => ({ ...v, seed, goal })));
-    for (const [kind, holds] of Object.entries({ deal: k.deal, jump: k.jump, stated: k.stated !== null, people: k.people.length, merger: k.merger, plan: k.plan, quote: k.quotes.sales, count: /of the last \d+ quarters/.test(b.summary) })) if (holds) seen.add(kind);
+    for (const [kind, holds] of Object.entries({ deal: k.deal, jump: k.jump, stated: k.stated !== null, people: k.people.length, merger: k.merger, plan: k.plan, quote: k.quotes.sales, count: /of the last \d+ quarters/.test(b.summary), still: k.deal && !k.deal.moved && !k.deal.later, field: /its field grew/.test(b.summary) && k.jump, bank: !k.sales && !k.total && k.profit && /profit before tax/.test(b.headline), value: k.total && /^Revenue was|\. Revenue was/.test(b.summary) })) if (holds) seen.add(kind);
     // Worked out from the page alone, not with the rules.
     const said = [b.headline, b.summary, b.exhibit?.title, b.exhibit?.note, ...b.steps.map((s) => s.text), ...b.signs.map((s) => s.text), b.sure?.unknown, ...shownFacts(b).flatMap((f) => [f.title, f.detail, f.soWhat])].join('\n');
     const where = `seed ${seed}, ${goal}: ${said}`;
@@ -135,7 +143,7 @@ test('no sentence without its support, whatever the figures are', () => {
     for (const words of ['higher prices', 'North segment and', 'Lakes', 'Brightline', 'store closures', 'pension', 'impairment', 'headcount', 'China']) if (!r.evidence.some((e) => e.figure?.gain?.label.includes(words) || e.event === '1.01')) assert.ok(!said.includes(words), `${words}. ${where}`);
   }
   assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} sentences without support`);
-  assert.deepEqual([...seen].sort(), ['count', 'deal', 'jump', 'merger', 'people', 'plan', 'quote', 'stated'], 'the made-up companies reach every case');
+  assert.deepEqual([...seen].sort(), ['bank', 'count', 'deal', 'field', 'jump', 'merger', 'people', 'plan', 'quote', 'stated', 'still', 'value'], 'the made-up companies reach every case');
 });
 
 // ---------- One company with what a rule needs, and its page with one sentence spoiled ----------
@@ -218,21 +226,21 @@ test('a purchase or a jump is in the summary, and then nobody is raced', () => {
   for (const day of ['2026-02-02', '2025-10-02']) {
     const r = company(43, [filed('2.01', day), peers]);
     const { b } = check(r);
-    assert.match(b.summary, /^By (?:February 2, 2026|October 2, 2025) it completed a purchase, sale or split-off\. So growth before and after that day does not compare\./);
+    assert.match(b.summary, /^It completed a deal by (?:February 2, 2026|October 2, 2025)\. Growth before and after that day does not compare\./);
     assert.ok(!shownFacts(b).some((f) => f.kind === 'peers') && !JSON.stringify([b.headline, b.summary, b.exhibit]).includes('its field'));
     assert.ok(rulesOf(r, () => ({ summary: 'Revenue was $1.43B, against $1B a year earlier.' })).includes('deal is not in the summary'));
     assert.ok(rulesOf(r, (page) => ({ summary: `${page.summary} The middle company in its field grew 3%.` })).includes('races its field across a deal'));
   }
   const jumped = company(36, [peers], [5, 5, 4, 33, 35]);
-  assert.match(check(jumped).b.summary, /^Growth jumped in the quarter to March 2026, from 4% to 33%\. Check what changed, such as a purchase or prices\./);
+  assert.match(check(jumped).b.summary, /^Growth jumped in the quarter to March 2026, from 4% to 33%\. (?!Check|In the quarter)/);
   assert.deepEqual(rulesOf(jumped), []);
   assert.ok(rulesOf(jumped, () => ({ summary: 'Revenue was $1.36B, against $1B a year earlier.' })).includes('jump is not in the summary'));
   assert.doesNotMatch(check(company(36, [], [5, 5, 33, 4, 35])).b.summary, /March 2026, from/, 'it did not stay');
   assert.doesNotMatch(check(company(30, [], [-30, -25, -20, 25, 28])).b.summary, /jumped/, 'back from a slump');
   // A purchase after the last day of the quarter is told, and is not in its growth.
   const later = check(company(21, [filed('2.01', '2026-12-04')])).b;
-  assert.match(later.summary, /^By December 4, 2026/);
-  assert.doesNotMatch(JSON.stringify(later.steps), /comes from what it bought/);
+  assert.match(later.summary, /^It completed a deal by December 4, 2026\. The figures here end before that day\. (?!Growth before)/);
+  assert.doesNotMatch(JSON.stringify(later.steps), /comes from the deal/);
 });
 
 test('every filing on a top office is on the page with its sentence, and named by its day', () => {
@@ -283,7 +291,7 @@ test('a sentence starts where it starts: no heading, no bullet, no title of the 
 
 test('a sentence that leans on one before it, or names nothing, is left in the filing', () => {
   const card = (event: string, quote: string) => { const { b, wrong } = check(company(5, [filed(event, '2026-10-29', quote)])); assert.deepEqual(wrong, []); return [...b.changes, ...b.more].find((f) => f.url?.includes('2026-10-29') || f.published === '2026-10-29')!; };
-  for (const quote of ['On October 29, 2026, the Company completed the Transaction.', 'As a result, the Company completed the sale of all of the shares and units that it held in the business on that day.']) assert.deepEqual([card('2.01', quote).quote, card('2.01', quote).detail], [null, 'Open the filing to see what was bought, sold or split off.']);
+  for (const quote of ['On October 29, 2026, the Company completed the Transaction.', 'As a result, the Company completed the sale of all of the shares and units that it held in the business on that day.']) assert.deepEqual([card('2.01', quote).quote, card('2.01', quote).detail], [null, 'Open the filing to see what the deal was.']);
   assert.equal(card('2.01', 'On October 29, 2026, the Company completed the sale of its Lakes business to Birch Corp for cash.').detail, null);
   // The words of a filing on a top office or a plan are shown as they are.
   assert.match(card('2.05', 'These actions include a reduction of approximately 2.5% of the current workforce.').quote!, /^These actions/);
@@ -307,4 +315,77 @@ test('a figure below zero keeps its sign, and all but nothing is not all', () =>
   const amount = (id: string, kind: 'sales' | 'pretax_profit', value: number, prior: number): EvidenceItem => ({ ...company(5).evidence.find((e) => e.figure?.kind === 'sales')!, id, figure: { kind, value, prior, change: (value / prior - 1) * 100, currency: 'USD', period: 'quarter', end: '2026-09-30' } as Figure });
   const r = company(5); r.evidence = [...r.evidence.filter((e) => e.figure?.kind !== 'sales'), amount('s', 'sales', 1.05e9, 1e9), amount('p', 'pretax_profit', 1e6, 3e8)];
   assert.match(check(r).b.headline, /profit before tax fell more than 99%$/);
+});
+
+// ---------- What 72 companies nobody had seen taught ----------
+const of = (id: string, kind: Figure['kind'], value: number, prior: number) => doc({ id, figure: figure(kind, value, prior) });
+const words = (r: RunRecord) => { const pages = GOALS.map((g) => check(r, g)); for (const p of pages) assert.deepEqual(p.wrong, []); return { ...pages[0], all: JSON.stringify(pages.map(({ b }) => [b.headline, b.summary, b.exhibit, b.steps, b.tiles, shownFacts(b), b.more])) }; };
+
+test('fees that a bank tags as revenue are told nowhere, and its profit leads', () => {
+  const bank = (sector: string, profit: Figure['kind'] = 'pretax_profit') => company(3.5, [doc({ id: 'field', source: 'SECTOR', title: sector }), of('p', profit, 2.3e9, 2.35e9), of('n', 'net_result', 1.8e9, 1.9e9), peers]);
+  const { b, k, all } = words(bank(TRADES[0]));
+  assert.equal(b.headline, 'Acme’s profit before tax fell 2.1% last quarter');
+  assert.equal(b.summary, 'Profit before tax was $2.3B, against $2.35B a year earlier.');
+  assert.deepEqual([k.sales, k.history.growth, b.exhibit, /[Rr]evenue (?:grew|was)|\$1\.0[34]\dB|middle company/.test(all)], [null, [], null, false]);
+  assert.match(b.steps.at(-1)!.text, /^Profit before tax is higher than a year earlier/);
+  assert.match(words(bank('20% of US firms in manufacturing use AI', 'operating_profit')).b.headline, /revenue grew 3.5%/, 'elsewhere a gain can do that');
+  assert.ok(rulesOf(bank(TRADES[0]), () => ({ summary: 'Its revenue grew.' })).includes('revenue without a total'));
+});
+
+test('a total of a year ago that is only a part is not compared with', () => {
+  const r = (margin: number, history: boolean, ...more: EvidenceItem[]) => { const x = company(36, [of('g', 'gross_profit', 1.36e9 * 0.72, 1e9 * margin), of('p', 'operating_profit', 4e8, 3e8), ...more], [30, 31, 32, 33, 34]); return history ? x : { ...x, raw_signals: [], series: [] }; };
+  const { b, k, all } = words(r(0.8, false));
+  assert.deepEqual([k.sales, Math.round(k.total!.value), b.headline], [null, 1.36e9, 'Acme’s operating profit rose 33% last quarter']);
+  assert.match(b.summary, /^Revenue was \$1\.36B in the quarter to September 30, 2026\. Operating profit was \$400M, against \$300M/);
+  assert.doesNotMatch(all, /36%|\$1B/);
+  assert.match(words(r(0.8, false, released('Net revenues of $1.36 billion, an increase of 23% from the prior year.'))).b.headline, /^Acme’s revenue grew 23% last quarter/);
+  // A share of sales can move that much. Then the growth before it, or the release, bears the total out.
+  for (const same of [r(0.8, true), r(0.75, false), r(0.8, false, released('Net revenues of $1.36 billion, an increase of 36% from the prior year.'))]) assert.match(words(same).b.headline, /^Acme’s revenue grew 36%/);
+});
+
+test('a deal is a date and a sentence, and says something on growth only where growth moved', () => {
+  const quote = 'The net proceeds of the sale of the notes were used to pay the cash part of the price for the mergers.';
+  const still = words(company(0.8, [filed('2.01', '2026-06-04', quote)], [1, 3, -3, 3, -0.4])).b;
+  assert.match(still.summary, /^It completed a deal by June 4, 2026\. (?!Growth)/);
+  assert.doesNotMatch(JSON.stringify(still.steps), /deal/);
+  assert.deepEqual(shownFacts(still).filter((f) => f.kind === 'deal').map((f) => [f.title, f.quote]), [['Completed a deal', quote]]);
+  const moved = words(company(30, [filed('2.01', '2026-06-04', quote)], [1, 3, -3, 3, 28])).b;
+  assert.match(moved.summary, /Growth before and after that day does not compare\./);
+  // Beside a jump and its field the sentence keeps its card.
+  const crowded = words(company(22, [filed('2.01', '2026-12-06', quote), of('p', 'operating_profit', 2e8, 1e8), peers], [-1, -2, -2, -8, 28])).b;
+  assert.match(crowded.summary, /The figures here end before that day\. Growth jumped/);
+  assert.deepEqual(shownFacts(crowded).filter((f) => f.kind === 'deal').map((f) => f.quote), [quote]);
+  assert.ok(rulesOf(company(0.8, [filed('2.01', '2026-06-04', quote)], [1, 3, -3, 3, -0.4]), (b) => ({ summary: `${b.summary} Growth before and after that day does not compare.` })).includes('says of a deal what growth does not show'));
+});
+
+test('beside a jump stands the middle company of the field, which may have jumped too', () => {
+  const field = { ...peers, record: { ...peers.record!, value: 61, prior: 50 } };
+  const { b } = words(company(61, [field], [-1, -2, -2, 8, 54]));
+  assert.match(b.summary, /^Growth jumped in the quarter to June 2026, from 8% to 54%\. In the quarter around September 2026 the middle company in its field grew 50%\. Revenue was \$1\.61B/);
+  assert.ok(shownFacts(b).some((f) => f.kind === 'peers'));
+  assert.doesNotMatch(JSON.stringify(b.steps), /purchase|prices/);
+});
+
+test('sentences that many pages share hold on each of them', () => {
+  assert.match(check(company(-0.7, [of('p', 'operating_profit', 0.9e8, 1e8)])).b.headline, /fell 0\.7% last quarter, and operating profit fell 10%/);
+  const unknown = (text: string) => check(company(5, [released(text)])).b.sure!.unknown;
+  assert.equal(unknown('Total revenue increased 5%, driven by higher volume in all markets.'), 'We quote the reasons the company gives and do not check them.');
+  assert.equal(unknown('Total revenue increased 5%.'), 'These figures show what moved, not why.');
+  const step = (r: RunRecord, goal: Goal, label: string) => words(r).b && check(r, goal).b.steps.find((s) => s.label === label)!.text;
+  assert.equal(step(company(4, [of('p', 'operating_profit', 8e7, 1e8)]), 'general', 'The open question'), 'What held its profit back?');
+  assert.equal(step(company(8, [of('p', 'operating_profit', 1.01e8, 1e8)]), 'general', 'The open question'), 'What would let profit grow as fast as sales?');
+  const cash = (loss: number) => /money lasts/.test(step(company(4, [of('p', 'operating_profit', -loss, -loss * 1.1)]), 'join', 'Avoid'));
+  assert.deepEqual([cash(5e7), cash(4e8)], [false, true]);
+  // Two shares that round alike are the same only where profit and sales grew alike.
+  const share = (now: number) => check(company(5, [of('p', 'operating_profit', now, 1e7)])).b;
+  const card = (now: number) => [...share(now).changes, ...share(now).more].find((f) => f.id === 'profit')!.detail!;
+  assert.match(card(1.05e7), /1\.0% of revenue, the same as a year earlier/);
+  assert.match(card(1.09e7), /1\.04% of revenue, against 1\.00%/);
+  // The split on the page answers where the fall comes from, and a comparison of another quarter names it.
+  const split = company(-8); split.evidence.find((e) => e.id === 'sales')!.parts = { by: 'segment', period: 'quarter', end: '2026-09-30', currency: 'USD', total: 9.2e8, before: 1e9, list: [{ name: 'Air', value: 4e8, prior: 5e8 }, { name: 'Land', value: 5.2e8, prior: 5e8 }] };
+  assert.doesNotMatch(step(split, 'compete', 'Find out'), /Which product/);
+  assert.match(step(company(-8), 'compete', 'Find out'), /Which product/);
+  const other = words(company(5, [{ ...peers, record: { ...peers.record!, value: -0.2, until: '2026-06-30' } }])).b;
+  assert.match([...other.changes, ...other.more].find((f) => f.kind === 'peers')!.title, /Acme stood still, in the quarter around June 2026$/);
+  assert.equal(buildBrief({ ...company(5), entity: { ...base.entity, name: 'News', legal_name: 'NEWS CORP', wikipedia_title: 'News Corp', cik: '1' } }).name, 'News Corp');
 });

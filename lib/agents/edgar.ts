@@ -173,7 +173,10 @@ export function totalSales(byTag: Array<[tag: string, quarters: Quarter[]]>): Qu
     // Where both stand in a report, the difference is a tax collected for the state.
     .filter(({ tag }, _, all) => tag !== 'RevenueFromContractWithCustomerIncludingAssessedTax' || !all.some((r) => r.tag === 'RevenueFromContractWithCustomerExcludingAssessedTax'))
     .sort((a, b) => b.value - a.value);
-  const lead = rivals.find(({ tag, value }) => TOTAL_TAGS.has(tag) && value >= WHOLE * rivals[0].value) ?? rivals[0];
+  const first = rivals.find(({ tag, value }) => TOTAL_TAGS.has(tag) && value >= WHOLE * rivals[0].value) ?? rivals[0];
+  // Two tags can give this quarter alike and the year before not. The smaller one then held only a part, such as one segment.
+  const then = (q: Quarter[]) => pairOfQuarters(q)?.prior ?? 0;
+  const lead = first && rivals.filter((r) => Math.abs(r.value - first.value) <= 0.005 * first.value).reduce((a, b) => (then(b.q) > then(a.q) * 1.01 ? b : a), first);
   return lead ? mergeTags([lead.q, ...byTag.map(([, q]) => q).filter((q) => q !== lead.q)]) : [];
 }
 
@@ -665,7 +668,7 @@ export const edgar: Agent = async (ctx) => {
       .flatMap(([unit, list]) => { const pair = /^[A-Z]{3}$/.test(unit) ? yearPair(list) : null; return pair ? [{ unit, pair: { ...pair, accn: list.filter((f) => Date.parse(f.end) === pair.end && f.val === pair.value).at(-1)?.accn } }] : []; });
     const failed = answers.find((a) => a.status === 'rejected');
     // Figures translated to dollars cover one year per report, each at its own rate. The company's own currency has both years in one.
-    return { best: pairs.sort((a, b) => b.pair.end - a.pair.end || Number(b.pair.oneReport ?? false) - Number(a.pair.oneReport ?? false) || (a.unit === b.unit ? b.pair.value - a.pair.value : 0))[0] ?? null, failure: failed ? describeError(failed.reason).text : null };
+    return { best: pairs.sort((a, b) => b.pair.end - a.pair.end || Number(b.pair.oneReport ?? false) - Number(a.pair.oneReport ?? false) || (a.unit === b.unit ? b.pair.value - a.pair.value || b.pair.prior - a.pair.prior : 0))[0] ?? null, failure: failed ? describeError(failed.reason).text : null };
   };
   const facts = async (tag: string) => (await units('us-gaap', tag)).USD ?? [];
   /** What the data service has under each tag. One request that fails costs that tag only. */
@@ -747,10 +750,12 @@ export const edgar: Agent = async (ctx) => {
   const current = (pair: Pair | null) => { const p = recentEnough(pair, MAX_FACT_AGE_DAYS); return p && !(days(p.end, onFile) > MAX_LAG_DAYS) ? p : null; };
 
   let revenue = totalSales(SALES_TAGS.map((tag) => [tag, toQuarters(factsOf(tag))]));
-  if (!current(pairOfQuarters(revenue)) && BANK.test(all?.sic ?? '')) {
+  if (BANK.test(all?.sic ?? '')) {
     const [interest, fees] = BANK_TAGS.map(factsOf);
     const both = toQuarters(interest.flatMap((i) => { const f = fees.find((x) => x.start === i.start && x.end === i.end && x.accn === i.accn); return f ? [{ ...i, val: i.val + f.val }] : []; }));
-    if (current(pairOfQuarters(both))) revenue = both;
+    // What a bank tags as revenue can be its fees alone.
+    const [whole, tagged] = [both, revenue].map((q) => current(pairOfQuarters(q)));
+    if (whole && (!tagged || (whole.end >= tagged.end && whole.value > tagged.value * 1.01))) revenue = both;
   }
   const income = toQuarters(factsOf(OPERATING));
   let sales: Told | null = current(pairOfQuarters(revenue));

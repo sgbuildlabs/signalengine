@@ -2,7 +2,8 @@ import type { Fact } from './brief';
 import type { FactKind } from './brief-copy';
 import { chartOf } from './exhibit';
 import { partsLine } from './explain';
-import { ahead, behind, beside, falls, heavyLoss, type Known, lowest, mover, ordersMoved, type Result, splitFits, unlike } from './known';
+import { REASON } from '@/lib/agents/release-text';
+import { ahead, behind, beside, falls, heavyLoss, type Known, lowest, mover, ordersMoved, type Result, samePeriod, splitFits, unlike } from './known';
 import { DAY, grew, list, money, moneyPair, monthYear, pct, possessive, rise, share, wordCount } from './words';
 
 /**
@@ -47,6 +48,8 @@ export function diagnose(k: Known, facts: Fact[], now: number): Diagnosis {
   const s = k.sales;
   if (has('loss')) return 'loss';
   if (!s) {
+    // A total that does not hold is not told. The profit is.
+    if (second(k) && !has('results')) return 'profit';
     if (k.peers) return 'steady';
     // The subject of the page is the one that can lead it.
     const top = facts.filter((f) => f.rung && f.lead).sort((x, y) => y.points - x.points)[0];
@@ -103,16 +106,18 @@ function headline(id: Diagnosis, k: Known): string | null {
   if (id === 'slow' && k.stated === null) return `${own} growth slowed to ${pct(s.change)}, from ${pct(k.slowing!.from)} ${k.slowing!.when}`;
   // Two rates or a result that crossed zero are enough for one line.
   if (k.stated !== null || !p || (p.change !== null && Math.abs(p.change) < 0.5 && Math.abs(s.change) < 0.5)) return salesWords(k, own);
-  return `${p.change === null ? salesWords(k, own).replace(/ last quarter$/, '') : salesWords(k, own)}${id === 'thin' && (p.change ?? 0) < 0 ? ', but' : ', and'} ${shortResult(p)}`;
+  return `${p.change === null ? salesWords(k, own).replace(/ last quarter$/, '') : salesWords(k, own)}${id === 'thin' && (p.change ?? 0) < 0 && (k.sales?.change ?? 0) >= 0 ? ', but' : ', and'} ${shortResult(p)}`;
 }
+/** Where nothing else can be told, the amounts behind the headline are. */
+const amounts = (p: Result) => { const [then, now] = moneyPair(p.prior, p.value, p.currency); return `${cap(LABEL[p.kind])} was ${now}, against ${then} a year earlier.`; };
 /** Without the amount of a year ago, which stands on the card. */
 const shortResult = (p: Result) => (p.change === null ? resultWords(p).replace(/, against (?:a (?:loss|profit) of )?\S+ a year earlier$/, p.value < 0 && p.prior < 0 ? '' : p.value < 0 ? ', after a profit a year earlier' : ', after a loss a year earlier') : resultWords(p));
 
 // ---------- The lines under the headline ----------
 const dates = (all: string[]) => list(all.map((d, i) => (i < all.length - 1 && d.slice(0, 4) === all.at(-1)!.slice(0, 4) ? new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }) : longDay(d))));
 export const longDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-const dealLine = (k: Known): string | null => (k.deal ? `${k.deal.many ? `It completed purchases, sales or split-offs, the last by ${longDay(k.deal.date)}.` : `By ${longDay(k.deal.date)} it completed a purchase, sale or split-off.`} So growth before and after that day does not compare.` : null);
-const jumpLine = (k: Known): string | null => (k.jump && !k.deal ? `Growth jumped in the quarter to ${monthYear(k.jump.end)}, from ${k.jump.from < 0 ? '−' : ''}${pct(k.jump.from)} to ${pct(k.jump.to)}. Check what changed, such as a purchase or prices.` : null);
+const dealLine = (k: Known): string | null => (k.deal ? `It completed ${k.deal.many ? 'several deals, the last' : 'a deal'} by ${longDay(k.deal.date)}.${k.deal.later ? ' The figures here end before that day.' : ''}${k.deal.moved ? ' Growth before and after that day does not compare.' : ''}` : null);
+const jumpLine = (k: Known): string | null => (k.jump && !k.deal?.moved ? `Growth jumped in the quarter to ${monthYear(k.jump.end)}, from ${k.jump.from < 0 ? '−' : ''}${pct(k.jump.from)} to ${pct(k.jump.to)}.${k.peers && k.compared?.until && samePeriod(k) ? ` In the quarter around ${monthYear(k.compared.until)} the middle company in its field ${grew(k.peers.median)}.` : ''}` : null);
 const peopleLines = (k: Known) => k.people.map((p) => `${p.dates.length > 1 ? 'Filings' : 'A filing'} of ${dates(p.dates)} ${p.dates.length > 1 ? 'are' : 'is'} about its ${p.role}.`);
 const ratesLine = (k: Known) => (k.stated === null ? null : `Its report gives ${k.sales!.change < 0 ? 'a fall' : 'growth'} of ${pct(k.sales!.change)}. Its results release says ${pct(k.stated)}.`);
 const weekLine = (k: Known): string | null => {
@@ -133,18 +138,17 @@ const fieldLine = (k: Known) => (k.peers && (behind(k) || ahead(k)) ? `The middl
 
 /** What has to be known before the figures are used comes first, then as many figures as fit. */
 function readingOf(id: Diagnosis, k: Known, title: string, facts: Fact[]): string {
-  const s = k.sales;
-  const first = [...peopleLines(k), k.merger && `It reported the merger agreement on ${longDay(k.merger.date)}.`, k.plan && `It reported ${id === 'plan' ? 'the' : 'a restructuring'} plan on ${longDay(k.plan)}.`, s && dealLine(k), s && jumpLine(k), oddLine(k), s && title.includes('results release') ? null : ratesLine(k), weekLine(k)].filter((t): t is string => !!t);
-  const [p, n] = [k.profit, k.net];
+  const [s, p, n] = [k.sales, k.profit, k.net];
+  const first = [...peopleLines(k), k.merger && `It reported the merger agreement on ${longDay(k.merger.date)}.`, k.plan && `It reported ${id === 'plan' ? 'the' : 'a restructuring'} plan on ${longDay(k.plan)}.`, (s || p) && dealLine(k), s && jumpLine(k), oddLine(k), s && title.includes('results release') ? null : ratesLine(k), weekLine(k)].filter((t): t is string => !!t);
   const apart = beside(p, n);
   const told = (r: Result) => title.includes(shortResult(r)) || title.includes(lossOf(r));
   const amount = s?.value && s.prior ? `Revenue was ${moneyPair(s.value, s.prior, s.currency)[0]}, against ${moneyPair(s.value, s.prior, s.currency)[1]} a year earlier.` : null;
   const results = [n && (apart || !p) && !n.over ? n : null, p && !p.over ? p : null].filter((r): r is Result => !!r && (r.change === null || Math.abs(r.change) >= 0.5));
   const shown = facts.some((f) => f.id === 'sales') && (facts.length === 1 || chartOf(k, facts, '')?.stands !== 'sales');
   // A loss at the bottom under a profit above it changes how everything else reads.
-  const lines = [...results.filter((r) => !told(r)).map(fullResult), id === 'slow' ? null : slowLine(k), splitLine(k), fallsLine(k), lowLine(k), facts.some((f) => f.kind === 'peers') ? null : fieldLine(k), ordersLine(k), beforeLine(k),
-    // Without its own card the amount is told here.
-    shown ? null : amount].filter((t): t is string => !!t);
+  const lines = [!s && k.total ? `Revenue was ${money(k.total.value, k.total.currency)} in the ${k.period} to ${longDay(k.total.end)}.` : null, ...results.filter((r) => !s || !told(r)).map((r) => (s || !told(r) ? fullResult(r) : amounts(r))), id === 'slow' ? null : slowLine(k), splitLine(k), fallsLine(k), lowLine(k), facts.some((f) => f.kind === 'peers') ? null : fieldLine(k), ordersLine(k),
+    // Without its own card the amount is told here, before anything on another quarter.
+    shown ? null : amount, beforeLine(k)].filter((t): t is string => !!t);
   const kept: string[] = [];
   const room = Math.max(24, 48 - wordCount(first.join(' ')));
   for (const t of lines) if (kept.length < 3 && wordCount([...kept, t].join(' ')) <= room) kept.push(t);
@@ -154,6 +158,7 @@ function readingOf(id: Diagnosis, k: Known, title: string, facts: Fact[]): strin
 }
 
 const FIGURES = 'These figures show what moved, not why.';
+const REASONS = 'We quote the reasons the company gives and do not check them.';
 const UNKNOWN: Partial<Record<Diagnosis, string>> = {
   trouble: 'A filing shows what was reported, not what follows from it.', new_owner: 'A filing shows what was reported, not what follows from it.', merger: 'A signed agreement is not a completed one.', new_boss: 'A filing shows what was decided, not what will change.',
   plan: 'A filing shows what was decided, not what follows from it.', public_money: 'These records show public money only, not its other income.', record: 'These records show activity, not its income.',
@@ -169,7 +174,7 @@ function sureOf(id: Diagnosis, k: Known, facts: Fact[], now: number, title: stri
   return {
     numbers: { word: old ? 'Fair' : 'Solid', why: `from ${own.length ? 'its own filings' : records}${newest ? `, the newest from ${monthYear(new Date(newest).toISOString())}` : ''}${own.length && others.length ? `${newest ? ', and from' : ' and'} ${records}` : ''}` },
     ours: { word: facts.length < 2 || id === 'record' ? 'Thin' : 'Fair', why: `we worked it out from ${facts.length === 1 ? 'one fact' : `${facts.length} facts`}` },
-    reading: id === 'record' && facts[0]?.kind === 'staffing' ? 'These are plans in visa filings, not contracts.' : ['record', 'public_money'].includes(id) && !k.sales ? publicReading(id, k) : readingOf(id, k, title, facts), unknown: UNKNOWN[id] ?? FIGURES,
+    reading: id === 'record' && facts[0]?.kind === 'staffing' ? 'These are plans in visa filings, not contracts.' : ['record', 'public_money'].includes(id) && !k.sales ? publicReading(id, k) : readingOf(id, k, title, facts), unknown: UNKNOWN[id] ?? (facts.some((f) => ['sales', 'profit', 'told'].includes(f.id) && REASON.test(f.quote ?? '')) ? REASONS : FIGURES),
   };
 }
 const publicReading = (id: Diagnosis, k: Known) => (id === 'record' ? 'This comes from public records, not from its own accounts.' : k.publicMove === null ? 'This is public money on record. Its other income is not in it.' : `That is ${k.publicMove < 0 ? 'less' : 'more'} public money than the year before. Its other income is not in it.`);
@@ -177,15 +182,16 @@ const publicReading = (id: Diagnosis, k: Known) => (id === 'record' ? 'This come
 /** What would turn the reading. It tests the figure in the headline. */
 export function triggerOf(id: Diagnosis, k: Known): string | null {
   const s = k.sales;
-  if (!s) return null;
   const p = second(k);
-  if (unlike(k)) return 'Growth a year after the deal, when both quarters have it in them.'.replace('the deal', k.deal ? 'the deal' : 'the jump');
+  if (!s && !p) return null;
+  if (s && unlike(k)) return 'Growth a year after the deal, when both quarters have it in them.'.replace('the deal', k.deal?.moved ? 'the deal' : 'the jump');
   if (id === 'loss' && p && p.value < 0) return `It makes ${an(p, LABEL[p.kind])} (now a loss of ${cash(p, p.value)}).`;
   if ((id === 'thin' || id === 'profit') && p && p.value > 0 && p.prior > 0) {
     const [now, then] = moneyPair(p.value, p.prior, p.currency);
     const how = p.without ? ` without a gain of ${money(p.without, p.currency)}` : '';
-    return p.value < p.prior ? `${cap(LABEL[p.kind])} is higher than a year earlier (now ${now}${how}, against ${then}).` : id === 'profit' ? `${cap(LABEL[p.kind])} for a ${s.period} drops below ${then}, as a year ago (now ${now}${how}).` : `${cap(LABEL[p.kind])} grows as fast as sales.`;
+    return p.value < p.prior ? `${cap(LABEL[p.kind])} is higher than a year earlier (now ${now}${how}, against ${then}).` : id === 'profit' ? `${cap(LABEL[p.kind])} for a ${k.period} drops below ${then}, as a year ago (now ${now}${how}).` : `${cap(LABEL[p.kind])} grows as fast as sales.`;
   }
+  if (!s) return p!.value < 0 ? `It makes ${an(p!, LABEL[p!.kind])} (now a loss of ${cash(p!, p!.value)}).` : null;
   if (id === 'lag') return `Growth passes the ${pct(k.peers!.median)} of the middle company in its field (now ${s.change < 0 ? '−' : ''}${pct(s.change)}).`;
   if (id === 'slow') return `Growth is back above ${pct(k.slowing!.from)} (now ${pct(s.change)}).`;
   if (id === 'grow' && !unlike(k) && !k.days) return `Growth falls below ${pct(s.change / 2)}, half of what it is now (${pct(s.change)}).`;
@@ -194,7 +200,7 @@ export function triggerOf(id: Diagnosis, k: Known): string | null {
   return now === then ? null : `Sales for a ${s.period} ${s.change < 0 ? 'pass' : 'drop below'} ${then}, the level of a year ago (now ${now}).`;
 }
 function signsOf(id: Diagnosis, k: Known): Sign[] {
-  const results: Sign | null = k.due && k.sales ? { text: `New results come around ${k.due.about}. Compare them with the figures here.`, date: k.due.exact ? new Date(k.due.at).toISOString().slice(0, 10) : null } : null;
+  const results: Sign | null = k.due && (k.sales || k.profit) ? { text: `New results come around ${k.due.about}. Compare them with the figures here.`, date: k.due.exact ? new Date(k.due.at).toISOString().slice(0, 10) : null } : null;
   const starts: Sign | null = k.boss?.date && k.boss.does === 'comes' ? { text: `${longDay(k.boss.date)}: the day its filing gives for the new chief executive.`, date: k.boss.date } : null;
   const own = (text: string): Sign => ({ text, date: null });
   const next = id === 'public_money' ? own('The next yearly total. It shows whether this was one award or a trend.') : id === 'record' ? own('A government contract or a grant. That would show money, not only activity.')
@@ -208,8 +214,8 @@ const CARRY: Partial<Record<Diagnosis, FactKind[]>> = {
   trouble: ['bankruptcy', 'accounts', 'cyber'], new_owner: ['control'], plan: ['restructuring'], merger: ['signed'], new_boss: ['ceo'], public_money: ['grants', 'agencies', 'contracts_up', 'contracts_down'],
 };
 const SHOWN = 3;
-/** Filings on the two top offices and a plan always have their card, however many other facts there are. The lines under the headline speak of them. */
-const always = (f: Fact) => ['ceo', 'cfo', 'restructuring'].includes(f.kind) && f.points > 0;
+/** Filings on the two top offices, a plan and a completed deal always have their card, however many other facts there are. The lines under the headline speak of them. */
+const always = (f: Fact) => (['ceo', 'cfo', 'restructuring'].includes(f.kind) && f.points > 0) || (f.kind === 'deal' && !!f.quote);
 /** Three facts a reader sees, and every filing on a top office. The chart stands in for one of them, so that one comes on top. */
 function choose(id: Diagnosis, k: Known, facts: Fact[]): Fact[] {
   const carries = (f: Fact) => (CARRY[id] ?? []).includes(f.kind) || (f.id === 'profit' && ['thin', 'profit', 'loss'].includes(id)) || (f.id === 'net' && second(k) === k.net);
@@ -219,7 +225,7 @@ function choose(id: Diagnosis, k: Known, facts: Fact[]): Fact[] {
     && !(f.kind === 'trials' && k.sales && !/drug|medical device/.test(k.peers?.group ?? '') && /\b1 clinical trial\b/.test(f.title)) && !(f.kind === 'lobbying' && k.sales)
     // Next to a listed company's sales, a grant of a few million is nothing, and neither is a contract below a hundredth of them.
     && !(f.kind === 'grants' && k.sales && (f.amount ?? 0) < 1e8) && !(f.kind === 'agencies' && yearly !== null && (f.amount ?? 0) < yearly / 100);
-  const weight = (f: Fact) => (carries(f) ? (CARRY[id] ? 300 : 150) : f.id === 'sales' ? 200 : f.id === 'profit' ? 100 : f.kind === 'deal' || f.id === 'net' ? 60 : always(f) ? 90 : f.kind === 'peers' ? (id === 'lag' ? 180 : behind(k) || ahead(k) ? 50 : -50) : 0) + f.points;
+  const weight = (f: Fact) => (carries(f) ? (CARRY[id] ? 300 : 150) : f.id === 'sales' ? 200 : f.id === 'profit' ? 100 : f.kind === 'deal' || f.id === 'net' ? 60 : always(f) ? 90 : f.kind === 'peers' ? (id === 'lag' ? 180 : k.jump && samePeriod(k) ? 120 : behind(k) || ahead(k) ? 50 : -50) : 0) + f.points;
   const list = facts.filter(fits).sort((a, b) => weight(b) - weight(a));
   const profit = facts.find((f) => f.id === 'profit');
   if (profit && !list.includes(profit) && list.length < SHOWN) list.push(profit);
@@ -234,7 +240,7 @@ export function pointOf(k: Known, facts: Fact[], now: number): Point | null {
   const carry = CARRY[id];
   const lead = (all: Fact[]) => all.find((f) => f.lead && f.points >= 3)?.lead ?? null;
   // A borrowed headline has to be about the same subject as the rest of the page.
-  const words = headline(id, k) ?? lead(carry ? top.filter((f) => carry.includes(f.kind)) : top);
+  const words = headline(id, k) ?? (['profit', 'loss'].includes(id) ? top.find((f) => f.id === 'profit')?.lead : null) ?? lead(carry ? top.filter((f) => carry.includes(f.kind)) : top);
   if (words === null) return null;
   const signs = signsOf(id, k);
   return { id, headline: words, facts: top, sure: sureOf(id, k, top, now, words), signs };

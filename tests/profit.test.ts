@@ -65,10 +65,10 @@ test('something below operating profit moved the rest only when it moved as much
   assert.equal(told([104, 100], [90, 50]), true);
 });
 
-test('a profit that moved is named, and is not said to have been squeezed or held back without a cost', () => {
+test('a profit that moved is named, and is not said to have been squeezed without a cost', () => {
   for (const goal of ['general', 'compete', 'join'] as const) {
     const b = whole(page([figure('sales', 1100, 1000), figure('operating_profit', 80, 100), figure('net_result', 90, 30)], undefined, goal));
-    assert.doesNotMatch(b, /squeeze|held .{0,4}profit back|in the past year|whether profit falls|did profit fall|why profit fell/);
+    assert.doesNotMatch(b, /squeeze|as fast as (?:its )?sales|in the past year|whether profit falls|did profit fall|why profit fell/);
     assert.match(b, /operating profit fell 20%/i);
   }
 });

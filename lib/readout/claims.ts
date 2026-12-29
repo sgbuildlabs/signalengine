@@ -3,9 +3,10 @@ import { escaped } from '@/lib/agents/text';
 import type { RunRecord } from '@/lib/types/contracts';
 import type { Brief } from './brief';
 import { shownFacts } from './brief';
-import { dealIn, falls, type Known, newestResults, unlike } from './known';
+import { coherent, dealIn, falls, type Known, newestResults } from './known';
 import { readLeadership } from './leadership';
 import { pieces, salesForecast, untitled } from './quotes';
+import { longDay } from './point';
 import { DAY, money, pct, wordCount } from './words';
 
 /**
@@ -65,7 +66,8 @@ const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
 
 export type Page = Pick<Brief, 'headline' | 'summary' | 'changes' | 'exhibit' | 'steps' | 'signs' | 'sure' | 'outlook' | 'name' | 'gap' | 'more'>;
 /** The rules in order: quotations, numbers, forbidden wording, length, deals, people, two rates, runs of falls, certain names, restructuring, forecasts, chart. */
-export function checkClaims(page: Page, r: RunRecord, k: Known): Violation[] {
+export function checkClaims(page: Page, record: RunRecord, k: Known): Violation[] {
+  const r = coherent(record);
   const out: Violation[] = [];
   const add = (rule: string, at: string, text: string) => { out.push({ rule, at, text }); };
   const now = Date.parse(r.created_at);
@@ -104,9 +106,13 @@ export function checkClaims(page: Page, r: RunRecord, k: Known): Violation[] {
   }
   // 5. A purchase or a jump is known before growth is read, and then nothing is a race.
   const deal = dealIn(r, k.name, now);
-  if (k.sales && deal && !(page.summary.includes('growth before and after that day does not compare') && page.summary.includes(String(new Date(deal.date).getUTCFullYear())))) add('deal is not in the summary', 'summary', page.summary);
-  if (k.sales && !deal && k.jump && !/Growth jumped in the quarter to /.test(page.summary)) add('jump is not in the summary', 'summary', page.summary);
-  if (unlike(k)) for (const [at, text] of ours) if (/\bin its field\b/.test(text ?? '')) add('races its field across a deal', at, text!);
+  if (k.sales && deal && !(/It completed (?:a deal|several deals, the last) by /.test(page.summary) && page.summary.includes(longDay(deal.date)))) add('deal is not in the summary', 'summary', page.summary);
+  if (k.sales && !!deal?.moved !== page.summary.includes('Growth before and after that day does not compare.')) add('says of a deal what growth does not show', 'summary', page.summary);
+  if (k.sales && !deal?.moved && k.jump && !/Growth jumped in the quarter to /.test(page.summary)) add('jump is not in the summary', 'summary', page.summary);
+  // Beside a jump the middle company stands as a figure of its own quarter, in the summary and on its card.
+  if (deal?.moved || k.jump) for (const [at, text] of ours) if (/\bin its field\b/.test(deal?.moved || at !== 'card' ? (text ?? '').replace(deal?.moved ? '' : /In the quarter around \w+ \d{4} the middle company in its field [^.]+(?:\.\d+%)?\./, '') : '')) add('races its field across a deal', at, text!);
+  // A total that does not hold is told nowhere.
+  if (!k.sales && !k.total && !k.compared) for (const [at, text] of ours) if (/\brevenue (?:grew|fell|was|of)\b|% of revenue/i.test(text ?? '')) add('revenue without a total', at, text!);
   // 6. Every filing on the two top offices has its card and its day.
   for (const e of r.evidence.filter((e) => e.event === '5.02' && e.quote && e.published_at && (now - Date.parse(e.published_at)) / DAY <= 183)) {
     if (!['ceo', 'cfo'].includes(readLeadership(e.quote, [k.name, r.entity.legal_name ?? '']).kind) || !page.sure) continue;

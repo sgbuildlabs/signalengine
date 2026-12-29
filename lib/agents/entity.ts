@@ -152,6 +152,13 @@ export function matchMisspelled(target: string, rows: Row[]): Company | null {
   return found.size === 1 ? toCompany(near[0]) : null;
 }
 
+/** The one listed company whose name starts with these words. A small foreign share has no reports we can read. */
+function onlyStart(typed: string, rows: Row[]): Company | null {
+  const words = nameTokens(typed);
+  const starts = rows.filter((r) => startsWithTokens(nameTokens(r.title), words) && !contradicts(typed, r.title) && !/^[A-Z]{4}[FY]$/.test(r.ticker));
+  return new Set(starts.map((r) => r.cik_str)).size === 1 ? toCompany(starts[0]) : null;
+}
+
 const listedCompanies = async (http: HttpClient, headers: Record<string, string>, signal?: AbortSignal): Promise<Row[]> =>
   Object.values(await fetchJson(http, 'https://www.sec.gov/files/company_tickers.json', tickersSchema, { source: 'EDGAR', ttlSeconds: 7 * 86_400, limit: SEC_LIMIT, headers, signal }));
 
@@ -407,6 +414,8 @@ function canonicalName(typed: string, company: Company, page: FoundPage | null, 
     const initials = plain.length <= 3 || nameTokens(company.title).map((w) => w[0]).join('').startsWith(plain.toLowerCase());
     return plain === plain.toLowerCase() && initials ? plain.toUpperCase() : cased(plain, [title]);
   }
+  // A name that is an ordinary word without its last one keeps that one.
+  if (/^\S+ Corp\.?$/.test(page?.title ?? '') && nameTokens(page!.title!).join() === legal.join()) return page!.title!;
   const full = displayName(company.title);
   // Two firms called Prudential: the registered form is what tells them apart.
   // But nobody takes the retailer for the tiny Target Group Inc.
@@ -499,6 +508,10 @@ export async function resolveEntity(input: { target: string; targetType: TargetT
     const near = hasLegalForm(typed) ? null : matchMisspelled(typed, rows);
     if (near) entity.maybe ??= displayName(near.title);
   }
+  // Too small to be taken without asking, but no reason to say that nobody has this name.
+  const start = company || passedOver || entity.maybe || entity.is_topic || page?.topic || page?.person ? null : onlyStart(typed, rows);
+  if (start && page?.title && isAbout({ title: page.title, extract: page.description ?? '' }, start.title)) company = start;
+  else if (start) entity.maybe = displayName(start.title);
   if (company) {
     Object.assign(entity, { cik: company.cik, ticker: company.ticker, legal_name: company.title, name: canonicalName(typed, company, page, rows) });
   }

@@ -424,3 +424,21 @@ test('household names are found without asking Wikipedia', () => {
   const rows = [row(1, 'XOM', 'ExxonMobil Holdings Corp'), row(2, 'SLB', 'SLB LIMITED/NV'), row(3, 'HOOD', 'Robinhood Markets, Inc.'), row(4, 'RVI', 'Robinhood Ventures Fund I'), row(5, 'PTON', 'PELOTON INTERACTIVE, INC.')];
   assert.deepEqual(['Exxon Mobil', 'ExxonMobil', 'Schlumberger', 'Robinhood', 'Peloton', 'Mobil'].map((t) => matchCompany(t, rows)?.ticker ?? null), ['XOM', 'XOM', 'SLB', 'HOOD', 'PTON', null]);
 });
+
+test('the one listed company whose name starts that way is offered, and taken where its page says so', async () => {
+  const at = (...titles: string[]) => [...rows, ...titles.map((title, i) => ({ cik_str: 9100 + i, ticker: `HL${i}`, title }))];
+  const ask = (typed: string, list: unknown[], wiki: unknown) => resolved(typed, 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : wiki));
+  const silent = new Response('', { status: 404 });
+  const page = (extract: string) => ({ query: { pages: [{ ns: 0, title: 'Harlo', extract, pageprops: { 'wikibase-shortdesc': 'American retailer' } }] } });
+  const offered = await ask('Harlo', at('Harlo Health & Wellness Company, Inc.'), silent);
+  assert.deepEqual([offered.cik, offered.maybe], [null, 'Harlo Health & Wellness']);
+  assert.equal((await ask('Harlo', at('Harlo Old Country Store, Inc'), page('HLOCS Properties, Inc., doing business as Harlo, is an American chain of restaurant and gift stores.'))).maybe, 'Harlo Old Country Store');
+  const taken = await ask('Harlo', at('Harlo Outdoor Goods Inc'), page('Harlo Outdoor Goods, Inc. is an American retailer.'));
+  assert.deepEqual([taken.ticker, taken.maybe], ['HL0', undefined]);
+  assert.equal((await ask('Harlo', at('Harlo Metals Inc', 'Harlo Foods Inc'), silent)).maybe, undefined, 'one of two would be a guess');
+});
+test('a name that would be an ordinary word keeps its legal form', async () => {
+  const list = [...rows, { cik_str: 9200, ticker: 'NWSA', title: 'NEWS CORP' }];
+  const page = (title: string) => ({ query: { pages: [{ ns: 0, title, extract: `${title} is an American mass media company.`, pageprops: { 'wikibase-shortdesc': 'American media company' } }] } });
+  assert.equal((await resolved('News Corp', 'client', (u) => (u.hostname === 'www.sec.gov' ? { ...list } : page('News Corp')))).name, 'News Corp');
+});

@@ -178,7 +178,8 @@ export function partsInReport(html: string): ReportParts {
   const exact = (list: Tagged[]) => list.reduce<Tagged | undefined>((a, b) => (a && a.unit <= b.unit ? a : b), undefined);
   const pairs = [...REVENUE].flatMap((tag) => { const [n, b] = [isNow, isBefore].map((when) => exact(spans.filter((f) => f.tag === tag && when(f)))); return n && b && n.value > 0 && b.value > 0 && n.currency === b.currency ? [{ now: n, before: b }] : []; });
   if (pairs.length === 0) return { sets: [], profits: {} };
-  const main = pairs.reduce((a, b) => (b.now.value > a.now.value ? b : a));
+  // Of two that give this period alike, the one with less a year ago holds a part of it.
+  const main = pairs.reduce((a, b) => (b.now.value > a.now.value || (b.now.value === a.now.value && b.before.value > a.before.value) ? b : a));
   const [total, before, currency] = [main.now.value, main.before.value, main.now.currency];
   const unit = Math.max(main.now.unit, main.before.unit);
   const period = span === isQuarter ? 'quarter' : 'year';

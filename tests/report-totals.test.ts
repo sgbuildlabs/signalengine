@@ -245,4 +245,14 @@ test('a bank without a total is counted as interest kept plus fees', async () =>
   const told = pair(await run({ service, sic: '6021' }).result, 'sales')!;
   assert.deepEqual([Math.round(Number(told[0]) * 10), Math.round(Number(told[1]) * 10), told[2]], [1331, 1210, '2026-09-30']);
   assert.equal(pair(await run({ service, sic: '3711' }).result, 'sales'), undefined);
+  // What it tags as revenue can be its fees alone. Their split and history go with it.
+  const fees = { ...service, RevenueFromContractWithCustomerExcludingAssessedTax: filed(steady(28)) };
+  for (const more of [{}, { html: report([['InterestIncomeExpenseNet', 93.17, 84.7], ['NoninterestIncome', 39.93, 36.3], ['RevenueFromContractWithCustomerExcludingAssessedTax', 37.268, 33.88]]) }]) assert.equal(Math.round(Number(pair(await run({ service: fees, sic: '6021', ...more }).result, 'sales')![0]) * 10), 1331);
+  assert.equal(Math.round(Number(pair(await run({ service: { ...service, Revenues: filed(steady(104)) }, sic: '6021' }).result, 'sales')![0])), 138, 'a larger total stays');
+});
+
+test('of two tags that give this quarter alike, the one with a whole year ago is told', async () => {
+  const [whole, part] = [steady(100), (y: number) => steady(100)(y) * (y < 2026 ? 0.9 : 1)];
+  const told = pair(await run({ service: { RevenueFromContractWithCustomerExcludingAssessedTax: filed(whole), Revenues: filed(part) } }).result, 'sales')!;
+  assert.deepEqual([told[0], told[1]].map((v) => Math.round(Number(v) * 10)), [1331, 1210]);
 });

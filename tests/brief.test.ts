@@ -69,8 +69,8 @@ test('old announcements fade and serious ones lead', () => {
   const with_ = (...items: EvidenceItem[]) => buildBrief(change(records.stripe, (r) => { r.evidence = items; }));
   assert.equal(with_(event('1.05', '2026-05-01')).changes.length, 0);
   assert.equal(with_(event('5.02', '2026-12-20', 'Jane Doe was appointed Chief Executive Officer.'), event('1.05', '2026-12-01')).headline, 'Stripe reported a serious cybersecurity incident');
-  assert.equal(with_(event('2.01', '2026-12-01', 'Stripe completed its previously announced acquisition of Example.')).headline, 'Stripe completed a purchase, sale or split-off');
-  assert.equal(with_(event('2.01', '2026-12-01', 'Parent completed the acquisition of the Company.')).headline, 'Stripe completed a purchase, sale or split-off');
+  assert.equal(with_(event('2.01', '2026-12-01', 'Stripe completed its previously announced acquisition of Example.')).headline, 'Stripe completed a deal');
+  assert.equal(with_(event('2.01', '2026-12-01', 'Parent completed the acquisition of the Company.')).headline, 'Stripe completed a deal');
 });
 
 test('leadership filings are told apart by whose job it is', () => {
@@ -642,8 +642,8 @@ test('a purchase or sale stays on the page for five quarters, read or not', () =
   const quote = 'Immediately prior to the consummation of the Spin-Off, Acme Freight was a wholly owned subsidiary of the Company.';
   for (const [day, items] of [['2026-06-01', [event('2.01', '2026-06-01', quote)]], ['2026-06-01', [event('2.01', '2026-06-01')]], ['2025-12-01', [event('2.01', '2025-12-01', quote)]]] as const) {
     const b = company([...quarter(110, 100), ...items]);
-    assert.ok([...b.changes, ...b.more].some((f) => f.title === 'Completed a purchase, sale or split-off'), day);
-    assert.match(b.summary, /^By (?:June 1, 2026|December 1, 2025) it completed a purchase, sale or split-off\. So growth before and after that day does not compare\./);
+    assert.ok([...b.changes, ...b.more].some((f) => f.title === 'Completed a deal'), day);
+    assert.match(b.summary, /^It completed a deal by (?:June 1, 2026|December 1, 2025)\.(?! Growth before)/);
   }
   assert.doesNotMatch(company([...quarter(110, 100), event('2.01', '2025-06-01', quote)]).summary, /completed/, 'both quarters have it in them');
 });
@@ -744,7 +744,7 @@ test('growth that fell when a part was sold is told as the sale, not as a slower
   assert.match(r(quarter(103.8, 100)).headline, /slowed/);
   const sold = r([...quarter(103.8, 100), sale]);
   assert.doesNotMatch(text(sold), /slow/);
-  assert.match(sold.summary, /^By August 7, 2026 it completed a purchase, sale or split-off\. So growth before and after that day does not compare\./);
+  assert.match(sold.summary, /^It completed a deal by August 7, 2026\. Growth before and after that day does not compare\./);
 });
 
 test('after newer results the last full report stays as dated cards', () => {

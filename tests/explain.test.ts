@@ -94,7 +94,7 @@ test('deals: one that closed later explains nothing, and two are not mixed up', 
   const later = page([figure('sales', 161, 100), announced('2.01', 'On November 14, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-11-16')]);
   assert.doesNotMatch(JSON.stringify([later.changes, later.exhibit]), /may come from the business it bought/);
   const two = page([figure('sales', 130, 100), announced('2.01', 'On November 19, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-11-20'), announced('2.01', 'On August 14, 2026, Merger Sub merged with and into Cursor, which completed the merger.', '2026-08-14')]);
-  assert.match(two.summary, /^It completed purchases, sales or split-offs, the last by November 20, 2026\./);
+  assert.match(two.summary, /^It completed several deals, the last by November 20, 2026\./);
 });
 
 test('chart: what the replaced card warned about moves into the note', () => {
@@ -115,11 +115,11 @@ test('chart: rivals, and none where a chart would mislead', () => {
   assert.equal(page([figure('sales', 110, 100), announced('1.03', 'Acme filed for bankruptcy.', '2026-12-10')], growth([9, 8, 7, 6, 5, 10])).exhibit, null);
 });
 
-test('three facts at most, and every filing on a top office', () => {
+test('three facts at most, and every filing on a top office or a completed deal', () => {
   const plan = announced('2.05', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.', '2026-10-22');
   const boss = announced('5.02', 'On December 1, 2026, the Chief Executive Officer resigned, effective December 31, 2026.', '2026-12-01');
-  const b = page([figure('sales', 80, 100), figure('operating_profit', 5, 15), plan, boss, announced('2.01', 'On December 2, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-12-03')]);
-  assert.deepEqual([b.changes.length, b.changes.filter((f) => f.kind === 'ceo').length], [4, 1], 'a filing on the chief executive comes on top');
+  const b = page([figure('sales', 80, 100), figure('operating_profit', 5, 15), figure('net_result', -40, 12), plan, boss, announced('2.01', 'On December 2, 2026, the Company completed its acquisition of Orbit Labs, Inc.', '2026-12-03')]);
+  assert.deepEqual([b.changes.length, b.changes.filter((f) => f.kind === 'ceo').length], [5, 1], 'a filing on the chief executive and the sentence on a deal come on top');
   assert.ok(b.more.length >= 1, 'the rest stays on the page, further down');
 });
 
