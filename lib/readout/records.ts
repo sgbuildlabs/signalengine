@@ -4,7 +4,7 @@ import type { Fact } from './brief';
 import type { FactKind } from './brief-copy';
 import { shorten } from '@/lib/agents/filing-text';
 import { nameTokens } from '@/lib/agents/text';
-import { DAY, day, grew, money, monthYear, pct, possessive, shortDay, signed } from './words';
+import { DAY, day, grew, list, money, monthYear, pct, possessive, shortDay, signed } from './words';
 
 /**
  * Turns what public records count or list into facts. Records are ranked by commitment: money and rules in force (3),
@@ -86,8 +86,10 @@ export function recordFacts(r: RunRecord, name: string, topic: boolean, now: num
     const told = wording(e as Recorded, name, topic);
     // The first reason belongs to the worst recall, which need not be the first in the list.
     const words = e.record.kind === 'recalls' || e.record.kind === 'contract_ending' ? undefined : e.record.words?.map((w) => shorten(w, 200));
+    // Each reason is that of one trial, and none is that of all.
+    const stopped = e.record.kind === 'trials' && words?.length ? true : null;
     return [{
-      id: e.id, ...rest, title: told?.title ?? e.title.replace(/\.$/, '').replace(/,? as of [A-Z][a-z]+ \d+, \d{4}$/, ''), detail: told?.detail ?? null, quote: words?.[0] ?? null, soWhat: so, follow: null,
+      id: e.id, ...rest, title: told?.title ?? e.title.replace(/\.$/, '').replace(/,? as of [A-Z][a-z]+ \d+, \d{4}$/, ''), detail: told?.detail ?? (stopped && `Reasons given include ${list(words!.filter((w, i) => words!.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i).map((w) => `“${w.replace(/\.$/, '')}”`))}.`), quote: stopped ? null : words?.[0] ?? null, soWhat: so, follow: null,
       source: e.source === 'USASPENDING' ? 'USAspending.gov' : e.source === 'PEERS' ? 'SEC company figures' : SOURCES[e.source].provider, by: e.source, url: e.url, date: until ?? e.published_at ?? since ?? null, published: e.published_at,
       ...(names?.length && { names: names.map((n) => ({ name: n.name, note: [n.value == null ? null : e.record!.kind === 'peers' ? signed(n.value) : total(e.record!, n.value), n.note].filter(Boolean).join(', ') || null, url: n.url ?? null })) }),
       ...(e.record.unit === 'usd' && e.record.value !== null && { amount: e.record.value }), ...(e.record.kind === 'grants_won' || e.record.kind === 'contract_agencies' ? { move: move(e.record) } : {}), ...(words?.length && { words }), ...(due && { due: { text: DUE[due.what], date: due.date } }),

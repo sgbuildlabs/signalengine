@@ -26,7 +26,7 @@ const REASONS = ['Sales changed, driven by higher prices.', 'Sales changed, driv
   'Sales changed, driven by new restaurant openings and higher prices.', 'Sales changed, driven by growth in equipment revenues, which include the impact of the Company’s first-quarter acquisition of Brightline’s fiber business.'];
 const OVERHEADS = ['Operating expenses increased 14%, driven by higher compensation.', 'Operating expenses increased 7.1 percent primarily due to the impact of the Brightline acquisition, as well as higher compensation.', 'Operating expenses decreased 2%, reflecting an 8% reduction in headcount.'];
 const TRADES = ['US firms in finance and insurance rate their outlook 60 of 100', '20% of US firms in utilities use AI', '20% of US firms in manufacturing use AI', '20% of US firms in retail trade use AI'];
-const PROFIT = ['Operating profit fell, due to higher wages.', 'Operating profit rose, driven by a goodwill impairment a year ago.', 'Operating profit rose, driven by lower freight costs.', 'Operating profit fell, driven by the decrease in the pension adjustment.', 'Operating profit rose, driven by higher prices, tariff refunds and lower commodity costs, which more than offset higher wages.', 'Operating profit fell, due to a restructuring charge.'];
+const PROFIT = ['Operating profit fell, due to higher wages.', 'Operating profit rose, driven by a goodwill impairment a year ago.', 'Operating profit rose, driven by lower freight costs.', 'Operating profit fell, driven by the decrease in the pension adjustment.', 'Operating margin decreased, due to the decrease in the FAS/CAS operating adjustment.', 'Gross margin increased, primarily driven by a favorable change in mark-to-market impacts from commodity derivatives.', 'Operating profit rose, driven by higher prices, tariff refunds and lower commodity costs, which more than offset higher wages.', 'Operating profit fell, due to a restructuring charge.'];
 const COMPARABLE = ['Comparable sales increased 2.1%.', 'Comparable sales decreased 4%.', 'Organic sales grew 3%.', 'Excluding fuel, sales increased 0.5%.', 'On a pro forma basis, revenue was consistent with the prior year.', 'Comparable restaurant sales increased 1.1%.', 'Identical sales without fuel increased 0.1%.',
   'Organic growth of 13-15%.', 'Reported sales growth of 14.5 percent; comparable sales growth of 7.0 percent', 'Sales increased 5.6% due to 3.1% organic growth and a 1.7-percentage-point benefit from acquisitions.', 'Revenue increased 4% in U.S. dollars and 5% in local currency.'];
 const BOSSES = ['On December 1, 2026, the Board appointed Jane Roe as Chief Executive Officer, effective January 1, 2027.', 'On December 1, 2026, John Doe, Chief Executive Officer, resigned due to violations of the Code of Conduct.', 'On December 1, 2026, John Doe notified the Company that he will retire as Chief Financial Officer, effective March 31, 2027.',
@@ -38,7 +38,10 @@ const BOSSES = ['On December 1, 2026, the Board appointed Jane Roe as Chief Exec
   'On December 1, 2026, Jane Roe was appointed Interim Chief Financial Officer, effective immediately.', 'John Doe resigned from his position as Burger Barn CEO and all other positions with the Company effective December 1, 2026.',
   'The Board appointed Jane Roe, currently the Company’s Chief Financial Officer, as the Company’s Chief Operating Officer & Chief Financial Officer, effective as of December 1, 2026.',
   'John Doe, Chief Financial Officer of the Company, would retire from his role as Chief Financial Officer in February 2027. The Company expects that Jane Roe will serve as Chief Financial Officer upon Mr. Doe’s retirement.',
-  'On December 1, 2026, the Company announced that John Doe, Chief Executive Officer, will take a temporary medical leave from his role.', 'He was also appointed to serve as a member of the Audit Committee of the Board, effective January 1, 2027.', 'John Doe will step down as Executive Chair of the Board, effective December 31, 2026.'];
+  'On December 1, 2026, the Company announced that John Doe, Chief Executive Officer, will take a temporary medical leave from his role.', 'He was also appointed to serve as a member of the Audit Committee of the Board, effective January 1, 2027.', 'John Doe will step down as Executive Chair of the Board, effective December 31, 2026.',
+  // Leaders below the top, a deal behind a departure, a start some months ago, a committee that decides on pay.
+  'On December 1, 2026, Jane Roe was appointed Chief Operating Officer, effective immediately.', 'John Doe, President of North, notified the Company that he will retire, effective January 31, 2027.', 'Ann Poe, Chief Marketing Officer, resigned from her position as Chief Marketing Officer effective December 1, 2026, in connection with the closing of the Lakes Transaction.',
+  'The Board appointed Jane Roe as Chief Executive Officer, effective October 1, 2026.', 'The Compensation Committee of the Board approved a plan under which executives may elect to defer their salary.'];
 
 /** A company as odd as the records allow: missing figures, losses, gains, parts that move apart, releases that were not read. */
 function made(seed: number): RunRecord {
@@ -71,10 +74,10 @@ function made(seed: number): RunRecord {
   if (d.chance(0.85)) evidence.push(doc({ id: 'release', event: '2.02', title: 'Acme: Quarterly results (8-K item 2.02)', url: 'https://www.sec.gov/r', published_at: '2026-10-20', ...(d.chance(0.7) && { opened: d.chance(0.7) }), said, ...(d.chance(0.15) && { traffic: { visits: d.between(-5, 5), spend: d.between(-3, 6) } }),
     ...(d.chance(0.7) && { results_dates: ['2026-10-20', '2026-07-21', '2026-04-21', d.pick(['2026-01-20', '2025-12-10']), '2025-10-21'] }) }));
   if (d.chance(0.35)) { const quote = d.pick(BOSSES); evidence.push(doc({ id: 'boss', event: '5.02', url: 'https://www.sec.gov/b', published_at: '2026-12-02', quote })); if (d.chance(0.3)) evidence.push(doc({ id: 'boss2', event: '5.02', url: 'https://www.sec.gov/b2', published_at: '2026-11-20', quote: d.pick(BOSSES) })); }
-  if (d.chance(0.12)) evidence.push(doc({ id: 'plan', event: '2.05', url: 'https://www.sec.gov/p', published_at: '2026-10-22', quote: d.pick(['The Company will close its Riverton plant in 2028.', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.', 'In connection with the Mergers, the Board approved the Birch Integration Program, with pre-tax charges of $300 million.']),
+  if (d.chance(0.12)) evidence.push(doc({ id: 'plan', event: '2.05', url: 'https://www.sec.gov/p', published_at: '2026-10-22', quote: d.pick(['The Company will close its Riverton plant in 2028.', 'The actions include a reduction of approximately 2.5% of the Company’s current workforce, with charges of $300 million.', 'On October 22, 2026, the Company committed to a restructuring plan and expects charges of $300 million.', 'In connection with the Mergers, the Board approved the Birch Integration Program, with pre-tax charges of $300 million.']),
     said: d.pick<Said[]>([[], [{ about: 'plan_when', text: 'The plan is expected to be completed by the end of the third quarter of 2026.' }], [{ about: 'plan_when', text: 'The plan is expected to be completed by December 31, 2028.' }], [{ about: 'plan_when', text: 'The actions associated with the offices will be completed by fiscal 2027.' }], [{ about: 'plan_savings', text: 'The Company will reinvest savings of $50 million in new products.' }]]) }));
   if (d.chance(0.05)) evidence.push(doc({ id: 'signed', event: '1.01', url: 'https://www.sec.gov/s', published_at: '2026-06-01', quote: 'On May 30, 2026, Acme entered into an Agreement and Plan of Merger with Birch Energy, Inc.' }));
-  if (d.chance(0.12)) evidence.push(doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: d.pick(['On August 14, 2026, the Company completed its acquisition of Brightline Software, Inc.', 'On August 14, 2026, the Company completed the spin-off of Lakes Corp.', 'On August 14, 2026, the Company completed the sale to Birch Corp of the rights to the Lakes business in Canada.', undefined]) }));
+  if (d.chance(0.12)) evidence.push(doc({ id: 'deal', event: '2.01', url: 'https://www.sec.gov/d', published_at: '2026-08-14', quote: d.pick(['On August 14, 2026, the Company completed its acquisition of Brightline Software, Inc.', 'On August 14, 2026, the Company completed the spin-off of Lakes Corp.', 'On August 14, 2026, the Company completed the sale to Birch Corp of the rights to the Lakes business in Canada.', 'On August 14, 2026, all Acme plc Shares were acquired by Acme Corporation, one share for one.', undefined]) }));
   if (d.chance(0.06)) evidence.push(doc({ id: 'cyber', event: '1.05', url: 'https://www.sec.gov/c', published_at: d.pick(['2026-12-01', '2026-07-20']), quote: 'The Company identified unauthorized activity in its systems.' }));
   // The lines above and below the profit, a profit larger than sales, a margin of another unit, and newer results without a profit.
   if (d.chance(0.4)) evidence.push(doc({ id: 'gross', figure: figure('gross_profit', value * d.between(0.2, 0.7), prior * d.between(0.2, 0.7)) }));
@@ -148,15 +151,18 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'cents of each dollar': ['Acme keeps 9.0 cents of each dollar it sells, against 12.0 a year ago', { margins: [9, 11] }, { margins: [9, 12] }],
   'costs grew faster': ['Acme’s costs grew 14% while its revenue grew 10%', {}, { costs: 14 }],
   'a cost behind the move': ['Research rose from 10.0% to 14.0% of sales in a year.', { profit: profit(11e6, 30e6), cost: { name: 'Research', now: 14, before: 10 } }, { profit: profit(22e6, 25e6), cost: { name: 'Research', now: 14, before: 10 } }],
+  'a squeeze needs a cost': ['Then the squeeze is over.', { profit: profit(8, 10) }, { cost: { name: 'Research', now: 14, before: 10 } }],
+  'a profit without its name': ['See whether profit falls again.', { profit: profit(8, 10), net: net(12, 10) }, {}],
+  'why it fell': ['A filing that says why operating profit fell.', { profit: profit(12, 10), net: net(8, 10) }, { profit: profit(8, 10) }],
   'not the reason': ['Gross profit rose 22%, so the cost of what it sells is not the reason.', {}, { cleared: [{ name: 'Gross profit', change: 22 }] }],
   'a one-time charge': ['Check for a one-time charge.', { collapsed: true }, { profitWhy: { ...why, what: 'profit', down: true, once: true } }],
   'net against the profit above': ['Net profit more than doubled, although operating profit fell.', { profit: profit(8, 10, { clean: true }), net: net(28, 13) }, { profit: profit(8, 10), net: net(28, 13) }],
-  'net apart from the profit above': ['The difference comes from tax and other items.', { profit: profit(12, 10), net: net(12, 10) }, { profit: profit(10.3, 10), net: net(13, 10) }],
+  'net apart from the profit above': ['The difference comes from tax and other items.', { profit: profit(714, 552), net: net(289, 151) }, { profit: profit(10.3, 10), net: net(13, 10) }],
   'still lost': ['After interest, tax and other items it still lost $116M.', { profit: profit(5, 4), net: net(1, -4) }, { profit: profit(5, -4), net: net(-1, -5) }],
   'a profit above sales': ['Operating profit more than tripled from $33M to $120M.', { profit: profit(120, 33, { over: true }) }, { profit: profit(100, 33) }],
   'more than sales': ['Operating profit was more than sales.', { profit: profit(100, 33) }, { profit: profit(120, 33, { over: true }) }],
   'refunds in the profit': ['Operating profit rose 76% from $948M to $1.67B.', { cleanProfit: { change: 24, how: 'Without duty refunds' } }, {}, { at: 'summary' }, { at: 'summary' }],
-  'profit falls: still to come': ['Operating profit falls while sales grow.', { profit: profit(12, 10), net: net(8, 10) }, { profit: profit(12, 10), net: net(12, 10) }, { at: 'sign' }, { at: 'sign' }],
+  'profit falls: still to come': ['Operating profit falls while sales grow.', { profit: profit(8, 10), net: net(12, 10) }, { profit: profit(12, 10), net: net(8, 10) }, { at: 'sign' }, { at: 'sign' }],
   'a mark that differs from today': ['Profit before tax for a quarter drops below $1.06B, the level of a year ago (now $1.06B).', {}, null],
   'less each year': ['Each year since 2023, it has kept less of each dollar in this quarter of the year.', {}, { fallingSince: 2023 }],
   'growth is slowing': ['Growth slowed to 10%, from 20% a year ago.', { slowing: { from: 20, when: 'a year ago' }, likes: [5.8, 3.8] }, { slowing: { from: 20, when: 'a year ago' }, likes: [3, 7] }],
@@ -181,7 +187,7 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'back to profit': ['It is back to profit.', {}, { everProfit: true }],
   'nothing here': ['Sales and profit moved little on a year earlier.', { ...sales(2), profit: profit(30, 20) }, { ...sales(2), profit: profit(21, 20) }],
   'more customers': ['Will the new visitors stay when offers end?', { traffic: { visits: -2, spend: 4 } }, { traffic: { visits: 3, spend: 1 } }],
-  'revenue under contract': ['Revenue under contract but not yet earned is $5M, up 60% in a year.', { backlog: { value: 5e6, change: 60 } }, { backlog: { value: 200e6, change: 60 } }],
+  'revenue under contract': ['Revenue under contract but not yet earned is $5M, up 60% in a year.', { backlog: { value: 5e6, prior: 3e6, change: 60 } }, { backlog: { value: 200e6, prior: 125e6, change: 60 } }],
   'a chief who leaves': ['Acme’s chief executive resigned', { boss }, { boss: { ...boss, left: 'resigned' } }],
   'the new chief': ['Someone who reports to the new chief executive.', { boss }, { boss: { ...boss, arrives: true } }],
   'somebody had to go': ['The chief executive was dismissed', {}, {}, { facts: [fact('ceo', { title: 'The chief executive was dismissed', quote: 'If Mr. Roe’s service as Chief Executive Officer is terminated, any PSUs will vest.' })] }, { facts: [fact('ceo', { title: 'The chief executive was dismissed', quote: 'The Board terminated Mr. Roe as Chief Executive Officer.' })] }],
@@ -223,7 +229,14 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'growth everywhere': ['Do not read it as growth everywhere: Land fell 13%.', split(['Air', 70, 50], ['Land', 45, 40]), split(['Air', 70, 50], ['Land', 35, 40])],
   'the part that grew': ['What is behind the growth in Air, the part that added the most sales.', split(['Air', 60, 50], ['Land', 70, 50]), split(['Air', 70, 50], ['Land', 45, 40])],
   'a business it bought': ['It bought Brightline, and that is part of these figures.', {}, { joined: 'Brightline' }],
-  'a team being cut': ['Ask first if that team is being cut.', {}, { cutting: 'headcount reductions' }],
+  'a team being cut': ['Ask first if the job cuts touch it.', {}, { cutting: 'headcount reductions' }],
+  'what cuts are for': ['Which teams lose people, and what does the money go to instead?', { cutting: 'headcount reductions' }, null],
+  'a share of its workforce': ['Acme is cutting about 2.5% of its workforce', { plan: PLAN }, { plan: { ...PLAN, staff: 'about 2.5%' } }],
+  'charges are not spending': ['Acme expects to spend about $3.1 billion on combining with Birch', { plan: PLAN, merger: { name: 'Birch', signed: false } }, null],
+  'a deal nobody read': ['It reported a completed purchase or sale on April 1, 2026.', { deal: { what: 'closed', name: null, date: '2026-04-01', url: '' } }, { deal: { what: 'closed', name: null, date: '2026-04-01', url: '' } }, { at: 'summary' }, { at: 'card' }],
+  'how many filings': ['One of 3 such filings in the past six months.', {}, null],
+  'too early to say': ['“Has the new chief executive changed what matters?”', { boss: { ...boss, arrives: true } }, null],
+  'the last one left': ['Do not open with why the last one left.', { boss: { ...boss, arrives: true } }, { boss: { ...boss, left: 'resigned' } }],
   'old figures as if new': ['Sales are up 10%.', { sales: { ...nothing.sales!, when: 'in 2025' } }, {}],
   'guesses at what is usual': ['A new owner usually changes suppliers.', {}, null],
 };
@@ -249,9 +262,12 @@ test('the whole page: pairs that cannot both be true, and what must not be missi
   const leans = { steps: [{ label: 'The open question', text: 'Will the reasons it gives last another year?' }] };
   assert.ok(rules(page(leans), { reason: why }).includes('a reason nobody sees'));
   assert.ok(!rules(page({ ...leans, summary: 'It puts the growth down to “higher prices”.' }), { reason: why }).includes('a reason nobody sees'));
-  const cut = { steps: [{ label: 'Talk to', text: 'The head of the area you serve. Ask first if that team is being cut.' }] };
+  const cut = { steps: [{ label: 'Talk to', text: 'The head of the area you serve. Ask first if the job cuts touch it.' }] };
   assert.ok(rules(page(cut), { cutting: 'headcount reductions' }).includes('cuts nobody sees'));
   assert.ok(!rules(page({ ...cut, summary: 'Its results speak of “headcount reductions”.' }), { cutting: 'headcount reductions' }).includes('cuts nobody sees'));
+  const again = { signs: [{ text: 'Net profit falls again. Then growth is not reaching the bottom line.', date: null }] };
+  assert.ok(rules(page(again)).includes('again, but never told'));
+  assert.ok(!rules(page({ ...again, summary: 'Net profit fell 2.4%, although operating profit rose.' }), { profit: profit(16, 10), net: net(9.76, 10) }).includes('again, but never told'));
   for (const kind of ['ceo', 'cfo', 'loss', 'late'] as const) assert.ok(rules(page({}), {}, [fact(kind)]).includes('always visible'), kind);
   assert.ok(rules(page({}), { profit: profit(5, 10) }, [fact('profit_down', { id: 'profit' })]).includes('always visible'), 'a profit that halved');
   const parts = split(['Air', 70, 50], ['Land', 40, 40]);

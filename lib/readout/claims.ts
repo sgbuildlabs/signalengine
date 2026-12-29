@@ -2,7 +2,7 @@ import { isHypothetical } from '@/lib/agents/text';
 import type { Fact } from './brief';
 import type { Step } from './steps';
 import type { Exhibit } from './exhibit';
-import { allParts, isAll, isShare, lowPart, OPEN_END, partWords, topPart } from './explain';
+import { allParts, costInMoney, isAll, isShare, lowPart, OPEN_END, partWords, topPart } from './explain';
 import { CONDUCT, surname } from './leadership';
 import type { Diagnosis, Known, Sign, Sure } from './point';
 import { DAY, money, pct, wordCount } from './words';
@@ -70,18 +70,21 @@ export const falling = (k: Known): { row: number; times: number; of: number } | 
 /** Growth of the quarter before, when it was half as fast again. */
 export const fasterBefore = (k: Known): number | null => { const all = pace(k); const v = all.at(-2); return v !== undefined && v > 0 && v - all.at(-1)! >= 5 && v >= 1.5 * all.at(-1)! ? v : null; };
 /** Revenue under contract explains sales only when it is worth a quarter of them and moved the same way. */
-export const ordersMatter = (k: Known) => !!k.backlog && !!k.sales?.value && Math.abs(k.backlog.change) >= 5 && k.backlog.change * k.sales.change > 0 && k.backlog.value >= k.sales.value / (k.sales.period === 'year' ? 4 : 1);
+const largeOrders = (k: Known) => !!k.backlog && !!k.sales?.value && k.backlog.value >= k.sales.value / (k.sales.period === 'year' ? 4 : 1);
+export const ordersMatter = (k: Known) => largeOrders(k) && Math.abs(k.backlog!.change) >= 5 && k.backlog!.change * k.sales!.change > 0;
+/** A move this large is told as a figure, whichever way sales went. */
+export const ordersMoved = (k: Known) => largeOrders(k) && Math.abs(k.backlog!.change) >= 20;
 /** It lost at least a quarter of what it sold. */
 export const heavyLoss = (k: Known) => !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
 /** No figure moved by a tenth or crossed zero, and there was a profit figure to look at. */
 export const quiet = (k: Known) => !!k.sales && Math.abs(k.sales.change) < 5 && !!(k.profit ?? k.net) && [k.profit, k.net].every((p) => !p || (p.change !== null && Math.abs(p.change) < 10)) && !k.cutting;
-/** How the result after everything stands to the profit above it: a loss under a profit, a move the other way, or a profit that moved at least twice as much. */
+/** How the result after everything stands to the profit above it: a loss under a profit, a move the other way, or a profit that moved by at least twice as much money. Percentages of a small profit prove nothing. */
 export function beside(above: { value: number; prior: number } | null, net: { value: number; prior: number } | null): 'loss' | 'against' | 'further' | null {
   if (!above || !net) return null;
   if (net.value < 0 && above.value > 0) return 'loss';
   const [a, n] = [above, net].map((x) => (x.prior ? ((x.value - x.prior) / Math.abs(x.prior)) * 100 : 0));
-  if (a * n < 0) return Math.abs(n) >= 3 ? 'against' : null;
-  return above.value > 0 && net.value > 0 && Math.abs(n) >= Math.max(10 + Math.abs(a), 2 * Math.abs(a)) ? 'further' : null;
+  if (a * n < 0) return Math.abs(n) >= 2 ? 'against' : null;
+  return above.value > 0 && net.value > 0 && Math.abs(n) >= 10 + Math.abs(a) && Math.abs(net.value - net.prior) >= 2 * Math.abs(above.value - above.prior) ? 'further' : null;
 }
 /** Only on the same basis: net profit still holds a gain that was taken out above. */
 export const netApart = (k: Known) => { const x = beside(k.profit, k.net); return x === 'loss' || !k.profit?.clean ? x : null; };
@@ -139,17 +142,18 @@ export const CLAIMS: Claim[] = [
   { id: 'costs grew faster', says: /\bcosts (?:grew|are up|still grow|grow)\b/i, holds: (k) => k.costs !== null },
   { id: 'a cost behind the move', says: /^(Research|Overhead|The cost of what it sells) (rose|fell) from/, holds: (k, _c, m) => {
     const [c, share] = [k.cost, kept(k)];
-    return !!c && !!share && c.name === m[1] && c.now > c.before === (m[2] === 'rose') && (c.now - c.before) * (share[1] - share[0]) > 0 && Math.abs(c.now - c.before) >= Math.abs(share[1] - share[0]) / 2;
+    return !!c && !!share && c.name === m[1] && c.now > c.before === (m[2] === 'rose') && (c.now - c.before) * (share[1] - share[0]) > 0 && Math.abs(c.now - c.before) >= Math.abs(share[1] - share[0]) / 2
+      && costInMoney({ value: k.sales!.value!, prior: k.sales!.prior! }, [k.profit!.value, k.profit!.prior], [c.now * k.sales!.value! / 100, c.before * k.sales!.prior! / 100]);
   } },
   { id: 'not the reason', says: /\b(?:is not|neither is) the reason\b/i, holds: (k) => k.cleared.length > 0 && !k.cost },
-  { id: 'a one-time charge', says: /one-time (?:charge|cost|matter)|\bcame once\b|same item comes again|outside your day-to-day/i, holds: (k) => !!k.profitWhy?.once || !!k.cleanProfit },
+  { id: 'a one-time charge', says: /one-time (?:charge|cost|matter)|\bcame once\b|same item comes again/i, holds: (k) => !!k.profitWhy?.once || !!k.cleanProfit },
   { id: 'net against the profit above', says: /\bnet (?:profit|loss)\b.*, although (?:operating profit|profit before tax) (?:rose|fell)/i, holds: netAgainst },
-  { id: 'net apart from the profit above', says: /difference comes from (?:interest, )?tax|far more than (?:operating profit|profit before tax)|something outside operations/i, holds: (k, c) => netApart(k) !== null || (c.at === 'card' && c.facts.some((f) => f.id === 'net')) },
+  { id: 'net apart from the profit above', says: /difference comes from (?:interest, )?tax|far more than (?:operating profit|profit before tax)|something outside operations|something below (?:operating profit|profit before tax) moved/i, holds: (k, c) => netApart(k) !== null || (c.at === 'card' && (!k.profit || !!k.profit.clean) && c.facts.some((f) => f.id === 'net')) },
   { id: 'still lost', says: /\bit still lost\b/i, holds: (k) => (k.net?.value ?? 0) < 0 && (k.profit?.value ?? 0) > 0 },
   { id: 'a profit above sales', says: /(operating profit|profit before tax|net profit) (?:rose \d|more than (?:doubled|tripled))/i, holds: (k, c, m) => c.at === 'card' || !named(k, m[1])?.over },
   { id: 'more than sales', says: /(operating profit|profit before tax|net profit) was more than sales/i, holds: (k, _c, m) => !!named(k, m[1])?.over },
   { id: 'refunds in the profit', says: /^Operating profit (?:rose|more than|fell)/, holds: (k, c) => c.at !== 'summary' || !k.cleanProfit },
-  { id: 'profit falls: still to come', says: /(operating profit|profit before tax|net profit|\bprofit) falls while sales grow/i, holds: (k, c, m) => c.at !== 'sign' || ![named(k, m[1]) ?? k.profit, k.net, k.lastProfit].some((p) => p && p.value < p.prior) },
+  { id: 'profit falls: still to come', says: /(operating profit|profit before tax|net profit|\bprofit) falls while sales grow/i, holds: (k, c, m) => c.at !== 'sign' || ![k.profit, k.net, k.lastProfit].some((p) => p && (p.kind === PROFITS[m[1].toLowerCase() as keyof typeof PROFITS] || m[1].toLowerCase() === 'profit') && p.value < p.prior) },
   { id: 'a mark that differs from today', says: /(?:than|below|above|passes)(?: the)? ([−$€\d][^\s,]*).*\((?:last quarter|now) \+?(?:a loss of )?([−$€\d][^\s),]*)/i, holds: (_k, _c, m) => m[1] !== m[2] },
   { id: 'less each year', says: /\beach year since \d{4}, it has kept less/i, holds: (k) => k.fallingSince !== null },
   { id: 'growth is slowing', says: /\bgrowth (?:is slowing|has slowed|(?:at .+? )?slowed)\b|\bstill slowing\b|^“Your growth went from/i, holds: (k) => !!k.slowing && !heldUp(k.likes) },
@@ -169,7 +173,17 @@ export const CLAIMS: Claim[] = [
   { id: 'growth everywhere', says: /\bgrowth everywhere(?:: (.+?) (?:fell|was flat))?/, holds: (k, _c, m) => splitFits(k) && !!m[1] && lowPart(k.parts)?.name === m[1] },
   { id: 'the part that grew', says: /\bthe growth in (.+?)(?:, the part that added the most sales| last\?)/i, holds: (k, _c, m) => splitFits(k) && topPart(k.parts) === m[1] },
   { id: 'a business it bought', says: /^It bought (.+), and that is part of these figures/, holds: (k, _c, m) => k.joined === m[1] },
-  { id: 'a team being cut', says: /\bteam is being cut\b|\blosing people\b|\bteams lose people\b/i, holds: (k) => !!k.cutting || !!k.plan },
+  { id: 'a team being cut', says: /\bjob cuts (?:touch|change)\b/i, holds: (k) => !!k.cutting || !!k.plan },
+  { id: 'what cuts are for', says: /\blos(?:e|ing) people\b|money goes? to instead/i, holds: never },
+  { id: 'charges are not spending', says: /\bspend(?:s|ing)? (?:up to |about )?\$/i, holds: never },
+  { id: 'a squeeze needs a cost', says: /\bsqueeze\b|\bheld (?:its )?profit back\b/i, holds: (k) => !!k.cost },
+  { id: 'a profit without its name', says: /(?:\bprofit falls again|\bdid profit fall|\bprofit fell)\b(?<!(?:operating|net|before tax) .{0,20})/i, holds: (k) => !k.profit && !k.net },
+  { id: 'why it fell', says: /\bwhy (operating profit|profit before tax|net profit) fell\b(?! without)/i, holds: (k, _c, m) => { const p = named(k, m[1]); return !!p && !p.clean && p.value < p.prior; } },
+  { id: 'too early to say', says: /\bhas the new .+ (?:changed|asked)\b|\bPlans agreed before the change\b/i, holds: never },
+  { id: 'the last one left', says: /\bthe last one left\b/i, holds: (k) => !!k.boss?.left },
+  { id: 'a share of its workforce', says: /\bis cutting (.+?) of its workforce\b/, holds: (k, _c, m) => k.plan?.staff === m[1] },
+  { id: 'a deal nobody read', says: /\breported a completed purchase or sale\b/, holds: (k, c) => c.at === 'card' && k.deal?.what === 'closed' },
+  { id: 'how many filings', says: /\bsuch filings\b/, holds: never },
   { id: 'old figures as if new', says: /\b[Ss]ales are (?:up|down|flat)\b/, holds: (k) => k.sales?.when === 'last quarter' },
   { id: 'no release found', says: /found no results release/i, holds: never },
   { id: 'release gives no reason', says: /results release gives no reason/i, holds: (k, c) => k.release.state === 'read' && unexplained(k, c) },
@@ -186,19 +200,19 @@ export const CLAIMS: Claim[] = [
   { id: 'back to profit', says: /\b(?:back|return) to (?:a )?profit/i, holds: (k) => k.everProfit },
   { id: 'nothing here', says: /\bnothing (?:here|new)\b|no reason to change|\bcalm\b|\bmoved little\b/i, holds: (k, c) => c.id === 'steady' && quiet(k) && !c.facts.some((f) => f.tone === 'hard' || f.kind === 'flaws') },
   { id: 'more customers', says: /\b(?:takes on|won|wins?|gained) (?:more |new )?customers|\bnew visitors\b/i, holds: moreVisits },
-  { id: 'revenue under contract', says: /signed work|under contract/i, holds: (k) => ordersMatter(k) },
+  { id: 'revenue under contract', says: /under contract/i, holds: (k) => ordersMatter(k) || ordersMoved(k) },
   { id: 'a chief who leaves', says: /(?:chief executive|finance chief) (?:resign|retire|is re|is stepping|stepped|was |has died)/i, holds: (k) => !!k.boss?.left },
   { id: 'the new chief', says: /\b(?:the|a) new (?:chief executive|finance chief|person)\b/i, holds: (k) => !!k.boss?.arrives && !k.boss.interim },
   { id: 'somebody had to go', says: /^(?:The|A) .+ (?:was dismissed|was removed|was made to leave|was asked to leave|left over questions about conduct)$/, holds: (_k, c, m) => says(c, m[0], /conduct$/.test(m[0]) ? CONDUCT : /\b(?:terminated|dismissed|removed|ousted)\b|\b(?:asked|required|request)\b/) },
   { id: 'a change at the top', says: /^Change (?:involving the (?:chief executive|finance chief)|in senior leadership|at the top of .+)$/, holds: (_k, c, m) => c.facts.some((f) => f.title === m[0] && topJob(f) && /appoint|elect|nam(?:ed|ing)|succe|promot|join|becom|assum|begins|serve|resign|retir|step|depart|leav|left|ceas|transition|separat|terminat|remov|dismiss|died|passed|no longer/i.test(proven(f))) },
-  { id: 'who takes over', says: /^(.+?) (?:takes|is to take) over( for now)?/, holds: (k, c, m) => {
+  { id: 'who takes over', says: /^(.+?) (?:takes|took|is to take) over( for now)?/, holds: (k, c, m) => {
     if (k.boss?.name === m[1] && k.boss.interim !== !!m[2]) return false;
     const has = new RegExp(`${surname(m[1])}[^.;]{0,20}\\b(?:currently|presently|already)\\b[^.;]{0,60}chief (executive|financial) officer[^.;]{0,20}\\bas\\b[^.;]{0,120}chief \\1 officer`, 'i');
     return !c.facts.some((f) => has.test(f.quote ?? ''));
   } },
-  { id: 'the start date', says: /\bgets an? (?:new|interim) .+ on (\w+ \d{1,2})\b|\bplanned for (\w+ \d{1,2})\b|\buntil (\w+ \d{1,2})\b/, holds: (k, c, m) => {
+  { id: 'the start date', says: /\bgets an? (?:new|interim) .+ on (\w+ \d{1,2})\b|\bplanned for (\w+ \d{1,2})\b|\buntil (\w+ \d{1,2})\b|\b(?:takes|took) over(?: for now)? on (\w+ \d{1,2})\b/, holds: (k, c, m) => {
     // The last day of the old one, or of another job, is not the first day of the new one.
-    const on = c.facts.flatMap((f) => (f.kind === 'ceo' || f.kind === 'cfo' ? sentencesOf(f.quote ?? '') : [])).flatMap((s) => { const i = s.indexOf(m[1] ?? m[2] ?? m[3]); return i < 0 ? [] : [[s.slice(0, i), s.slice(i)]]; });
+    const on = c.facts.flatMap((f) => (f.kind === 'ceo' || f.kind === 'cfo' ? sentencesOf(f.quote ?? '') : [])).flatMap((s) => { const i = s.indexOf(m[1] ?? m[2] ?? m[3] ?? m[4]); return i < 0 ? [] : [[s.slice(0, i), s.slice(i)]]; });
     return !k.boss?.arrives || on.length === 0 || on.some(([before, after]) => !/^\w+ \d+, \d+ until\b/.test(after) && !/\buntil $|\b(?:ceas\w+|resign\w*|retir\w*|step\w* down)\b[^;]*$/.test(before.slice(-120)));
   } },
   { id: 'still in the job', says: /\bcurrent (?:chief executive|finance chief) until\b|\bplanned for\b/i, holds: (k, c) => !k.boss?.date || !c.day || !c.at.startsWith('step') || Date.parse(k.boss.date) > c.day },
@@ -266,7 +280,9 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
   if (!ABOUT_PROFIT.has(id)) both('no reason, and a reason', /gives no reason|could not read a reason|do not know why sales/i, /It puts [^“]*down/);
   // The steps lean only on reasons a reader can see.
   if (/\breasons? it gives\b|\bgrowth it names\b/.test(all) && ![k.reason?.text, k.profitWhy?.text, k.costWhy?.text].some((t) => t && all.includes(`“${t}”`))) add('a reason nobody sees', 'page', /[^\n]*(?:reasons? it gives|growth it names)[^\n]*/.exec(all)![0]);
-  if (k.cutting && /\bteam is being cut\b|\blos(?:e|ing) people\b/.test(all) && !all.includes(`“${k.cutting}”`)) add('cuts nobody sees', 'page', k.cutting);
+  if (k.cutting && /\bjob cuts (?:touch|change)\b/.test(all) && !all.includes(`“${k.cutting}”`)) add('cuts nobody sees', 'page', k.cutting);
+  // "Again" needs a first time that the reader has seen.
+  if (/\bNet profit falls again\b/.test(all) && !/\bnet profit[^.]* fell\b|\bIt fell [\d.]+%/i.test(all)) add('again, but never told', 'sign', 'Net profit falls again');
   both('slowed, and picked up', /growth (?:is slowing|slowed)/i, /growth picked up/i);
   both('keeps more, and keeps less', /keeps more of/i, /keeps less of/i);
   both('nothing new, and a big move', /nothing (?:here|new)|moved little/i, /more than (?:doubled|tripled)|times as much|losing money|turned into a loss/i);

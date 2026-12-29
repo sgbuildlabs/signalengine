@@ -20,7 +20,7 @@ const event = (code: string, date: string, quote?: string): EvidenceItem => ({ i
 
 test('real companies get a headline about something that happened', () => {
   const headline = (k: string) => buildBrief(records[k]).headline;
-  assert.equal(headline('nike'), 'Nike is spending about $1 billion to restructure while its sales fall 11%');
+  assert.equal(headline('nike'), 'Nike is restructuring at a cost of about $1 billion while its sales fall 11%');
   assert.equal(headline('starbucks'), 'Starbucks is restructuring while its sales fall 4.5%');
   assert.equal(headline('jpmorgan'), 'JPMorgan’s revenue grew 8.1% last quarter', 'the new finance chief is months away');
   assert.equal(headline('kroger'), 'Kroger’s revenue grew 3% last quarter');
@@ -341,7 +341,7 @@ const text = (b: ReturnType<typeof buildBrief>) => JSON.stringify([b.headline, b
 
 test('a plan and falling sales become one point, with its cost, end and savings', () => {
   const b = company([release(-11, [['regions', 'Brand revenues were down 11 percent, primarily due to declines in Greater China, North America and EMEA.']], ['2026-12-17', '2026-10-01', '2026-06-25', '2026-03-19', '2025-12-18']), plan]);
-  assert.equal(b.headline, 'Acme is spending about $1 billion to restructure while its sales fall 11%');
+  assert.equal(b.headline, 'Acme is restructuring at a cost of about $1 billion while its sales fall 11%');
   const f = b.changes.find((x) => x.kind === 'restructuring')!;
   assert.equal(f.detail, 'It costs about $1 billion, booked until fiscal 2031. It expects to save about $2.5 billion.');
   assert.equal(f.quote, 'The program includes a new campus in India.');
@@ -831,7 +831,59 @@ test('a second senior departure stands on the card of the first', () => {
   assert.match(both.of('cfo')!.detail!, /Another senior leader goes too: Ann Lee, by a filing of Oct 16/);
 });
 
+test('another leader who leaves is named, by any filing of the past six months, and filings are not counted', () => {
+  const of = (...items: EvidenceItem[]) => { const f = factsOf(items); return [...f.changes, ...f.more].filter((x) => x.kind === 'executive').map((x) => x.detail); };
+  const arrives = event('5.02', '2026-12-10', 'On December 9, 2026, the Board appointed Karl Lang as Chief Operating Officer, effective immediately.');
+  assert.match(of(arrives, event('5.02', '2026-11-12', 'Ann Lee, President of the Company, notified the Company that she will resign as President, effective January 31, 2027.'))[0]!, /^A senior leader is leaving: Ann Lee, by a filing of Nov 12, 2026\.$/);
+  const both = of(event('5.02', '2026-12-10', 'John Roe, Chief Legal Officer, will retire from the Company effective March 31, 2027.'), event('5.02', '2026-08-04', 'Ann Lee, Chief Marketing Officer, resigned as Chief Marketing Officer effective September 1, 2026.'));
+  assert.match(both[0]!, /Another senior leader left too: Ann Lee, by a filing of Aug 4, 2026/);
+});
+
+test('a new chief takes over on the day the filing gives, and nothing is asked that supposes a past in the job', () => {
+  const b = (from: string, goal: Goal = 'join') => company([...quarter(108, 100), event('5.02', '2026-09-10', `On September 9, 2026, the Board appointed Jane Doe as Chief Executive Officer, effective ${from}.`)], goal);
+  assert.match(b('October 1, 2026').summary, /^Jane Doe took over on October 1\./);
+  assert.equal(b('October 1, 2026').headline, 'Acme has a new chief executive while its sales grow 8%');
+  const ahead = b('January 1, 2027');
+  assert.equal(ahead.headline, 'Acme gets a new chief executive on January 1 while its sales grow 8%');
+  assert.match(ahead.summary, /^Jane Doe takes over on January 1\./);
+  for (const goal of ['sell', 'join'] as const) assert.doesNotMatch(text(b('January 1, 2027', goal)), /[Hh]as the new|so far|the last one left|Plans agreed/);
+});
+
+test('a filing on leadership is read for what it proves', () => {
+  const kind = (quote: string) => readLeadership(quote, { published: '2026-11-13' }).kind;
+  assert.equal(kind('The Compensation Committee of the Board approved an Executive Deferred Compensation Plan, under which participants may elect to defer their salary.'), 'pay');
+  const deemed = readLeadership('Subject to the terms and conditions of the Retirement Agreement, Ms. Klein will continue employment with the Company until March 31, 2027 and be deemed to have resigned from all officer positions with the Company.', { published: '2026-11-13' });
+  assert.deepEqual([deemed.kind, deemed.done], ['executive', false]);
+  const tied = factsOf([event('5.02', '2026-09-01', 'Ann Lee resigned from her position as Chief Marketing Officer effective September 1, 2026, in connection with the closing of the Lakes Transaction.')]);
+  assert.match([...tied.changes, ...tied.more].find((x) => x.kind === 'executive')!.detail!, /ties this to the closing of the “Lakes Transaction”/);
+});
+
+test('the head of the US business is the head of a part, whatever the filing calls the country', () => {
+  const parts = { by: 'segment' as const, period: 'quarter' as const, end: '2026-09-30', currency: 'USD', total: 108e6, before: 100e6, list: [{ name: 'US', value: 60e6, prior: 58e6 }, { name: 'International', value: 48e6, prior: 42e6 }] };
+  const f = factsOf([{ ...amountOf('sales', 108e6, 100e6), parts }, event('5.02', '2026-11-04', 'John Roe, President of Acme USA, notified the Company that he will resign from his role as President of Acme USA effective December 1, 2026.')]);
+  assert.ok([...f.changes, ...f.more].some((x) => x.title === 'Change at the top of US'));
+});
+
 // ---------- Plans, deals and mergers ----------
+test('a share of the workforce is what the plan is about', () => {
+  const b = (what: string) => company([...quarter(111, 100), planned(['plan_what', what], ['plan_cost', 'Charges of approximately $65 million.'])]).headline;
+  assert.equal(b('The actions include a reduction of approximately 2.5% of Acme’s current workforce, primarily in Product.'), 'Acme is cutting about 2.5% of its workforce while its sales grow 11%');
+  assert.match(b('The actions include a reduction of 4% to 6% of the workforce.'), /at a cost of/);
+  assert.match(b('The actions include a reduction of 30% of the workforce of the Lakes unit.'), /at a cost of/);
+});
+
+test('two companies of one group that become one are no deal, and a sale that is done has nothing left to separate', () => {
+  const own = company([...quarter(108, 100), event('2.01', '2026-11-07', 'All Acme plc Shares were acquired by Acme Corporation, and each holder received one share for one.')]);
+  assert.ok(![...own.changes, ...own.more].some((f) => f.kind === 'deal'));
+  const sold = company([...quarter(103, 100), event('2.01', '2026-11-07', 'On November 7, 2026, the Company completed the sale to Birch Corp of the rights to the Lakes business in Canada.')]);
+  assert.doesNotMatch(text(sold), /timetable|have to be separated|sites and suppliers will be kept/);
+});
+
+test('a site that closes has its end in the summary', () => {
+  const b = company([...quarter(98, 100, 18, 20), planned(['plan_what', 'The Company will end vehicle production at its Riverton plant in June 2028.'], ['plan_cost', 'Charges of up to $2.2 billion.'])]);
+  assert.match(b.summary, /^The filing gives June 2028 as the end\. In the last quarter, operating profit fell 10%\.$/);
+});
+
 const quarter = (sales: number, prior: number, profit = 20, before = 19): EvidenceItem[] => [amountOf('sales', sales * 1e6, prior * 1e6), amountOf('operating_profit', profit * 1e6, before * 1e6)];
 const planned = (...said: Array<[Said['about'], string]>): EvidenceItem => ({ ...event('2.05', '2026-10-01', 'The Company approved a restructuring plan.'), said: said.map(([about, text]) => ({ about, text })) });
 
@@ -855,7 +907,7 @@ test('a plan whose end has passed is a dated card, and the end of a part is not 
 
 test('a plan for joining another company is told as a merger', () => {
   const b = company([...quarter(100, 100), { ...planned(['plan_what', 'In connection with the Mergers, the Board approved the Birch Integration Program.']), quote: 'The Program is expected to result in cumulative pre-tax charges of approximately $3.1 billion.' }]);
-  assert.equal(b.headline, 'Acme expects to spend about $3.1 billion on combining with Birch while its sales stand still');
+  assert.equal(b.headline, 'Acme puts the cost of combining with Birch at about $3.1 billion while its sales stand still');
   assert.doesNotMatch(text(b), /is cutting|are cutting/);
 });
 

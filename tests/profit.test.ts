@@ -108,3 +108,46 @@ test('newer results without a profit do not hide that profit fell in the last fu
   assert.match(b.headline, /grew 6%/);
   assert.match(whole(b), /Operating profit falls again\. In its last full report it fell 5\.9%/);
 });
+
+test('something below operating profit moved the rest only when it moved as much money', () => {
+  const told = (op: [number, number], net: [number, number]) => /far more than operating profit|Something below operating profit moved/.test(whole(page([figure('sales', 1100, 1000), figure('operating_profit', ...op), figure('net_result', ...net)])));
+  assert.equal(told([714, 552], [289, 151]), false, 'a small base makes a large percentage');
+  assert.equal(told([116.4, 41.3], [96.2, 13.9]), false);
+  assert.equal(told([104, 100], [90, 50]), true);
+});
+
+test('a cost that stood still while sales collapsed is not behind the fall', () => {
+  const b = (research: number) => whole(page([figure('sales', 1216, 1869), figure('operating_profit', 61.7, 480.5), figure('research_cost', research, 430.6)]));
+  assert.doesNotMatch(b(447.4), /Research rose/);
+  assert.match(b(700), /Research rose from 23\.0% to 57\.6% of sales/);
+});
+
+test('a profit that moved is named, and is not said to have been squeezed or held back without a cost', () => {
+  for (const goal of ['general', 'compete', 'join'] as const) {
+    const b = whole(page([figure('sales', 1100, 1000), figure('operating_profit', 80, 100), figure('net_result', 90, 30)], undefined, goal));
+    assert.doesNotMatch(b, /squeeze|held .{0,4}profit back|in the past year|whether profit falls|did profit fall|why profit fell/);
+    assert.match(b, /why operating profit fell/i);
+  }
+});
+
+test('a small fall in net profit is told before it is said to come again', () => {
+  const b = whole(page([figure('sales', 1100, 1000), figure('operating_profit', 121, 100), figure('net_result', 97.5, 100)]));
+  assert.ok(!/Net profit falls again/.test(b) || /Net profit fell 2\.5%, although operating profit rose/.test(b));
+});
+
+test('a paper gain is named where the profit it made is told', () => {
+  const b = page([figure('sales', 1023, 1000), figure('operating_profit', 176, 76), figure('gross_profit', 394, 268), release([['margin_reason', 'Gross profit margin increased, primarily driven by a favorable change in mark-to-market impacts from commodity derivatives.']])]);
+  assert.doesNotMatch(whole(b), /can spend/);
+  assert.notEqual(b.changes.find((f) => f.id === 'profit')?.tone, 'good');
+});
+
+test('pension accounting is said to be that, and gives no advice on budgets', () => {
+  const evidence = [figure('sales', 1080, 1000), figure('operating_profit', 102, 112), release([['margin_reason', 'Operating margin decreased, due to the decrease in the FAS/CAS operating adjustment.']])];
+  for (const goal of ['sell', 'buy', 'compete', 'join', 'general'] as const) assert.doesNotMatch(whole(page(evidence, undefined, goal)), /one-time|[Cc]ap on increases|can spend|more from less/);
+  assert.match(page(evidence).summary, /That is pension accounting\./);
+});
+
+test('revenue under contract that halved is told in amounts while sales grow', () => {
+  const b = page([figure('sales', 1100, 1000), figure('operating_profit', 90, 110), figure('backlog', 1880, 3910)]);
+  assert.match(whole(b), /Revenue under contract but not yet earned is \$1\.88B, against \$3\.91B a year earlier\./);
+});

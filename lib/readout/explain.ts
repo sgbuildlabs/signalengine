@@ -1,4 +1,5 @@
 import type { Figure, OneOff, Part, Parts } from '@/lib/types/contracts';
+import { coreName, escaped } from '@/lib/agents/text';
 import { money, pct, wordCount } from './words';
 
 /** Sentences that explain a figure with other figures. All of it is arithmetic on what was filed, or a quotation. */
@@ -222,6 +223,9 @@ export function dealOf(quote: string, published: string, url: string): Deal | nu
   return { what: left ? 'left' : 'bought', ...(sold && { sold: true }), name: name && (/^the rights to /.test(name) || !NO_NAME.test(name)) && /[A-Z]/.test(name) ? name : null, date: day ? new Date(day).toISOString().slice(0, 10) : published, url };
 }
 
+/** "All Acme plc shares were acquired by Acme Corporation": nothing was bought or sold. */
+export const withinItself = (quote: string, name: string) => new RegExp(`\\b${escaped(coreName(name))}\\b[^.;]{0,100}\\b(?:was|were) acquired by (?:the )?${escaped(coreName(name))}\\b`, 'i').test(quote);
+
 /** The other company in a merger agreement: "by and among the Company, Birch Corp, a Delaware corporation, and Birch Merger Sub, Inc." */
 export function mergerWith(quote: string, own: string[]): string | null {
   const parties = /\bAgreement and Plan of Merger\b.*?\b(?:by and (?:among|between)|among|between|with)\b(.*)/.exec(quote.replace(/\s*\([^()]*\)/g, ''))?.[1] ?? '';
@@ -233,13 +237,16 @@ export function mergerWith(quote: string, own: string[]): string | null {
 }
 
 export interface Cost { name: 'The cost of what it sells' | 'Research' | 'Overhead'; now: number; before: number }
+/** With falling sales every cost takes a larger share. Then it counts only when it moved in money too, by half of what profit did. */
+export const costInMoney = (sales: { value: number; prior: number }, profit: [now: number, before: number], cost: [now: number, before: number]) => sales.value >= sales.prior || (cost[0] - cost[1]) * (cost[0] / sales.value > cost[1] / sales.prior ? 1 : -1) >= Math.abs(profit[0] - profit[1]) / 2;
 /** The cost that moved profit most, as a share of the same quarter's sales. It counts only when it covers half of what the share kept as profit moved by. */
 export function movedCost(sales: Figure, kept: [now: number, before: number], costs: Array<{ name: Cost['name']; figure: Figure }>): Cost | null {
   if (!sales.value || !sales.prior) return null;
   const by = kept[0] - kept[1];
   const against = (c: Cost) => (c.now - c.before) * -Math.sign(by);
   const top = costs.flatMap(({ name, figure: f }): Cost[] => (f.value !== null && f.prior !== null && f.end === sales.end && f.period === sales.period && f.currency === sales.currency ? [{ name, now: (f.value / sales.value!) * 100, before: (f.prior / sales.prior!) * 100 }] : [])).sort((a, b) => against(b) - against(a))[0];
-  return top && Math.abs(by) >= 0.2 && against(top) >= 0.5 && against(top) >= Math.abs(by) / 2 ? top : null;
+  const paid = (c: [number, number]): [number, number] => [c[0] * sales.value! / 100, c[1] * sales.prior! / 100];
+  return top && Math.abs(by) >= 0.2 && against(top) >= 0.5 && against(top) >= Math.abs(by) / 2 && costInMoney({ value: sales.value, prior: sales.prior }, paid(kept), paid([top.now, top.before])) ? top : null;
 }
 
 /** As many sentences as fit in a line or two, best first. */

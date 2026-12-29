@@ -85,4 +85,4 @@ const CONDITION = new RegExp([String.raw`\b(?:if|unless|in the event|in case of|
 const PLAN_TERMS = /\b(?:(?:qualifying|covered|involuntary|constructive) termination|vest(?:s|ed|ing)?|unvested|awards?|(?:stock|share|performance) options?|options|[PR]SUs?|forfeit\w*|clawback|tranche|participants?|good reason|(?:severance|retirement|termination) (?:benefits|provisions)|payments and benefits|terms (?:and conditions )?of)\b/i;
 export const isConditional = (sentence: string) => CONDITION.test(sentence);
 /** Nobody comes or goes in such a sentence, whatever its verbs. */
-export const isHypothetical = (sentence: string) => isConditional(sentence) || PLAN_TERMS.test(sentence);
+export const isHypothetical = (sentence: string) => isConditional(sentence) || PLAN_TERMS.test(sentence.replace(/^subject to the terms (?:and conditions )?of [^,;]{1,80}, /i, ''));

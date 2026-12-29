@@ -26,10 +26,12 @@ export interface Leadership {
   when: When | null;
   /** The last day of `when`. */
   effect: number | null;
+  /** The day the new person starts, as the filing gives it. `when` can be the day the old one goes. */
+  starts: When | null;
   /** It is still to come, and the filing gives no day. */
   pending: boolean;
 }
-const NOTHING: Omit<Leadership, 'kind'> = { how: null, successor: null, arrives: false, left: null, done: false, holder: null, conduct: false, away: false, when: null, effect: null, pending: false };
+const NOTHING: Omit<Leadership, 'kind'> = { how: null, successor: null, arrives: false, left: null, done: false, holder: null, conduct: false, away: false, when: null, effect: null, starts: null, pending: false };
 
 export const CONDUCT = /violat\w+ of [^.;]{0,60}(?:code|polic)|misconduct|code of (?:business )?conduct/i;
 const PAY = /award|compensation|deferred|retention|severance|bonus|incentive|salary|equity|stock option|vest|PSU|\bplan\b/i;
@@ -225,8 +227,8 @@ function howOf(go: Move | null, r: Reader, when: When | null): Pick<Leadership, 
   return { how: (go && !PAST.test(go.verb) && /\b(?:plans?|inten(?:ds?|t|tion)|decision|decided|will|is|was) (?:to )?(?:retir|resign|leave|step down)/i.test(said)) || (when !== null && Number.isFinite(r.published) && when.last - r.published >= 30 * DAY) ? 'planned' : null, conduct };
 }
 
-const BOARD = /\b(?:as an?|as a new|an?) (?:[\w-]+ ){0,3}[Dd]irector\b|\bas (?:[Ll]ead |[Ii]ndependent |[Pp]residing )+[Dd]irector\b|\bmembers? of (?:the|its|our)(?: Company’s)? Board|\bmembers? of (?:both )?(?:the|its) [^.;]{0,80}Committee|\bCommittees? of the Board|size of (?:the|its) Board|to the (?:[\w&.․’-]+ ){0,3}Board|from (?:the|its|our) (?:Company’s )?Board|serve on (?:the|its) Board|to (?:the|its) (?:[\w,&-]+ ){1,6}Committee\b|resulting vacancy|number of directors|elected a [Dd]irector|not (?:to )?(?:stand|be nominated)/;
-const BOARD_MOVE = /appoint|elect|resign|retir|step(?:s|ped|ping)? down|stand for|\bstand\b|pass(?:ed|ing) away|died|nominat|increas/;
+const BOARD = /\b(?:as an?|as a new|an?) (?:[\w-]+ ){0,3}[Dd]irector\b|\bas (?:[Ll]ead |[Ii]ndependent |[Pp]residing )+[Dd]irector\b|\bmembers? of (?:the|its|our)(?: Company’s)? Board|\bmembers? of (?:both )?(?:the|its) [^.;]{0,80}Committee|\b(?:to|on|from) (?:the|its) [^.;]{0,80}Committees? of the Board|size of (?:the|its) Board|to the (?:[\w&.․’-]+ ){0,3}Board|from (?:the|its|our) (?:Company’s )?Board|serve on (?:the|its) Board|to (?:the|its) (?:[\w,&-]+ ){1,6}Committee\b|resulting vacancy|number of directors|elected a [Dd]irector|not (?:to )?(?:stand|be nominated)/;
+const BOARD_MOVE = /appoint|elect(?! to\b)|resign|retir|step(?:s|ped|ping)? down|stand for|\bstand\b|pass(?:ed|ing) away|died|nominat|increas/;
 
 export function readLeadership(said: string | undefined, { name = '', legalName = '', published = '' }: { name?: string; legalName?: string; published?: string } = {}): Leadership {
   if (!said) return { kind: 'unread', ...NOTHING };
@@ -241,8 +243,8 @@ export function readLeadership(said: string | undefined, { name = '', legalName 
     // Neither is one needed when the last one has already gone.
     const gone = go?.when && Number.isFinite(at) && go.when.last <= at ? go.when : null;
     const when = come ? come.when ?? gone ?? (/^[^.;]{0,30}\bupon\b[^.;]{0,60}\b(?:retirement|departure|resignation)/.test(come.sentence.slice(come.end)) ? go?.when ?? null : null) : go?.when ?? null;
-    const done = !!go && PAST.test(go.verb) && !/\b(?:be|to be) $/.test(go.sentence.slice(0, go.start));
-    return { kind, ...howOf(go, r, when), successor: come?.name ? { name: come.name, interim: come.interim } : null, arrives: !!come, left: go && (LEFT_AS.find(([re]) => re.test(go.verb))?.[1] ?? 'left'), done, holder: go?.name ?? null, away: false, when, effect: when?.last ?? null,
+    const done = !!go && PAST.test(go.verb) && !/\b(?:be|to be|deemed to have) $/.test(go.sentence.slice(0, go.start));
+    return { kind, ...howOf(go, r, when), successor: come?.name ? { name: come.name, interim: come.interim } : null, arrives: !!come, left: go && (LEFT_AS.find(([re]) => re.test(go.verb))?.[1] ?? 'left'), done, holder: go?.name ?? null, away: false, when, effect: when?.last ?? null, starts: come?.when ?? null,
       pending: when === null && (come ? !/\b(?:was|has been|have been|appointed|elected|named|became|succeeded)\b/.test(come.verb) || /\bDate\b/.test(come.sentence.slice(come.end)) : !done) };
   };
   for (const [kind, office] of [['ceo', CHIEF_EXECUTIVE], ['cfo', CHIEF_FINANCIAL], ['finance_role', ACCOUNTING], ['executive', MANAGER]] as const) {
@@ -255,7 +257,7 @@ export function readLeadership(said: string | undefined, { name = '', legalName 
   // "Mr. Roe’s separation from the Company": the office is not named, but he worked there.
   for (const raw of r.sentences) {
     const sentence = signed(raw, MANAGER);
-    const m = new RegExp(`\\b(${LEAVE})(?: from)? the (?:Company|Corporation|Firm)(?!’)`, 'u').exec(sentence);
+    const m = new RegExp(`\\b(${LEAVE})(?: from)?(?: all (?:\\w+ )?positions (?:with|at))? the (?:Company|Corporation|Firm)(?!’)`, 'u').exec(sentence);
     const who = m && peopleIn(sentence.slice(0, m.index), r)[0];
     if (who) { const end = m.index + m[0].length; return about('executive', null, { name: who, verb: m[1], sentence, start: m.index, end, when: whenOf(sentence, m.index, end, at), interim: false }); }
   }

@@ -6,11 +6,11 @@ import { NO_PART } from '@/lib/agents/report-facts';
 import { coreName, escaped, nameTokens } from '@/lib/agents/text';
 import { beside, heldUp } from './claims';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
-import { DAY, day, grew, midSentence, money, moneyPair, monthYear, pct, possessive, rise, signed } from './words';
+import { DAY, day, grew, midSentence, money, moneyPair, monthYear, pct, possessive, rise, shortDay, signed } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
 import { even, fiscalIn, learn, likesOf, planOf, pointOf, said, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
-import { dealOf, mergerWith, partsLine } from './explain';
+import { dealOf, mergerWith, partsLine, withinItself } from './explain';
 import { leadershipKind, type Leadership, readLeadership, surname } from './leadership';
 import { recordFacts } from './records';
 import { type Step, stepsFor } from './steps';
@@ -244,8 +244,10 @@ function lateDetail(r: RunRecord, e: EvidenceItem): { filed: boolean; detail: st
 }
 /** The head of a part that the company reports by itself matters more than another vice president. */
 function partLed(r: RunRecord, quote: string): string | null {
-  const names = r.evidence.flatMap((e) => e.parts?.list ?? []).map((p) => p.name.replace(/ (?:Global )?(?:Division|Segment)$/, '')).filter((n) => n.length > 2 && !/^(?:Head office|Other|All other|Corporate)\b/i.test(n));
-  return names.find((n) => new RegExp(`(?:Chief Executive(?: Officer)?|CEO|President|Chair\\w*|[Hh]ead)(?:[\\s,—–-]|\\bof\\b|\\bthe\\b)+${escaped(n)}(?![\\p{L}\\d])|(?<![\\p{L}\\d])${escaped(n)} (?:Chief Executive|CEO|President)`, 'u').test(quote)) ?? null;
+  const own = escaped(r.entity.name);
+  const names = r.evidence.flatMap((e) => e.parts?.list ?? []).map((p) => p.name.replace(/ (?:Global )?(?:Division|Segment)$/, '')).filter((n) => (n.length > 2 || n === 'US') && !/^(?:Head office|Other|All other|Corporate)\b/i.test(n));
+  const said = quote.replace(/’/g, "'");
+  return names.find((n) => { const part = /^(?:USA?|U\.S\.|United States)$/.test(n) ? '(?:USA?|U\\.S\\.|United States)(?! \\p{Lu})' : escaped(n); return new RegExp(`(?:Chief Executive(?: Officer)?|CEO|President|Chair\\w*|[Hh]ead)(?:[\\s,—–-]|\\bof\\b|\\bthe\\b|${own})+${part}(?![\\p{L}\\d])|(?<![\\p{L}\\d])${part} (?:Chief Executive|CEO|President)`, 'u').test(said); }) ?? null;
 }
 function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
   const facts = r.evidence.flatMap((e): Fact[] => {
@@ -257,6 +259,7 @@ function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
     const kind = known === 'deal' && !isBusiness(e.quote) ? 'asset_deal' : known;
     const base = kind && EVENTS[kind]?.(name);
     if (!base) return [];
+    if (known === 'deal' && withinItself(e.quote ?? '', name)) return [];
     const which = known === 'deal' && e.quote ? dealOf(e.quote, e.published_at, e.url)?.what : undefined;
     const did = which && (which === 'left' ? 'completed a sale or split-off' : 'completed an acquisition');
     const plan = kind === 'restructuring' ? planOf(e, now, fiscalIn(r)) : null;
@@ -275,8 +278,9 @@ function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
     const part = kind === 'executive' && e.quote ? partLed(r, e.quote) : null;
     const copy: EventCopy = { ...base, ...told, ...(part && { points: 5, title: `Change at the top of ${part}`, lead: `The top of ${part} is changing at ${name}` }), ...(who && leftCopy(name, who)), ...away, ...(faded && { title: `${base.title}${month}`, lead: `${base.lead}${month}`, follow: `${base.follow}${month}` }) };
     if (part && who?.how === 'forced') copy.title = `The head of ${part} was made to leave`;
+    const closing = who?.left ? /\bin connection with the (?:closing|completion) of the ([A-Z][\w&’'-]*(?: [A-Z][\w&’'-]*){0,4} (?:Transaction|Sale|Separation))\b/.exec(e.quote!)?.[1] : null;
     const points = kind === 'pay' || kind === 'unread' ? 1 : late?.filed ? 3 : plan?.over ? 4 : faded ? (kind === 'cyber' ? 6 : 4) : copy.points + (age <= 30 ? 1 : late ? 0 : counted > 90 ? (age > EVENT_DAYS ? -3 : -2) : 0);
-    return [{ id: e.id, kind, ...copy, points, detail: late ? late.detail : who?.away ? stillAway(r, e) : plan ? planDetail(plan, now) : kind === 'unread' && !e.quote ? 'We could not read what changed. Open the filing before you mention it.' : null, quote: e.said?.find((x) => x.about === 'plan_what')?.text ?? e.quote ?? null, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at,
+    return [{ id: e.id, kind, ...copy, points, detail: late ? late.detail : who?.away ? stillAway(r, e) : plan ? planDetail(plan, now) : kind === 'unread' && !e.quote ? 'We could not read what changed. Open the filing before you mention it.' : closing ? `The filing ties this to the closing of the “${closing}”. We have not read what that covers.` : null, quote: e.said?.find((x) => x.about === 'plan_what')?.text ?? e.quote ?? null, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at,
       ...(who && { how: who.how, successor: who.successor, post: who }) }];
   });
   return withPeople(facts, now);
@@ -290,25 +294,21 @@ function stillAway(r: RunRecord, e: EvidenceItem): string {
 /** Two filings on the same job: one says how the old chief left, the other who comes. */
 function withPeople(facts: Fact[], now: number): Fact[] {
   const newest = (a: Fact, b: Fact) => b.date!.localeCompare(a.date!);
-  const leaders = facts.filter((f) => f.kind === 'executive').sort(newest);
-  const months = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY <= 31;
-  /** Another senior person who goes within a month of this one: then the change is bigger than one job. */
+  /** Another senior person who goes, by any filing of the past six months: then the change is bigger than one job. */
   const too = (f: Fact) => {
-    const x = f.post?.left ? facts.filter((x) => x !== f && ['ceo', 'cfo', 'executive'].includes(x.kind) && x.post?.left && x.post.holder && f.post?.holder && surname(x.post.holder) !== surname(f.post.holder)
-      && (months(x.date!, f.date!) || (!!x.post.when && !!f.post.when && Math.abs(x.post.when.last - f.post.when.last) / DAY <= 31))).sort(newest)[0] : undefined;
-    return x && `Another senior leader goes too: ${x.post!.holder}, by a filing of ${day(x.date!)}.`;
+    const x = facts.filter((x) => x !== f && ['ceo', 'cfo', 'executive'].includes(x.kind) && (x.kind !== f.kind || f.kind === 'executive') && x.post?.left && x.post.holder && !f.quote?.includes(surname(x.post.holder))).sort(newest)[0];
+    const gone = !!x && (x.post!.effect !== null ? x.post!.effect <= now : x.post!.done);
+    return x && `${f.post?.left ? 'Another' : 'A'} senior leader ${gone ? 'left' : f.post?.left ? 'goes' : 'is leaving'}${f.post?.left ? ' too' : ''}: ${x.post!.holder}, by a filing of ${day(x.date!)}.`;
   };
   return facts.map((f) => {
-    if (f.kind === 'executive') {
-      const count = f === leaders[0] && leaders.length > 1 && (now - Date.parse(f.date!)) / DAY <= EVENT_DAYS ? `One of ${leaders.length} such filings in the past six months.` : null;
-      return { ...f, detail: too(f) ?? count ?? f.detail };
-    }
+    if (f.kind === 'executive') return { ...f, detail: [f.detail, too(f)].filter(Boolean).join(' ') || null };
     if ((f.kind !== 'ceo' && f.kind !== 'cfo') || !f.post || f.post.away) return f;
     const others = facts.filter((x) => x !== f && x.kind === f.kind && x.post && !x.post.away && Math.abs(Date.parse(x.date!) - Date.parse(f.date!)) / DAY <= 120).sort(newest);
     const from = f.successor ? f : others.find((x) => x.successor && !f.quote?.includes(surname(x.successor.name)));
     const next = from?.successor ?? null;
-    const post = from && from !== f ? { ...f.post, arrives: true, successor: next, when: from.post!.when, effect: from.post!.effect, pending: from.post!.pending } : f.post;
-    const detail = [next ? `${next.name} takes over${next.interim ? ' for now' : ''}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
+    const post = from && from !== f ? { ...f.post, arrives: true, successor: next, when: from.post!.when, effect: from.post!.effect, starts: from.post!.starts, pending: from.post!.pending } : f.post;
+    const starts = post.starts;
+    const detail = [next ? `${next.name} ${starts && starts.last <= now ? 'took' : 'takes'} over${next.interim ? ' for now' : ''}${starts?.day ? ` on ${shortDay(starts.first)}` : /^[A-Z]\w+ 20\d\d$/.test(starts?.text ?? '') ? ` in ${starts!.text}` : ''}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
     return { ...f, post, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next, detail };
   });
 }
@@ -555,7 +555,7 @@ function profitFact(r: RunRecord, name: string, now: number): Fact[] {
       : strange ? 'This is far from its usual level. Find out why before you quote it.' : leap ? `A rise this large can come from a weak ${f.period} a year ago.` : lowBase ? 'The quarter a year ago was unusually weak, so the rise looks stronger than it is.'
         : kind === 'profit_swing' && usual.length < 4 ? 'A loss a year ago makes this comparison look strong.' : lags && !down ? `Sales grew ${share(s!.change!)}, so profit did not keep up.` : f.kind === 'pretax_profit' && moved >= 10 ? 'Profit before tax can include gains and losses on investments.' : SO_WHAT[kind] ?? null;
   const once = gain ? { title: `Without a one-time gain, ${words.follow}`, lead: `Without a one-time gain, ${words.lead}`, follow: `without a one-time gain, ${words.follow}` } : null;
-  const shares = margins && raw >= 0 && s?.value ? ` That is ${((raw / s.value) * 100).toFixed(1)}% of revenue${wasLoss ? '' : `, against ${margins[1].toFixed(1)}%`}.` : '';
+  const shares = margins && raw >= 0 && s?.value ? ` That is ${((raw / s.value) * 100).toFixed(1)}% of revenue${wasLoss ? '' : ((raw / s.value) * 100).toFixed(1) === margins[1].toFixed(1) ? ', the same as a year earlier' : `, against ${margins[1].toFixed(1)}%`}.` : '';
   return [{ id: net ? 'net' : 'profit', kind, points, tone: down ? 'hard' : loss || unusual || thinner ? 'ask' : 'good', ...(once ?? words), period: f.period,
     detail: [`${profitAmounts(f)}${shares}`, gain && `It includes a gain of ${money(gain.value, f.currency)}, listed as “${gain.label}”.`, daysNote(f, midSentence(PROFIT[f.kind]!.name))].filter(Boolean).join(' '),
     quote: null, soWhat, ...(margins && { margins }), ...(gain && { clean: true }), ...(unusual && { unusual: true }), source: provider('EDGAR'), by: 'EDGAR', url: item.url, date: f.end, published: publishedOn(r, item.url, f.end, f.period) }];

@@ -119,7 +119,7 @@ test('costs that grow faster than sales are the headline, without a fall in prof
 
 test('refunds in profit are taken out, on the same footing a year ago', () => {
   const b = page([figure('sales', 1000, 960), figure('operating_profit', 170, 95), release({ one_offs: [{ what: 'refund', on: 'profit', amount: 30e6, text: '' }], adjusted: { value: 170e6, prior: 111e6 } as never })]);
-  assert.match(b.changes.find((f) => f.id === 'profit')!.soWhat!, /Without \$30M of duty refunds and last year’s one-time costs, profit rose about 26%/);
+  assert.match(b.summary, /Without \$30M of duty refunds and last year’s one-time costs, operating profit rose about 26%/);
 });
 
 test('our reading is solid only when the page quotes the company, on fresh figures', () => {
@@ -314,7 +314,7 @@ test('a business named as bought in any sentence of the release is on the page',
 test('job cuts are told, and the steps follow', () => {
   const b = page([figure('sales', 101, 100), release({ said: [says('overheads', 'Noninterest expense was down 1%, reflecting an 8% reduction in headcount.')] })]);
   assert.match(b.summary, /Its results speak of “an 8% reduction in headcount”/);
-  assert.ok(b.steps.some((s) => /which teams lose people/i.test(s.text)));
+  assert.ok(b.steps.some((s) => /Which teams do the job cuts touch/.test(s.text)));
 });
 
 test('two lines above the cards: its own reason, then a deal, and nothing twice', () => {
