@@ -418,3 +418,9 @@ test('a small listed company is found by its plain name once the name is known t
   assert.equal(matchCompany('JetBlue', rows, true)?.ticker, 'JBLU');
   assert.equal(matchCompany('Equinox', rows, true), null);
 });
+
+test('household names are found without asking Wikipedia', () => {
+  const row = (cik_str: number, t: string, title: string) => ({ cik_str, ticker: t, title });
+  const rows = [row(1, 'XOM', 'ExxonMobil Holdings Corp'), row(2, 'SLB', 'SLB LIMITED/NV'), row(3, 'HOOD', 'Robinhood Markets, Inc.'), row(4, 'RVI', 'Robinhood Ventures Fund I'), row(5, 'PTON', 'PELOTON INTERACTIVE, INC.')];
+  assert.deepEqual(['Exxon Mobil', 'ExxonMobil', 'Schlumberger', 'Robinhood', 'Peloton', 'Mobil'].map((t) => matchCompany(t, rows)?.ticker ?? null), ['XOM', 'XOM', 'SLB', 'HOOD', 'PTON', null]);
+});

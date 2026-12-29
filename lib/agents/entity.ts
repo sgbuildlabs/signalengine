@@ -28,7 +28,7 @@ const ALSO_KNOWN: Record<string, string> = {
   td: 'Toronto Dominion Bank', bmo: 'Bank of Montreal', aep: 'American Electric Power',
   honeywell: 'Honeywell International', 'ge aerospace': 'General Electric', grainger: 'W.W. Grainger', wabtec: 'Westinghouse Air Brake Technologies', "o'reilly auto parts": 'O Reilly Automotive', "o'reilly automotive": 'O Reilly Automotive',
   lululemon: 'Lululemon Athletica', supermicro: 'Super Micro Computer', instacart: 'Maplebear', spacex: 'Space Exploration Technologies', unity: 'Unity Software', smucker: 'J M Smucker', smuckers: 'J M Smucker', "smucker's": 'J M Smucker',
-  'us bank': 'US Bancorp', 'bny mellon': 'Bank of New York Mellon', 'john deere': 'Deere', "o'reilly": 'O Reilly Automotive', gallagher: 'Arthur J. Gallagher', "levi's": 'Levi Strauss', square: 'Block', raytheon: 'RTX', wtw: 'Willis Towers Watson',
+  'us bank': 'US Bancorp', 'bny mellon': 'Bank of New York Mellon', 'john deere': 'Deere', "o'reilly": 'O Reilly Automotive', gallagher: 'Arthur J. Gallagher', "levi's": 'Levi Strauss', square: 'Block', raytheon: 'RTX', schlumberger: 'SLB', robinhood: 'Robinhood Markets', peloton: 'Peloton Interactive', wtw: 'Willis Towers Watson',
 };
 /** "J.P. Morgan" and "U.S. Bank" are the same names with dots. */
 const alsoKnown = (typed: string): string | undefined => ALSO_KNOWN[typed.toLowerCase()] ?? ALSO_KNOWN[typed.toLowerCase().replace(/\./g, '')];
@@ -86,6 +86,10 @@ export function matchCompany(target: string, rows: Row[], wellKnown = false): Co
     const key = spelling(typed);
     const same = distinct(rows.map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => r.rank < LARGE_COMPANY_RANK && spelling(r.row.title) === key && !contradicts(typed, r.row.title)));
     if (key.length > 1 && same.length === 1) return { ...toCompany(firstShareClass(rows, same[0].row)), title: typed };
+    // "Exxon Mobil" is registered as "ExxonMobil".
+    const letters = joined(typed);
+    const run = letters.length < 6 ? [] : distinct(rows.slice(0, LARGE_COMPANY_RANK).map((row, rank) => ({ row, rank, tokens: [] as string[] })).filter((r) => joined(r.row.title) === letters && !contradicts(typed, r.row.title)));
+    if (run.length === 1) return toCompany(firstShareClass(rows, run[0].row));
     // "Hershey's" is Hershey, if a large company has exactly that name.
     const owner = /['’]s$/i.test(typed) ? matchCompany(typed.slice(0, -2), rows) : null;
     return owner && nameTokens(owner.title).join() === nameTokens(typed.slice(0, -2)).join() && rows.findIndex((r) => r.ticker === owner.ticker) < LARGE_COMPANY_RANK ? owner : null;
