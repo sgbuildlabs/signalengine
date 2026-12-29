@@ -22,6 +22,7 @@ Copy `.env.example` to `.env.local`. Every setting is optional and explained the
 | Economic data on a hosted site | `FRED_API_KEY`, [free](https://fred.stlouisfed.org/docs/api/api_key.html). Without it the public download is used, which does not answer every hosting provider (Vercel timed out) |
 | News headlines | `PARALLEL_API_KEY`, from [Parallel](https://platform.parallel.ai): $1 per 1,000 requests, with $5 free a month once a card is on file. Each opened brief uses one or two. Results are never stored on the server, because Parallel's terms do not allow one person's results to be shown to another. Headlines must be clearly about the name and worth knowing, so the list can be short or empty |
 | Web research | The same `PARALLEL_API_KEY`: $0.05 a brief, at most two requests. `RESEARCH_PER_DAY` limits how many a running copy of the server makes in a day (200). |
+| Page check | `ANTHROPIC_API_KEY`: a small Claude model reads each finished page and the page shows what looks wrong, usually well under 1 cent. `CHECK_PER_DAY` limits checks per running copy of the server (500). Without a key, pages say they were not checked. |
 | More room at two public records | `LDA_API_KEY` (lobbying) and `OPENFDA_API_KEY` (recalls), both free. Neither is needed |
 | Steadier innovation data | `GITHUB_TOKEN` with no permissions, for a higher limit |
 | Accounts, saved runs, background jobs | the Supabase values and `CRON_SECRET`, then apply `supabase/migrations` |

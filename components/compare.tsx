@@ -2,7 +2,12 @@ import { buildBrief } from '@/lib/readout/brief';
 import { shorten } from '@/lib/agents/filing-text';
 import { money, signed } from '@/lib/readout/words';
 import type { RunRecord } from '@/lib/types/contracts';
+import { CheckNote, usePageCheck } from './page-check';
 import { shortDate, Source, Tag } from './parts';
+
+function SideCheck({ record, person }: { record: RunRecord; person: boolean }) {
+  return <CheckNote check={usePageCheck(record, person)} />;
+}
 
 export function Compare({ a, b, onOpen }: { a: RunRecord; b: RunRecord; onOpen(r: RunRecord): void }) {
   const sides = [a, b].map((record) => ({ record, brief: buildBrief(record) }));
@@ -25,6 +30,7 @@ export function Compare({ a, b, onOpen }: { a: RunRecord; b: RunRecord; onOpen(r
         {sides.map(({ record, brief }) => (
           <section key={record.run_id} aria-label={brief.name}>
             <p className="meta"><strong>{brief.name}</strong><time dateTime={record.created_at}>{shortDate(record.created_at)}</time></p>
+            <SideCheck record={record} person={brief.person} />
             <h2>{brief.headline}</h2>
             {brief.tiles.length > 0 && <dl className="where">{brief.tiles.map((t) => <div key={t.id}><dt>{t.label}</dt><dd><b>{t.value}</b>{t.before && `, ${t.before}`}</dd></div>)}</dl>}
             <ul className="lines">{brief.changes.map((f) => <li key={f.id}><Tag tone={f.tone} topic={brief.topic} label={f.tag} /><p><strong>{f.title}.</strong> {f.detail ?? (f.quote ? `“${shorten(f.quote, 220)}”` : f.soWhat ?? '')}</p><Source label={f.source} url={f.url} date={f.published} /></li>)}</ul>

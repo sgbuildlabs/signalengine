@@ -8,6 +8,7 @@ import type { StudyState } from './cockpit';
 import { EXAMPLE } from './home';
 import { ExhibitChart } from './exhibit';
 import { News, useNews } from './news';
+import { CheckNote, usePageCheck } from './page-check';
 import { shortDate, Source, Tag } from './parts';
 
 function Change({ fact, topic, fresh }: { fact: Fact; topic: boolean; fresh: boolean }) {
@@ -44,6 +45,8 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
 }) {
   const brief = useMemo(() => buildBrief(record, goal), [record, goal]);
   const news = useNews(brief, record.evidence_mode === 'live' && brief.study !== 'leads');
+  // Where nothing from filings can lead, the web study writes the page, so the check waits for it.
+  const check = usePageCheck(record, brief.person, !(study === 'waiting' && !record.entity.cik));
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
   const [other, setOther] = useState('');
   /** Said aloud only after the reader changed it. */
@@ -67,7 +70,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
   const rest = [...cards.slice(most), ...brief.web.slice(SHOWN)];
   const more = brief.more.filter((f) => f.points > 0);
   async function copy() {
-    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record, GOALS[goal])); setCopied('yes'); } catch { setCopied('failed'); }
+    try { await navigator.clipboard.writeText(briefToMarkdown({ ...brief, news: news.lines }, record, GOALS[goal], check)); setCopied('yes'); } catch { setCopied('failed'); }
     setTimeout(() => setCopied('no'), 2500);
   }
   function compare(e: FormEvent) {
@@ -105,6 +108,7 @@ export function BriefPage({ record, earlier, goal, onGoal, onOpen, onRefresh, on
         {brief.shared && <p className="warn">Several companies are called {name}. Check that this is the one you mean.</p>}
         {brief.asked && <p className="note">You asked: “{brief.asked}”</p>}
         {brief.parent && <p className="note">Part of {brief.parent}. {live && <button type="button" className="lnk no-print" onClick={() => onSearch(brief.parent!)}>Look up {brief.parent}</button>}</p>}
+        <CheckNote check={check} />
         <h1>{brief.headline}</h1>
         <p className="lede">{brief.summary}</p>
         {brief.gap && <p className="note">{brief.gap}</p>}

@@ -15,6 +15,7 @@ const Out = ({ href, children }: { href: string; children: string }) => <a href=
 export default function TermsPage() {
   const accounts = isSupabaseConfigured();
   const model = getLlmClient('agent') !== null;
+  const checked = !!process.env.ANTHROPIC_API_KEY?.trim();
   return (
     <>
       <header className="bar"><Link className="brand" href="/"><svg viewBox="0 0 34 20" aria-hidden="true"><rect y="6" width="20" height="8" /><circle cx="27" cy="10" r="6.500" /></svg>Signal Engine</Link></header>
@@ -24,7 +25,7 @@ export default function TermsPage() {
         <p>These are the terms between you and Signal Engine (“we”). By looking up a name here you agree to these terms. If you do not agree, please do not use it.</p>
 
         <h2>What you get</h2>
-        <p>You type a name or a question and get one page built from public records, web research and news headlines, with links to the sources. Fixed rules read the records. The web research is written by an AI. Where the records make no point of their own, the AI also writes the headline and suggests what to do. All of it can be wrong. Nothing here is financial, legal, employment or other professional advice.</p>
+        <p>You type a name or a question and get one page built from public records, web research and news headlines, with links to the sources. Fixed rules read the records. The web research is written by an AI. Where the records make no point of their own, the AI also writes the headline and suggests what to do. {checked && 'A second AI reads the finished page and warns of what looks wrong. It can miss mistakes and raise false ones. '}All of it can be wrong. Nothing here is financial, legal, employment or other professional advice.</p>
 
         <h2>Using it fairly</h2>
         <p>Use it for your own work or interest, and within the law. You may copy, save and share a brief for that purpose, with its source links. Do not:</p>
@@ -57,7 +58,7 @@ export default function TermsPage() {
 
         <h2>Your privacy</h2>
         <ul>
-          <li><strong>What you type.</strong> Our server uses it to work out which name or topic you mean. {model && 'An AI model provider may read it for that purpose. '}It then sends the name or topic, and your question if you typed one, to Parallel. The name or topic also goes, depending on what you look up, to Wikipedia, GitHub and these US public records: SEC company filings, USAspending, the Federal Register, LDA.gov, ClinicalTrials.gov, openFDA, the Consumer Product Safety Commission, the National Highway Traffic Safety Administration and Grants.gov. Short text may be sent exactly as you typed it, so leave out anything private. Opening a saved brief can send its name again, to look for fresh headlines. For listed companies we ask the SEC by company number. The list of software flaws under attack is downloaded whole, so nobody is told what you looked for in it.</li>
+          <li><strong>What you type.</strong> Our server uses it to work out which name or topic you mean. {model && 'An AI model provider may read it for that purpose. '}It then sends the name or topic, and your question if you typed one, to Parallel. {checked && 'What you typed and the facts on the finished page also go to Anthropic, whose AI reads them to look for mistakes. '} The name or topic also goes, depending on what you look up, to Wikipedia, GitHub and these US public records: SEC company filings, USAspending, the Federal Register, LDA.gov, ClinicalTrials.gov, openFDA, the Consumer Product Safety Commission, the National Highway Traffic Safety Administration and Grants.gov. Short text may be sent exactly as you typed it, so leave out anything private. Opening a saved brief can send its name again, to look for fresh headlines. For listed companies we ask the SEC by company number. The list of software flaws under attack is downloaded whole, so nobody is told what you looked for in it.</li>
           <li><strong>Your internet address.</strong> Our server does not pass it on to these services. The one exception is GDELT, explained below.</li>
           <li><strong>What Parallel may do with it.</strong> Parallel may keep the search and its results and use them to run and improve its services, including training its AI models. See its <Out href="https://parallel.ai/privacy-policy">privacy policy</Out>.</li>
           <li><strong>GDELT.</strong> When no headlines were found, your browser may ask <Out href="https://www.gdeltproject.org">GDELT</Out>, a news index, directly. GDELT then sees your internet address and the name you looked up.</li>
