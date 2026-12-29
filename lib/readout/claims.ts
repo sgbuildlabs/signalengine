@@ -171,14 +171,14 @@ export const CLAIMS: Claim[] = [
   { id: 'delivers something', says: /\bdelivery (?:times?|dates?)\b|^Price, delivery/i, holds: (k) => k.trade === 'goods' },
   { id: 'reasons it gives', says: /\breasons? it gives\b|\bgrowth it names\b/i, holds: (k) => !!(k.reason || k.profitWhy || k.costWhy) },
   { id: 'growth everywhere', says: /\bgrowth everywhere(?:: (.+?) (?:fell|was flat))?/, holds: (k, _c, m) => splitFits(k) && !!m[1] && lowPart(k.parts)?.name === m[1] },
-  { id: 'the part that grew', says: /\bthe growth in (.+?)(?:, the part that added the most sales| last\?)/i, holds: (k, _c, m) => splitFits(k) && topPart(k.parts) === m[1] },
+  { id: 'the part that grew', says: /\bthe growth in (.+?)(?:, the part that added the most sales: (\S+)[.]$| last\?)/i, holds: (k, _c, m) => { const top = splitFits(k) ? topPart(k.parts) : null; return top?.name === m[1] && (!m[2] || top.added === m[2]); } },
   { id: 'a business it bought', says: /^It bought (.+), and that is part of these figures/, holds: (k, _c, m) => k.joined === m[1] },
   { id: 'a team being cut', says: /\bjob cuts (?:touch|change)\b/i, holds: (k) => !!k.cutting || !!k.plan },
   { id: 'what cuts are for', says: /\blos(?:e|ing) people\b|money goes? to instead/i, holds: never },
   { id: 'charges are not spending', says: /\bspend(?:s|ing)? (?:up to |about )?\$/i, holds: never },
   { id: 'a squeeze needs a cost', says: /\bsqueeze\b|\bheld (?:its )?profit back\b/i, holds: (k) => !!k.cost },
   { id: 'a profit without its name', says: /(?:\bprofit falls again|\bdid profit fall|\bprofit fell)\b(?<!(?:operating|net|before tax) .{0,20})/i, holds: (k) => !k.profit && !k.net },
-  { id: 'why it fell', says: /\bwhy (operating profit|profit before tax|net profit) fell\b(?! without)/i, holds: (k, _c, m) => { const p = named(k, m[1]); return !!p && !p.clean && p.value < p.prior; } },
+  { id: 'why it fell', says: /\bwhy (operating profit|profit before tax|net profit) fell\b(?! without)/i, holds: (k, _c, m) => { const p = named(k, m[1]); return !!p && !p.clean && p.value < p.prior && !k.costWhy; } },
   { id: 'too early to say', says: /\bhas the new .+ (?:changed|asked)\b|\bPlans agreed before the change\b/i, holds: never },
   { id: 'the last one left', says: /\bthe last one left\b/i, holds: (k) => !!k.boss?.left },
   { id: 'a share of its workforce', says: /\bis cutting (.+?) of its workforce\b/, holds: (k, _c, m) => k.plan?.staff === m[1] },
@@ -283,10 +283,9 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
   if (k.cutting && /\bjob cuts (?:touch|change)\b/.test(all) && !all.includes(`“${k.cutting}”`)) add('cuts nobody sees', 'page', k.cutting);
   // "Again" needs a first time that the reader has seen.
   if (/\bNet profit falls again\b/.test(all) && !/\bnet profit[^.]* fell\b|\bIt fell [\d.]+%/i.test(all)) add('again, but never told', 'sign', 'Net profit falls again');
-  both('slowed, and picked up', /growth (?:is slowing|slowed)/i, /growth picked up/i);
   both('keeps more, and keeps less', /keeps more of/i, /keeps less of/i);
   both('nothing new, and a big move', /nothing (?:here|new)|moved little/i, /more than (?:doubled|tripled)|times as much|losing money|turned into a loss/i);
-  if (/It puts [^“]*down/.test(all) && /The company does not say it/.test(all) && page.sure?.ours.word === 'Solid') add('solid, but ours', 'sure', page.sure.ours.why);
+  if (/“/.test(page.sure?.reading ?? '') && /The company does not say it/.test(page.sure!.ours.why)) add('quoted, and not said', 'sure', page.sure!.reading);
   if (x?.form === 'rows' && k.parts && /^Change in/.test(x.note)) {
     const [sum, change] = [x.bars.reduce((n, b) => n + b.value, 0), k.parts.total - k.parts.before];
     if (!k.parts.own && Math.abs(sum - change) > 0.011 * Math.abs(change)) add('bars add up to the total', 'chart', `${sum} against ${change}`);

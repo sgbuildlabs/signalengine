@@ -32,6 +32,9 @@ export function isShare(parts: Parts, part: Part): boolean {
   const change = parts.total - parts.before;
   return change !== 0 && by(part) * change > 0 && Math.abs(by(part)) < 0.95 * Math.abs(change) && noneAgainst(parts, part);
 }
+/** It went against the total, and by enough to be named before a small part that moved more. */
+const matters = (parts: Parts, p: Part) => { const change = parts.total - parts.before; return by(p) * change < 0 && Math.abs(by(p)) >= 0.25 * Math.abs(change) && Math.abs(by(p)) >= 0.01 * p.prior; };
+const largest = (list: Part[]): Part | null => list.reduce<Part | null>((a, b) => (a && a.value >= b.value ? a : b), null);
 const noneAgainst = (parts: Parts, part: Part) => { const change = parts.total - parts.before; return allParts(parts).every((p) => p.name === part.name || by(p) * change >= 0 || Math.abs(by(p)) <= 0.1 * Math.abs(change)); };
 /** One part is the whole story: the others together hardly moved. */
 export const isAll = (parts: Parts, part: Part): boolean => { const share = by(part) / (parts.total - parts.before); return share >= 0.95 && share <= 1.1 && noneAgainst(parts, part); };
@@ -69,8 +72,8 @@ export function partsLine(parts: Parts): string | null {
     return `${list.every((p) => by(p) * change > 0) ? `${NUMBER[list.length]} parts` : start(word(lead))} ${change > 0 ? 'grew' : 'fell'}, but ${rest.name[0].toLowerCase()}${rest.name.slice(1)} ${change > 0 ? 'took' : 'put'} ${cash(by(rest))} ${change > 0 ? 'off' : 'back on'} the total`;
   }
   // The largest part going the other way is worth a word before a small one that moved more.
-  const main = list.reduce((a, b) => (b.value > a.value ? b : a));
-  const other = by(main) * change < 0 && Math.abs(by(main)) >= 0.25 * Math.abs(change) && Math.abs(moved(main)) >= 1 ? main : against;
+  const main = largest(list)!;
+  const other = matters(parts, main) ? main : against;
   // Something large went the other way, so the total hides two stories.
   if (by(against) * change < 0 && Math.abs(by(against)) >= 0.25 * Math.abs(change) && Math.abs(moved(other)) >= 1) return start(change > 0 ? `${word(lead)} grew ${pct(moved(lead))} while ${word(other)} fell ${pct(moved(other))}` : `${word(lead)} fell ${pct(moved(lead))} while ${word(other)} grew ${pct(moved(other))}`);
   // A small part can bring a good piece of the change next to one that is nearly the whole company.
@@ -94,12 +97,12 @@ export function partsSaid(text: string | null): string | null {
 /** "Revenue By Client Type" is the heading of a table, no part of a business. A name that says nothing outside the filing is none either. */
 const growing = (parts: Parts | null): Part[] => (!parts || parts.own || parts.total - parts.before < 0.01 * parts.before || parts.list.some((p) => /\b(?:by|total) /i.test(p.name)) ? [] : parts.list.filter((p) => p.name !== REST && partWords(parts, p.name) === p.name).sort((a, b) => by(b) - by(a)));
 /** The part that added the most sales to a total that grew. */
-export const topPart = (parts: Parts | null): string | null => growing(parts).find((p) => by(p) > 0 && parts!.list.every((x) => by(x) <= by(p)))?.name ?? null;
-/** The part that stood still or fell the most while the total grew. */
-export const lowPart = (parts: Parts | null): { name: string; change: number } | null => { const p = growing(parts).at(-1); const change = p && p.prior > 0 ? (p.value / p.prior - 1) * 100 : null; return change !== null && change < 0.5 ? { name: p!.name, change } : null; };
+export const topPart = (parts: Parts | null): { name: string; added: string } | null => { const p = growing(parts).find((p) => by(p) > 0 && parts!.list.every((x) => by(x) <= by(p))); return p ? { name: p.name, added: money(by(p), parts!.currency) } : null; };
+/** The part that stood still or fell while the total grew: the largest one when its fall matters, or else the one that lost the most sales. */
+export const lowPart = (parts: Parts | null): { name: string; change: number } | null => { const all = growing(parts); const main = largest(all); const p = main && matters(parts!, main) ? main : all.at(-1); const change = p && p.prior > 0 ? (p.value / p.prior - 1) * 100 : null; return change !== null && change < 0.5 ? { name: p!.name, change } : null; };
 /** The part that brought most of the growth, by a name that says something, when the sentence above points at it. */
 export function leadPart(parts: Parts | null): string | null {
-  const top = parts?.list.find((p) => p.name === topPart(parts));
+  const top = parts?.list.find((p) => p.name === topPart(parts)?.name);
   return parts && top && (isAll(parts, top) || (isShare(parts, top) && by(top) >= 0.6 * (parts.total - parts.before))) && partsLine(parts)?.includes(top.name) ? top.name : null;
 }
 /** The part that fell most, when the total fell. A part that is nearly the whole company is no place to point at. */

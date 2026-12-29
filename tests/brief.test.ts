@@ -846,6 +846,9 @@ test('a new chief takes over on the day the filing gives, and nothing is asked t
   const ahead = b('January 1, 2027');
   assert.equal(ahead.headline, 'Acme gets a new chief executive on January 1 while its sales grow 8%');
   assert.match(ahead.summary, /^Jane Doe takes over on January 1\./);
+  // No day for the new one, but the old one is still there.
+  const later = company([...quarter(108, 100), event('5.02', '2026-09-10', 'John Roe, Chief Executive Officer, will retire in February 2027. The Company expects that Jane Doe will serve as Chief Executive Officer upon Mr. Roe’s retirement.')], 'join');
+  assert.match(later.summary, /^Jane Doe is to take over\./);
   for (const goal of ['sell', 'join'] as const) assert.doesNotMatch(text(b('January 1, 2027', goal)), /[Hh]as the new|so far|the last one left|Plans agreed/);
 });
 

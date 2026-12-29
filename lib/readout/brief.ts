@@ -3,7 +3,7 @@ import { RULES } from '@/lib/catalog/rules';
 import type { EvidenceItem, Figure, HistoryPoint, RunRecord, SourceId } from '@/lib/types/contracts';
 import { pickHeadlines } from '@/lib/agents/headlines';
 import { NO_PART } from '@/lib/agents/report-facts';
-import { coreName, escaped, nameTokens } from '@/lib/agents/text';
+import { escaped, nameTokens } from '@/lib/agents/text';
 import { beside, heldUp } from './claims';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
 import { DAY, day, grew, midSentence, money, moneyPair, monthYear, pct, possessive, rise, shortDay, signed } from './words';
@@ -308,7 +308,8 @@ function withPeople(facts: Fact[], now: number): Fact[] {
     const next = from?.successor ?? null;
     const post = from && from !== f ? { ...f.post, arrives: true, successor: next, when: from.post!.when, effect: from.post!.effect, starts: from.post!.starts, pending: from.post!.pending } : f.post;
     const starts = post.starts;
-    const detail = [next ? `${next.name} ${starts && starts.last <= now ? 'took' : 'takes'} over${next.interim ? ' for now' : ''}${starts?.day ? ` on ${shortDay(starts.first)}` : /^[A-Z]\w+ 20\d\d$/.test(starts?.text ?? '') ? ` in ${starts!.text}` : ''}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
+    const on = starts?.day ? ` on ${shortDay(starts.first)}` : /^[A-Z]\w+ 20\d\d$/.test(starts?.text ?? '') ? ` in ${starts!.text}` : '';
+    const detail = [next ? `${next.name} ${starts && starts.last <= now ? 'took' : !on && (post.pending || ((starts ?? post.when)?.last ?? 0) > now) ? 'is to take' : 'takes'} over${next.interim ? ' for now' : ''}${on}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
     return { ...f, post, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next, detail };
   });
 }

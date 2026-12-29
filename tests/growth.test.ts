@@ -131,7 +131,8 @@ const quarterBefore = (text: string) => doc({ id: 'release2', event: '2.02', url
 test('growth was not everywhere only when a named part stood still or fell', () => {
   assert.equal(lowPart(divisions(['Air', 70, 50], ['Land', 43, 40])), null, 'both grew');
   assert.equal(lowPart(divisions(['Air', 70, 50], ['Land', 35, 40]))?.name, 'Land');
-  assert.equal(topPart(divisions(['Air', 55, 50], ['Land', 60, 40])), 'Land');
+  assert.equal(topPart(divisions(['Air', 55, 50], ['Land', 60, 40]))?.name, 'Land');
+  assert.equal(lowPart(divisions(['US', 967, 1000], ['Africa', 200, 130], ['Services', 30, 60], ['Asia', 210, 150]))?.name, 'US', 'the part the summary names');
 });
 
 test('the largest part has the word: with its amount, or when it goes the other way', () => {

@@ -233,7 +233,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     const words = termsOf(k);
     const bought = mostlyBought(k) ? k.once.find((o) => o.what === 'bought' && o.name)?.name ?? 'the business it bought' : k.joined;
     const [part, top, low] = splitFits(k) ? [leadPart(k.parts), topPart(k.parts), lowPart(k.parts)] : [null, null, null];
-    const behindIt = top && `What is behind the growth in ${top}, the part that added the most sales.`;
+    const behindIt = top && `What is behind the growth in ${top.name}, the part that added the most sales: ${top.added}.`;
     // The page has the comparison already. What is open is where the difference comes from.
     const inField = market(k) && (k.peers ? k.peers.own > k.peers.median + 1 : k.rivals!.list.every((x) => x.value < k.rivals!.own))
       ? 'Where the extra growth came from. It grew more than most of those it is compared with.' : 'Where the faster ones in its field grew.';

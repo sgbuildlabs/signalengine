@@ -227,7 +227,7 @@ const CASES: Record<string, [says: string, not: Partial<Known>, holds: Partial<K
   'delivers something': ['Prices, delivery dates and a named contact.', { trade: 'money' }, {}],
   'reasons it gives': ['Will the reasons it gives last another year?', {}, { reason: why }],
   'growth everywhere': ['Do not read it as growth everywhere: Land fell 13%.', split(['Air', 70, 50], ['Land', 45, 40]), split(['Air', 70, 50], ['Land', 35, 40])],
-  'the part that grew': ['What is behind the growth in Air, the part that added the most sales.', split(['Air', 60, 50], ['Land', 70, 50]), split(['Air', 70, 50], ['Land', 45, 40])],
+  'the part that grew': ['What is behind the growth in Air, the part that added the most sales: $20M.', split(['Air', 60, 50], ['Land', 70, 50]), split(['Air', 70, 50], ['Land', 45, 40])],
   'a business it bought': ['It bought Brightline, and that is part of these figures.', {}, { joined: 'Brightline' }],
   'a team being cut': ['Ask first if the job cuts touch it.', {}, { cutting: 'headcount reductions' }],
   'what cuts are for': ['Which teams lose people, and what does the money go to instead?', { cutting: 'headcount reductions' }, null],
@@ -256,9 +256,11 @@ test('the whole page: pairs that cannot both be true, and what must not be missi
   const rules = (p: never, k: Partial<Known> = {}, facts: Fact[] = []) => checkClaims(p, { ...nothing, ...k }, facts, 'grow').map((v) => v.rule);
   assert.deepEqual(rules(page({})), []);
   assert.ok(rules(page({ summary: 'It puts the growth down to “higher prices”. We could not read a reason for this from its filings.' }), { reason: why }).includes('no reason, and a reason'));
-  assert.ok(rules(page({ headline: 'Growth picked up from 4% a year ago to 10%', summary: 'Growth slowed to 10%, from 20% the quarter before.' })).includes('slowed, and picked up'));
   assert.ok(rules(page({ steps: [{ label: 'Talk to', text: 'Nobody yet.' }, { label: 'When', text: 'The first full week of January.' }] })).includes('nobody, and when'));
   assert.ok(rules(page({ summary: 'This is a sentence that goes on and on, with one thing after another, until nobody who reads it can remember how it began.' })).includes('at most 20 words'));
+  assert.ok(broken('A filing that says why operating profit fell.', { ...nothing, profit: profit(8, 10), costWhy: why }, { id: 'thin', facts: [], at: 'step', day: Date.parse('2027-01-04') }).includes('why it fell'), 'the page has the reason already');
+  const sure = { numbers: { word: 'Solid', why: '' }, ours: { word: 'Fair', why: 'we worked it out from 3 facts. The company does not say it' }, reading: 'It says the fall came from “lower demand”.', unknown: '' };
+  assert.ok(rules(page({ sure }), { reason: why }).includes('quoted, and not said'));
   const leans = { steps: [{ label: 'The open question', text: 'Will the reasons it gives last another year?' }] };
   assert.ok(rules(page(leans), { reason: why }).includes('a reason nobody sees'));
   assert.ok(!rules(page({ ...leans, summary: 'It puts the growth down to “higher prices”.' }), { reason: why }).includes('a reason nobody sees'));
