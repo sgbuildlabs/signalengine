@@ -41,6 +41,7 @@ function numbersOf(k: Known, r: RunRecord): number[] {
     if (f) {
       pair(f.value, f.prior, f.days ?? k.days);
       if (f.change !== null) out.push(f.change);
+      if (f.peak !== undefined) out.push(f.peak);
       if (f.gain) { out.push(f.gain.value); pair((f.value ?? 0) - f.gain.value, f.prior, f.days); }
       const s = r.evidence.find((x) => x.figure?.kind === 'sales' && x.figure.end === f.end)?.figure;
       if (s?.value && f.value !== null) out.push(f.value / s.value * 100, (f.value - (f.gain?.value ?? 0)) / s.value * 100);
@@ -106,7 +107,7 @@ export function checkClaims(page: Page, record: RunRecord, k: Known): Violation[
   }
   // 5. A purchase or a jump is known before growth is read, and then nothing is a race.
   const deal = dealIn(r, k.name, now);
-  if (k.sales && deal && !(/It completed (?:a deal|several deals, the last) by /.test(page.summary) && page.summary.includes(longDay(deal.date)))) add('deal is not in the summary', 'summary', page.summary);
+  if (k.sales && deal && !(/It (?:completed (?:a deal|several deals, the last)|split off part of its business) by /.test(page.summary) && page.summary.includes(longDay(deal.date)))) add('deal is not in the summary', 'summary', page.summary);
   if (k.sales && !!deal?.moved !== page.summary.includes('Growth before and after that day does not compare.')) add('says of a deal what growth does not show', 'summary', page.summary);
   if (k.sales && !deal?.moved && k.jump && !/Growth jumped in the quarter to /.test(page.summary)) add('jump is not in the summary', 'summary', page.summary);
   // Beside a jump the middle company stands as a figure of its own quarter, in the summary and on its card.

@@ -325,3 +325,33 @@ test('the one listed company that may be meant is one click away', async ({ page
   await page.getByRole('button', { name: 'Look up Northwind Outdoor Goods' }).click();
   await expect(page.locator('.brief .meta strong')).toHaveText('Northwind Outdoor Goods', { timeout: 20_000 });
 });
+
+/** A sample brief relabelled as live, so that the check runs as it would on the real site. The services are stood in. */
+async function openLive(page: Page, problems: string[] | null) {
+  await page.route('**/api/check', (r) => r.fulfill({ json: { ok: true, problems } }));
+  await page.route('**/api/news', (r) => r.fulfill({ json: { ok: true, headlines: [], answered: true } }));
+  await page.route('**/api/research', (r) => r.fulfill({ json: { ok: true, available: false, research: null } }));
+  await page.route('https://api.gdeltproject.org/**', (r) => r.abort());
+  await page.goto('/');
+  await search(page, 'Meridian Bank');
+  await page.evaluate(() => localStorage.setItem('signal-engine:runs:v1', localStorage.getItem('signal-engine:runs:v1')!.replaceAll('"evidence_mode":"demo"', '"evidence_mode":"live"')));
+  await page.reload();
+}
+
+test('what the check finds wrong stands above the headline and goes with a copy', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openLive(page, ['Verify the year of these figures.']);
+  const note = page.locator('.head .flagged');
+  await expect(note).toContainText('Verify the year of these figures.');
+  expect((await note.boundingBox())!.y).toBeLessThan((await h1(page).boundingBox())!.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Copy brief' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('> - Verify the year of these figures.');
+});
+
+test('a page that was not checked says so', async ({ page }) => {
+  await openLive(page, null);
+  await expect(page.locator('.head')).toContainText('This page was not checked for mistakes.');
+  await expect(page.locator('.head').getByRole('button', { name: 'Check it again' })).toBeVisible();
+});

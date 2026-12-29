@@ -157,6 +157,21 @@ Pages of listed companies never looked up before, read by six AI readers, seriou
 - Trial of a one-pass AI check on the last 72 pages: a small and a medium model each caught 7 of the 9. The small one also stopped 4 pages with lesser faults and 2 without.
 - Open serious faults of the last exam: a phrase in a company name cut off ("Jack in the Box"), names filed surname first (T. Rowe Price), a plan past its end date (Nutanix), a result read as a forecast (Insulet), a seasonal loss told as distress (Vail Resorts), the head of a region told as the chief executive (Monster), and separations or write-downs not told plainly (Genuine Parts, Corteva, Textron).
 
+## M22 - A second reader for each page (29 Dec 2026)
+The owner chose the AI check over publishing as a pilot.
+- `lib/llm/page-check.ts`: `claude-haiku-5-5` reads the finished page once. The page shows what it flags above the headline, or says nothing was flagged, or that it was not checked (no key, a failure, or the day's limit).
+- It reads the records part only: not headlines, and not web findings that stand next to the records. When the web study writes the page, it reads that.
+- `/api/check`, `CHECK_PER_DAY` (500 per running copy of the server). The key is `ANTHROPIC_API_KEY` in Vercel.
+- Not yet run against the real model: no key was set when it was built. The 7 of 9 in the trial was one run with AI readers, not this code.
+
+The nine serious faults of the last exam, fixed where a general rule could (29 Dec 2026), and re-checked on those companies:
+- A plan older than 120 days no longer leads (Nutanix). A result measured against guidance is not "what comes next" (Insulet). "CEO Americas" is not the chief executive (Monster).
+- A loss now and a year ago, in a quarter with less than half the sales of the year's biggest, is told as a quiet quarter (Vail Resorts). The new `peak` figure comes with newly collected records only.
+- A split done or ahead, and a write-down, get a card ahead of the field comparison (Corteva, Genuine Parts, Textron).
+- Collected afresh, the nine pages read correctly on these points. A spin-off is no longer told as "a deal". Where a filing says only "the Transaction" or "the Separation" (Textron, Genuine Parts), the card says to open the filing; what is being sold or split is still not named on the page.
+- A surname-first filing name beats funds that start with the typed name (T. Rowe Price). "Jack in the Box" is added to the list of listed names, which covers that one name only.
+- A write-down's sale and a split told only in filings we do not open are still missed.
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.
@@ -172,4 +187,5 @@ Pages of listed companies never looked up before, read by six AI readers, seriou
 - A lawyer's look at the terms page.
 - Remove `TAVILY_API_KEY` and `CURRENTS_API_KEY` from Vercel; nothing reads them.
 - Optional: free keys for openFDA and LDA.gov, for higher limits.
-- On hold: the AI check of headlines, which needs a model key.
+- `ANTHROPIC_API_KEY` in Vercel (Preview and Production), with a small prepaid balance, for the page check.
+- On hold: the AI check of headlines.

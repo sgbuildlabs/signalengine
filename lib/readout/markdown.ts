@@ -1,9 +1,10 @@
 import { SOURCES } from '@/lib/catalog/sources';
 import type { RunRecord } from '@/lib/types/contracts';
+import { CHECK_WORDS } from './check-words';
 import { type Brief, type Line, MOST_NAMES, shownFacts } from './brief';
 
 /** The brief as text for an email, a document or a chat. */
-export function briefToMarkdown(b: Brief, r: RunRecord, reader?: string): string {
+export function briefToMarkdown(b: Brief, r: RunRecord, reader?: string, check?: { state: keyof typeof CHECK_WORDS | 'off'; problems: string[] }): string {
   const link = (text: string, url: string) => (url.startsWith('https://') || url.startsWith('http://')
     ? `[${text.replace(/[[\]\\<]/g, '')}](${url.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29')).replace(/\s/g, encodeURIComponent)})` : text);
   const section = (title: string, rows: string[]) => (rows.length ? `## ${title}\n${rows.map((x) => `- ${x}`).join('\n')}\n` : '');
@@ -13,6 +14,8 @@ export function briefToMarkdown(b: Brief, r: RunRecord, reader?: string): string
   const news = section('Recent news', b.news.map(line));
   return [
     `# ${b.headline}`,
+    // A copy travels without the page, so the warning goes with it.
+    check?.state === 'flagged' ? `> ${CHECK_WORDS.flagged}:\n${check.problems.map((p) => `> - ${p}`).join('\n')}\n> ${CHECK_WORDS.byAi}\n` : check && check.state !== 'off' && `> ${CHECK_WORDS[check.state === 'waiting' ? 'unchecked' : check.state]}\n`,
     b.shared && `Several companies are called ${b.name}. Check that this is the one you mean.\n`,
     b.typed && `Showing ${b.name} for “${b.typed}”.\n`,
     `${b.name}${b.parent ? `, part of ${b.parent}` : ''}, ${r.created_at.slice(0, 10)}\n`,

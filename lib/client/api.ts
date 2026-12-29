@@ -33,6 +33,9 @@ export const parseIntentRemote = async (text: string, role: Role, signal?: Abort
 /** Headlines from our server's news service. answered is false when it is not set up or did not reply. */
 export const getHeadlines = async (name: string, topic: boolean, signal: AbortSignal, ticker?: string | null): Promise<{ headlines: Headline[]; answered: boolean }> => (await post('/api/news', { name, topic, ticker }, signal)).json();
 
+/** What a second reader found wrong with a page. null: it was not checked. */
+export const getCheck = async (typed: string, page: string, signal: AbortSignal): Promise<string[] | null> => (await (await post('/api/check', { typed, page }, signal)).json()).problems;
+
 /** `available` is false when the site has no key for it or has used up its day. */
 export interface Study { research: Research | null; available: boolean }
 /** A cited web study of what the records resolved. Costs money on every call, so it is asked for once per brief. */
