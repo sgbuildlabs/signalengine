@@ -43,7 +43,7 @@ function shapeOf(e: Recorded, name: string, topic: boolean, now: number): Shape 
     case 'rule_date': return soon === null || soon < 0 ? null : { kind: rec.due!.what === 'comments_close' ? 'proposal' : 'rule', rung: 3, points: 6, tone: 'ask', so: rec.due!.what === 'comments_close' ? 'It is a proposal, so it can still change or be dropped.' : null, lead: lead(`${rec.due!.what === 'comments_close' ? 'comments on a US rule close' : 'a US rule takes effect'} on ${shortDay(rec.due!.date)}`) };
     case 'trials': return { kind: 'trials', rung: 2, points: rec.words?.length ? 4 : 5, tone: 'ask', so: null, lead: rec.value && !rec.words?.length ? (topic ? lead(`${rec.value.toLocaleString('en-US')} clinical trials are recruiting now`) : `${name} is recruiting for ${rec.value.toLocaleString('en-US')} clinical trials`) : null };
     case 'recalls': return !rec.value ? null : { kind: 'recalls', rung: 2, points: /:sold$/.test(e.id) || Math.max(rec.value, rec.prior ?? 0) < 5 ? 2 : change !== null && Math.abs(change) >= 25 ? 5 : 3, tone: 'hard', so: null, lead: `${name} had ${rec.value} product recall${rec.value === 1 ? '' : 's'} in a year` };
-    case 'lobbying': return { kind: 'lobbying', rung: 2, points: e.highlight ? 5 : 3, tone: 'ask', so: e.highlight ? 'This is a new subject for it. It was not in its earlier reports.' : null, 
+    case 'lobbying': return { kind: 'lobbying', rung: 2, points: e.highlight ? 5 : 3, tone: 'ask', so: e.highlight ? 'We did not find this subject in the earlier reports we read.' : null, 
       // A few thousand dollars a year is a membership, not a priority.
       lead: rec.words?.[0] && (rec.value === null ? !!e.highlight : rec.value >= 2.5e5) && nameTokens(rec.words[0]).length >= 2 ? `${name} is lobbying Washington on ${rec.words[0].length > 70 ? rec.names?.[0]?.name.toLowerCase() ?? 'new subjects' : `“${rec.words[0]}”`}` : null };
     case 'flaws': return !rec.value ? null : { kind: 'flaws', rung: 2, points: topic ? 4 : 3, tone: 'hard', so: topic ? null : 'Attackers have used these. Ask which versions are safe.', lead: topic ? lead(`${rec.value} software flaws were added to the US list of those under attack`) : `Attackers used ${rec.value} flaw${rec.value === 1 ? '' : 's'} in ${its} products in a year` };
@@ -63,7 +63,7 @@ function wording(e: Recorded, name: string, topic: boolean): { title: string; de
       if (!group || value === null) return null;
       if (prior === null) return { title: `${name} ${grew(value)}. ${(e.record!.names ?? []).filter((n) => n.value != null).slice(0, 2).map((n) => `${n.name} ${grew(n.value!)}`).join(', ')}`, detail: `Growth in the quarter around ${monthYear(until!)}, among ${of} other ${group}.` };
       const said = (v: number) => (Math.abs(v) < 0.5 ? 'stood still' : grew(v));
-      return { title: `The middle company in its field ${said(prior)}, ${name} ${said(value)}`, detail: `Out of ${of} other ${group}, in the quarter around ${monthYear(until!)}.` };
+      return { title: `The middle company in its field ${said(prior)}, ${name} ${said(value)}`, detail: `Revenue on a year earlier, among ${of} other ${group}, in the quarter around ${monthYear(until!)}.` };
     }
     case 'grants_won': return value === null ? null : { title: `${money(value)} in US government grants`, detail: `${year}${before}.` };
     case 'contract_agencies': return value === null ? null : { title: `${money(value)} in US government contracts`, detail: `${year}${before}.${topic ? ` Counts contracts whose description mentions ${it}.` : ''}` };

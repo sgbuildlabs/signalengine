@@ -8,6 +8,15 @@ const CHANGED = /\d\s?(?:%|percent)|[$€£]\s?\d|\b(?:increas|decreas|declin|gr
 /** A sentence, or a point of a list that is complete without a full stop. What was cut on the way here may have lost a "partially offset by". */
 export const isWhole = (t: string) => /^["“(]?[\p{Lu}\d$€£]/u.test(t) && !/…/.test(t) && (/[.!?]["”’)]*$/.test(t) || (CHANGED.test(t) && !/(?:[,:;(–—-]|\b(?:and|or|by|of|in|the|an?|to|with|for|from|as|partially|primarily|including|excluding|due))$/i.test(t)));
 
+/** A heading or a bullet that ran into the sentence is none of it. */
+const JOINT = /\s{2,}|\s*[\x95•▪■]\s*/;
+export const pieces = (t: string) => t.split(JOINT).filter(Boolean);
+export const plain = (t: string | undefined) => pieces(t ?? '').at(-1) ?? '';
+/** In a notice the sentence behind its title opens with a capital "On" and the day. */
+export const untitled = (t: string) => { const at = t.search(/(?<=[\p{L}\d”’)] )On (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, 20\d\d\b/u); return at > 0 ? t.slice(at) : t; };
+/** It leans on a sentence before it that nobody sees. */
+export const leans = (t: string) => /^(?:Until then|In addition|In connection with (?:this|these|his|her|the foregoing)|These|This|Such|As part of (?:this|that|these|the foregoing)|Also|However|Further(?:more)?|Accordingly|As a result|Thereafter)\b/.test(t);
+
 const PERIOD = 'Q[1-4]|FY\\d*|first|second|third|fourth|[a-z]+ember|january|february|march|april|may|june|july|august|quarter(?:ly)?|three|months?|period|weeks|ended|fiscal|year|20\\d\\d|\\d{1,2}';
 const LEAD = new RegExp(`^(?:${PERIOD}|the|our|its|company|total|consolidated|net|reported|as|operating|GAAP|record|delivered|posted|generated|achieved|with|we|s|in|for|of|and|sales|a|an)$`, 'i');
 const LONG = /\bfiscal year\b|\b(?:full|entire).year\b|\bannual\b|\b(?:six|nine|twelve) months\b|\b(?:first|second) half\b|year.to.date/i;
@@ -18,6 +27,19 @@ function afterTotal(sentence: string, own: string[]): string | null {
   if (!m) return null;
   const lead = own.map((n) => coreName(n)).filter(Boolean).reduce((s, n) => s.replace(new RegExp(`${escaped(n)}(?:,? Inc\\.?)?(?:[’']s?)?`, 'i'), ' '), sentence.slice(0, m.index));
   return lead.split(/[\s,:’'–—-]+/).every((w) => !w || LEAD.test(w)) ? sentence.slice(m.index + m[0].length) : null;
+}
+/** The words that only say "revenue rose this much to this amount", which stands above the quotation already. */
+const SAME = new RegExp(`^(?:${LEAD.source.slice(4, -2)}|revenues?|increas(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|declin(?:e|ed|ing)|grew|grow(?:ing|th)|rose|fell|up|down|higher|lower|flat|by|to|from|at|was|were|is|compared|comparison|versus|vs|or|over|same|last|prior|earlier|y|yoy|percent|billion|million|b|m|approximately|about|roughly|today|announced|results|representing|which|it|on|basis)$`, 'i');
+export function adds(sentence: string, own: string[]): boolean {
+  if ((sentence.match(/\d\s?(?:%|percent)/g) ?? []).length > 1 || (sentence.match(/[$€£]\s?\d/g) ?? []).length > 2) return true;
+  const rest = own.map((n) => coreName(n)).filter(Boolean).reduce((s, n) => s.replace(new RegExp(escaped(n), 'gi'), ' '), sentence);
+  return rest.split(/[\s,:;.()/’'–—-]+/).some((w) => /\p{L}/u.test(w) && !/\d/.test(w) && !SAME.test(w));
+}
+/** A forecast for all sales: nothing stands before them but the period and the word for expecting, and a figure follows. */
+const AHEAD = /\b(?:expect\w*|now|to|be|forecast\w*|anticipat\w*|continu\w*|project\w*|guid\w*|outlook|rais\w*|(?:re)?affirm\w*|maintain\w*|updat\w*|estimat\w*|currently|management|that|is|are|range|full|FXN)\b/gi;
+export function salesForecast(sentence: string, own: string[]): boolean {
+  const after = afterTotal(sentence.replace(AHEAD, ' ').trim(), own);
+  return after !== null && /\$\s?\d|\d\s?(?:%|percent)/.test(after) && !/^[^$%]{0,120}\b(?:margin|income|expenses?|costs?|EBITDA|earnings|EPS|cash flow|segment|organic|comparable|percent(?:age)? of)\b/i.test(sentence);
 }
 export const isTotal = (sentence: string, own: string[]) => afterTotal(sentence, own) !== null && !LONG.test(sentence);
 export interface Stated { change: number; decimals: number; /** The total it goes with, and how finely it is rounded. */ amount: [value: number, step: number] | null; /** It says what it compares with. */ dated: boolean }
@@ -35,8 +57,6 @@ export interface Told { text: string; url: string; date: string | null }
 /** The sentence on total sales first, with what it leaves out or gives as its reason where it has one, and the one on profit. */
 export function quotesOf(release: EvidenceItem | undefined, own: string[]): { sales: Told | null; profit: Told | null; stated: Stated | null } {
   if (!release) return { sales: null, profit: null, stated: null };
-  // A heading that ran into the sentence is none of it.
-  const plain = (t: string | undefined) => (t ?? '').split(/\s{2,}/).at(-1)!;
   const said = (about: Said['about']) => plain(release.said?.find((s) => s.about === about)?.text);
   const told = (text: string | undefined): Told | null => (text ? { text, url: release.url, date: release.published_at } : null);
   const all = [...new Set([plain(release.quote), said('sales_reason'), said('comparable')])].filter((t) => t && isWhole(t));

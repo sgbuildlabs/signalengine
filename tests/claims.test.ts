@@ -123,7 +123,7 @@ test('no sentence without its support, whatever the figures are', () => {
     const r = made(seed);
     const { b, k, wrong: list } = check(r, goal);
     wrong.push(...list.map((v) => ({ ...v, seed, goal })));
-    for (const [kind, holds] of Object.entries({ deal: k.deal, jump: k.jump, stated: k.stated !== null, people: k.people.length, merger: k.merger, plan: k.plan, quote: k.quotes.sales, count: /of the last \d+ quarters/.test(JSON.stringify(b.steps)) })) if (holds) seen.add(kind);
+    for (const [kind, holds] of Object.entries({ deal: k.deal, jump: k.jump, stated: k.stated !== null, people: k.people.length, merger: k.merger, plan: k.plan, quote: k.quotes.sales, count: /of the last \d+ quarters/.test(b.summary) })) if (holds) seen.add(kind);
     // Worked out from the page alone, not with the rules.
     const said = [b.headline, b.summary, b.exhibit?.title, b.exhibit?.note, ...b.steps.map((s) => s.text), ...b.signs.map((s) => s.text), b.sure?.unknown, ...shownFacts(b).flatMap((f) => [f.title, f.detail, f.soWhat])].join('\n');
     const where = `seed ${seed}, ${goal}: ${said}`;
@@ -207,10 +207,11 @@ test('two rates for one quarter are both told, and one of them is rounded only',
   for (const [change, text] of [[7.8, 'Total revenue increased 8%.'], [7.8, 'Total revenue increased 7.6%.'], [7.8, 'Net sales increased 5% to $0.9 billion.']] as const) assert.equal(check(company(change, [released(text)])).b.headline, 'Acme’s revenue grew 7.8% last quarter', text);
 });
 
-test('a rate far from ours that names no year may be against the quarter before', () => {
-  const summary = (text: string) => check(company(6.4, [released(text)])).b.summary;
-  assert.match(summary('Total net revenue increased 3 percent to $1.1 billion.'), /^The 3% in its results release may compare with the quarter before\./);
-  assert.doesNotMatch(summary('Total net revenue increased 3 percent from the prior year.'), /may compare/);
+test('a rate far from ours that names no year is not shown, and nothing is guessed about it', () => {
+  const page = (text: string) => { const { b, wrong } = check(company(6.4, [released(text)])); assert.deepEqual(wrong, []); return b; };
+  const undated = page('Total net revenue increased 3 percent to $1.1 billion.');
+  assert.doesNotMatch(JSON.stringify([undated.headline, undated.summary, shownFacts(undated)]), /3 percent|\b3%|may compare/);
+  assert.equal(page('Total net revenue increased 3 percent from the prior year.').headline, 'Acme’s revenue grew 6.4% in its report and 3% in its results release');
 });
 
 test('a purchase or a jump is in the summary, and then nobody is raced', () => {
@@ -223,7 +224,7 @@ test('a purchase or a jump is in the summary, and then nobody is raced', () => {
     assert.ok(rulesOf(r, (page) => ({ summary: `${page.summary} The middle company in its field grew 3%.` })).includes('races its field across a deal'));
   }
   const jumped = company(36, [peers], [5, 5, 4, 33, 35]);
-  assert.match(check(jumped).b.summary, /^Growth jumped in the quarter to March 2026, from 4% to 33%\. Check whether something was bought\./);
+  assert.match(check(jumped).b.summary, /^Growth jumped in the quarter to March 2026, from 4% to 33%\. Check what changed, such as a purchase or prices\./);
   assert.deepEqual(rulesOf(jumped), []);
   assert.ok(rulesOf(jumped, () => ({ summary: 'Revenue was $1.36B, against $1B a year earlier.' })).includes('jump is not in the summary'));
   assert.doesNotMatch(check(company(36, [], [5, 5, 33, 4, 35])).b.summary, /March 2026, from/, 'it did not stay');
@@ -250,7 +251,7 @@ test('every filing on a top office is on the page with its sentence, and named b
 test('one bad quarter is one, and more are counted', () => {
   const question = (history: number[]) => check(company(-3, [], history)).b.steps.find((s) => s.label === 'The open question')!.text;
   assert.match(question([5, 5, 5, 4, 4]), /one bad quarter/);
-  assert.equal(question([5, 5, -2, 4, 4]), 'Revenue fell in 2 of the last 6 quarters. What would end that?');
+  assert.equal(question([5, 5, -2, 4, 4]), 'What would have to change for sales to grow again?');
   assert.ok(rulesOf(company(-3, [], [5, 5, -2, 4, 4]), () => ({ steps: [{ label: 'x', text: 'Is this one bad quarter?' }] })).includes('more than one bad quarter'));
 });
 
@@ -270,4 +271,40 @@ test('the bars of a split add up to the change of the total', () => {
 
 test('the stop of an abbreviation ends no sentence', () => {
   assert.deepEqual(sentencesOf('Net profit fell 68%. Express U.S. Domestic brought in $1.32B. John J. Morris takes over from St. Clair.'), ['Net profit fell 68%.', 'Express U.S. Domestic brought in $1.32B.', 'John J. Morris takes over from St. Clair.']);
+});
+
+// ---------- What 280 real pages taught ----------
+test('a sentence starts where it starts: no heading, no bullet, no title of the notice', () => {
+  const r = company(20, [released('First Quarter Fiscal Year 2027 Results \x95 Revenue increased 20% to $1.2 billion on higher usage.'), filed('5.02', '2026-10-29', 'Retirement of Jane Roe as Chief Financial Officer On October 27, 2026, Jane Roe told the Board of Acme that she will retire as Chief Financial Officer.')]);
+  const { b, wrong } = check(r);
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(shownFacts(b).filter((f) => f.quote).map((f) => f.quote!.split(' ').slice(0, 2).join(' ')).sort(), ['On October', 'Revenue increased']);
+});
+
+test('a sentence that leans on one before it, or names nothing, is left in the filing', () => {
+  const card = (event: string, quote: string) => { const { b, wrong } = check(company(5, [filed(event, '2026-10-29', quote)])); assert.deepEqual(wrong, []); return [...b.changes, ...b.more].find((f) => f.url?.includes('2026-10-29') || f.published === '2026-10-29')!; };
+  for (const quote of ['On October 29, 2026, the Company completed the Transaction.', 'As a result, the Company completed the sale of all of the shares and units that it held in the business on that day.']) assert.deepEqual([card('2.01', quote).quote, card('2.01', quote).detail], [null, 'Open the filing to see what was bought, sold or split off.']);
+  assert.equal(card('2.01', 'On October 29, 2026, the Company completed the sale of its Lakes business to Birch Corp for cash.').detail, null);
+  // The words of a filing on a top office or a plan are shown as they are.
+  assert.match(card('2.05', 'These actions include a reduction of approximately 2.5% of the current workforce.').quote!, /^These actions/);
+});
+
+test('what stands on the page once is not said again', () => {
+  const plain = check(company(5, [released('Total revenue increased 5% to $1.05 billion.')], [5, 5, 5, 5, 8])).b;
+  assert.ok(shownFacts(plain).every((f) => f.quote === null), 'the sentence repeats the headline');
+  assert.ok(shownFacts(check(company(5, [released('Total revenue increased 5% to $1.05 billion on higher volume.')])).b).some((f) => f.quote));
+  assert.equal((JSON.stringify([plain.summary, shownFacts(plain)]).match(/against \$1B a year earlier/g) ?? []).length, 1);
+});
+
+test('growth that was fast and got faster is no jump', () => {
+  assert.doesNotMatch(check(company(366, [], [46, 57, 196, 346, 379])).b.summary, /jumped/);
+  assert.match(check(company(36, [], [5, 5, 4, 5, 33])).b.summary, /jumped/);
+});
+
+test('a figure below zero keeps its sign, and all but nothing is not all', () => {
+  const behind = check(company(-0.4, [{ ...peers, title: 'x', record: { ...peers.record!, value: -0.4, prior: 10, weighted: 10 } }])).b;
+  assert.match(JSON.stringify(behind.steps), /passes the 10% of the middle company in its field \(now −0\.4%\)/);
+  const amount = (id: string, kind: 'sales' | 'pretax_profit', value: number, prior: number): EvidenceItem => ({ ...company(5).evidence.find((e) => e.figure?.kind === 'sales')!, id, figure: { kind, value, prior, change: (value / prior - 1) * 100, currency: 'USD', period: 'quarter', end: '2026-09-30' } as Figure });
+  const r = company(5); r.evidence = [...r.evidence.filter((e) => e.figure?.kind !== 'sales'), amount('s', 'sales', 1.05e9, 1e9), amount('p', 'pretax_profit', 1e6, 3e8)];
+  assert.match(check(r).b.headline, /profit before tax fell more than 99%$/);
 });

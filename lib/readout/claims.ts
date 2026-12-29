@@ -3,8 +3,9 @@ import { escaped } from '@/lib/agents/text';
 import type { RunRecord } from '@/lib/types/contracts';
 import type { Brief } from './brief';
 import { shownFacts } from './brief';
-import { salesForecast, dealIn, falls, type Known, newestResults, unlike } from './known';
+import { dealIn, falls, type Known, newestResults, unlike } from './known';
 import { readLeadership } from './leadership';
+import { pieces, salesForecast, untitled } from './quotes';
 import { DAY, money, pct, wordCount } from './words';
 
 /**
@@ -69,7 +70,7 @@ export function checkClaims(page: Page, r: RunRecord, k: Known): Violation[] {
   const add = (rule: string, at: string, text: string) => { out.push({ rule, at, text }); };
   const now = Date.parse(r.created_at);
   const cards = shownFacts(page);
-  const evidence = r.evidence.flatMap((e) => [e.quote, e.title, e.figure?.gain?.label, ...(e.said ?? []).map((s) => s.text), ...(e.record?.words ?? []), ...(e.record?.names ?? []).flatMap((n) => [n.name, n.note])]).filter((t): t is string => !!t).flatMap((t) => [t, ...t.split(/\s{2,}/)]).map(squash);
+  const evidence = r.evidence.flatMap((e) => [e.quote, e.title, e.figure?.gain?.label, ...(e.said ?? []).map((s) => s.text), ...(e.record?.words ?? []), ...(e.record?.names ?? []).flatMap((n) => [n.name, n.note])]).filter((t): t is string => !!t).flatMap((t) => [t, ...pieces(t), untitled(t)]).map(squash);
   const fromFilings = (f: Brief['changes'][number]) => f.by === 'EDGAR';
 
   // 1. The company's words: word for word, whole, or cut at the end where everybody sees it.
@@ -99,8 +100,7 @@ export function checkClaims(page: Page, r: RunRecord, k: Known): Violation[] {
     // 3. and 4.
     for (const [rule, says] of FORBIDDEN) if (says.test(own)) add(rule, at, s);
     if (/restructur/i.test(own) && !r.evidence.some((e) => e.event === '2.05')) add('restructuring without its filing', at, s);
-    // Names of parties and parts are not ours to shorten.
-    if (wordCount(own) > 20 && !/^It names /.test(s) && !['chart', 'sure'].includes(at)) add('longer than 20 words', at, s);
+    if (wordCount(own) > 20 && !['chart', 'sure'].includes(at)) add('longer than 20 words', at, s);
   }
   // 5. A purchase or a jump is known before growth is read, and then nothing is a race.
   const deal = dealIn(r, k.name, now);
@@ -117,7 +117,7 @@ export function checkClaims(page: Page, r: RunRecord, k: Known): Violation[] {
   if (k.stated !== null && /revenue|growth/i.test(page.headline) && !page.headline.includes(pct(k.stated))) add('release gives another rate', 'headline', page.headline);
   // 8. One bad quarter is one.
   if (page.steps.some((s) => /one bad quarter/.test(s.text)) && falls(k).times > 1) add('more than one bad quarter', 'step', page.summary);
-  if (page.steps.some((s) => /its own forecast for sales/.test(s.text)) && !newestResults(r)?.said?.some((s) => s.about === 'outlook' && salesForecast(s.text) && page.outlook?.lines.includes(s.text))) add('no forecast for sales on the page', 'step', '');
+  if (page.steps.some((s) => /its own forecast for sales/.test(s.text)) && !newestResults(r)?.said?.some((s) => s.about === 'outlook' && salesForecast(s.text, [k.name, r.entity.legal_name ?? '']) && page.outlook?.lines.includes(s.text))) add('no forecast for sales on the page', 'step', '');
   // 9. A name in a title stands in its own filing next to the office.
   for (const f of cards) { const m = /^(.+?) (?:is named|leaves as) (chief executive|finance chief)$/.exec(f.title); if (m && !(f.quote?.includes(m[1]) && f.post?.sure)) add('name without a certain change', 'card', f.title); }
   // 10. The bars of a split add up to the total.

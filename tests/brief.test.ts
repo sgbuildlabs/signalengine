@@ -333,7 +333,7 @@ const text = (b: ReturnType<typeof buildBrief>) => JSON.stringify([b.headline, b
 test('a plan and falling sales become one point, and what it costs is left to the filing', () => {
   const b = company([release(-11, [['regions', 'Brand revenues were down 11 percent, primarily due to declines in Greater China, North America and EMEA.']], ['2026-12-17', '2026-10-01', '2026-06-25', '2026-03-19', '2025-12-18']), plan]);
   assert.equal(b.headline, 'Acme filed a restructuring plan, and its revenue fell 11% last quarter');
-  assert.match(b.summary, /The filing on the plan is of October 1, 2026\./);
+  assert.match(b.summary, /It reported the plan on October 1, 2026\./);
   assert.equal(b.changes.find((x) => x.kind === 'restructuring')!.title, 'Filed a restructuring plan');
   assert.doesNotMatch(text(b), /Greater China|\$1 billion|\$2\.5 billion/, 'amounts and places in a sentence stay in the sentence');
   assert.match(b.signs[0].text, /around March 18/);
@@ -366,7 +366,7 @@ test('a private company leads with money before talk', () => {
   assert.equal(b.headline, 'Acme won $320M in US government grants, mostly from National Institutes of Health');
   assert.match(b.steps[0].text, /manages grants/);
   const talk = company([record('LOBBYING', 'Acme reported lobbying on “Stablecoins” in the first quarter of 2026', { kind: 'lobbying', words: ['Stablecoin rules for banks'] }, { highlight: 'new' })]);
-  assert.match(talk.summary, /How much money is behind it is not\./);
+  assert.match(talk.summary, /^This comes from public records, not from its own accounts\.$/);
   assert.equal(talk.sure!.ours.word, 'Thin');
 });
 
@@ -600,8 +600,8 @@ test('the period covered decides which results lead, not the day they were filed
 test('growth is called slowing only when the quarters between agree', () => {
   const detail = (now: number, before: number[], extra: Partial<Figure> = {}) => factsOf([amountOf('sales', 100 + now, 100, extra)], growthBefore(...before)).of('sales')!.detail!;
   assert.doesNotMatch(detail(38, [78, -26, 11, 27]), /slow/, 'it has picked up three times in a row');
-  assert.match(detail(2.5, [7.7, 7.5, 6.8, 4.7]), /A year ago it was growing 7\.7%, so growth is slowing/);
-  assert.match(detail(12, [13, 14, 17, 20]), /The quarter before, it grew 20%, so growth slowed sharply/);
+  const slowed = (now: number, before: number[]) => { const b = factsOf([amountOf('sales', 100 + now, 100)], growthBefore(...before)); return `${b.headline} ${b.summary}`; };
+  assert.match(slowed(2.5, [7.7, 7.5, 6.8, 4.7]), /slowed to 2\.5%, from 7\.7% a year ago/);
   assert.doesNotMatch(detail(6.4, [7, 6.4, 31, 53, 53, 52, 27]), /slow/, 'a purchase that dropped out of the comparison');
   assert.doesNotMatch(detail(2.5, [7.7, 7.5, 6.8, 4.7], { restated: true }), /slow/);
 });
@@ -628,7 +628,8 @@ test('profit that stands still while sales grow is a fact, and a gain does not m
 test('a year ago with a loss of its own is no normal base', () => {
   const f = factsOf([amountOf('sales', 3.7e9, 3.4e9), amountOf('gross_profit', 2e8, -4.5e8)]).of('sales')!;
   assert.equal(f.unusual, true);
-  assert.match(f.soWhat!, /unusual loss/);
+  assert.equal(f.soWhat, null);
+  assert.match(factsOf([amountOf('sales', 3.7e9, 3.4e9), amountOf('gross_profit', 2e8, -4.5e8)]).summary, /unusual loss/);
 });
 
 test('a filing on leadership that we could not read is mentioned next to any other finding', () => {
@@ -723,9 +724,9 @@ test('a signed merger leads, and says it is not done', () => {
   const quote = 'On July 18, 2026, Acme, Inc. entered into an Agreement and Plan of Merger by and among the Company, Birch Energy, Inc., a Delaware corporation, and Cedar Merger Sub, LLC.';
   const b = company([...quarter(124, 100), event('1.01', '2026-07-20', quote)]);
   assert.equal(b.headline, 'Acme signed a merger agreement, and its revenue grew 24% last quarter');
-  assert.match(b.summary, /^The filing on the merger is of July 20, 2026\./);
+  assert.match(b.summary, /^It reported the merger agreement on July 20, 2026\./);
   assert.equal(b.changes[0].quote, quote);
-  assert.match(b.changes[0].detail!, /It names .*Birch Energy, Inc\..*Cedar Merger Sub, LLC/);
+  assert.equal(b.changes[0].detail, null, 'the names stand in its sentence');
   assert.match(b.sure!.unknown, /not a completed one/);
 });
 
@@ -762,7 +763,7 @@ test('a company Wikipedia describes in the past is not on the list, and Wikipedi
 });
 
 // ---------- What 216 real briefs taught ----------
-test('all parties of a merger are named as the filing gives them, and no sentence says who buys', () => {
+test('the parties of a merger are left to its own sentence, and no sentence says who buys', () => {
   const withs = [['On August 6, 2026, Acme, Inc., a Delaware corporation, entered into an Agreement and Plan of Merger among Parent, Cedar Speedway, Inc., a Delaware corporation and a wholly owned direct Subsidiary of Parent, and Birch Energy, Inc.', 'Birch Energy'],
     ['On August 6, 2026, Acme, Inc., a Utah corporation, Cedar Corp., a direct wholly owned subsidiary of Acme, and Birch Energy, Inc., a Virginia corporation, entered into an Agreement and Plan of Merger.', 'Birch Energy'],
     ['On August 6, 2026, Acme, Inc. entered into an Agreement and Plan of Merger with Birch Energy, Inc. (Birch), Cedar Corp., a wholly owned subsidiary of Birch Energy, and Dale LLC, as the representative of the Sellers.', 'Birch Energy'],
@@ -770,18 +771,18 @@ test('all parties of a merger are named as the filing gives them, and no sentenc
   for (const [quote, other] of withs) for (const goal of ['sell', 'buy', 'join', 'general'] as const) {
     const b = company([...quarter(110, 100, 12, 20), event('1.01', '2026-08-07', quote)], goal);
     assert.equal(b.headline, 'Acme signed a merger agreement, and its revenue grew 10% last quarter');
-    assert.match(b.summary, /^The filing on the merger is of August 7, 2026\. Operating profit fell 40%/);
+    assert.match(b.summary, /^It reported the merger agreement on August 7, 2026\. Operating profit fell 40%/);
     const card = b.changes.find((f) => f.kind === 'signed')!;
     assert.equal(card.quote, quote);
-    if (other) assert.ok(card.detail!.includes(other), card.detail!);
-    assert.doesNotMatch(text(b), /shareholders|before it is done|wait for the merger|buys|bought/);
+    assert.ok(!other || !text(b).includes(other), text(b));
+    assert.doesNotMatch(text(b), /shareholders|before it is done|wait for the merger|buys|bought|combined/);
   }
 });
 
 test('an old agreement is a dated card and not the news', () => {
   const b = company([...quarter(110, 100), event('1.01', '2026-03-02', 'Acme, Inc. entered into an Agreement and Plan of Merger with Birch Energy, Inc.')]);
   assert.doesNotMatch(b.headline, /merger/);
-  assert.ok([...b.changes, ...b.more].some((f) => f.kind === 'signed' && /The filing is of March 2, 2026/.test(f.detail!)));
+  assert.ok([...b.changes, ...b.more].some((f) => f.kind === 'signed' && f.published === '2026-03-02'));
 });
 
 test('the office is read from a list of offices, and a name only next to its verb and office', () => {

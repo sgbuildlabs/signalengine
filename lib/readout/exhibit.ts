@@ -3,7 +3,7 @@ import type { Fact } from './brief';
 import type { Tone } from './brief-copy';
 import { allParts, partsLine, restName, restOf } from './explain';
 import { even, type Known, splitFits, unlike } from './known';
-import { oddLine, slowLine } from './point';
+import { slowLine } from './point';
 import { DAY, grew, money, monthYear, pct, signed } from './words';
 
 /** The one chart of a page: the numbers behind the headline, picked by what explains most. */
@@ -72,8 +72,8 @@ export function exhibitOf(k: Known, facts: Fact[], summary: string, /** The page
   const x = chartOf(k, facts, summary);
   const hidden = x && !alone ? facts.find((f) => f.id === x.stands) : undefined;
   // The card it replaces may hold a warning. It moves under the title.
-  const extra = hidden ? [slowLine(k), oddLine(k), hidden.soWhat].filter((t, i, all): t is string => !!t && !summary.includes(t) && all.indexOf(t) === i && !(t === slowLine(k) && x!.title.startsWith('Growth slowed'))) : [];
-  return x && { ...x, note: [x.note, ...extra].join(' ') };
+  const twice = x && summary.includes('The quarter before, revenue') ? { ...x, title: x.title.replace(/ and \S+ the quarter before$/, '') } : x;
+  return twice && { ...twice, note: [twice.note, hidden?.soWhat].filter(Boolean).join(' ') };
 }
 /** What growth did over the quarters shown, not only between the two ends. */
 function growthTitle(k: Known, now: number, yearAgo: number, before: number): string {

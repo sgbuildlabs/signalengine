@@ -26,7 +26,7 @@ test('a profit that collapsed stands next to the costs on record, and no charge 
 test('net profit is compared with the profit above it only on the same basis', () => {
   const gain = figure('operating_profit', 33, 17, { gain: { label: 'Gain on sale of Lakes', value: 20e6 } });
   assert.doesNotMatch(whole(page([figure('sales', 104.5, 100), gain, figure('net_result', 28, 13)])), /although operating profit fell/);
-  assert.match(page([figure('sales', 104.5, 100), figure('operating_profit', 15, 17), figure('net_result', 28, 13)]).summary, /Net profit more than doubled from \$13M to \$28M\. Operating profit fell 12%/);
+  assert.match(page([figure('sales', 104.5, 100), figure('operating_profit', 15, 17), figure('net_result', 28, 13)]).summary, /Net profit more than doubled from \$13M to \$28M\./);
 });
 
 test('a net loss, and a net profit that moved far more, are on the page', () => {
@@ -88,7 +88,7 @@ test('a loss names its measure and both amounts, and a small one after a profit 
   const turned = page([figure('sales', 111, 100), figure('operating_profit', -0.5, 20)], {}, 'buy');
   assert.doesNotMatch(whole(turned), /still lost|\bit lost\b|how long it can go on|keep supplying/i);
   assert.match(whole(turned), /operating loss/);
-  assert.match(whole(page([figure('sales', 110, 100), figure('operating_profit', -40, -30), figure('net_result', -60, -45)])), /Its operating loss was \$40M, against \$30M a year earlier/);
+  assert.match(whole(page([figure('sales', 110, 100), figure('operating_profit', -40, -30), figure('net_result', -60, -45)])), /A loss of \$40M in the quarter to Sep 30, 2026, against a loss of \$30M a year earlier/);
   const crossed = page([figure('sales', 1000, 990), figure('operating_profit', 20, 60), figure('net_result', -74, 47)]);
   assert.equal(crossed.headline, 'Acme’s revenue grew 1%, and it made a net loss of $74M, after a profit a year earlier');
   assert.match(crossed.changes.find((f) => f.id === 'net')!.detail!, /A loss of \$74M in the quarter to Sep 30, 2026, against a profit of \$47M a year earlier/);

@@ -3,7 +3,7 @@ import { NO_PART } from '@/lib/agents/report-facts';
 import type { Fact } from './brief';
 import { withinItself } from './explain';
 import { isRecent } from './leadership';
-import { quotesOf, type Told } from './quotes';
+import { adds, quotesOf, salesForecast, type Told } from './quotes';
 import { DAY, pct, shortDay } from './words';
 
 /** What the records say, reduced to figures, dates and which filings exist. No sentence of a company is read for its meaning here. */
@@ -42,8 +42,6 @@ export interface Known {
   jump: Jump | null;
   /** The rate its own release gives for the same quarter, when it is not ours. */
   stated: number | null;
-  /** That rate is far from ours and does not say what it compares with. */
-  loose: boolean;
   quotes: { sales: Told | null; profit: Told | null };
   peers: { own: number; median: number; weighted: number | null; of: number; group: string } | null;
   /** Companies in the same field by name, the largest first, and its own growth in that quarter. */
@@ -92,8 +90,8 @@ export function jumpIn(growth: HistoryPoint[]): Jump | null {
   const all = unbroken(growth);
   for (let i = all.length - 1; i > 0 && i >= all.length - 5; i--) {
     const [from, to] = [all[i - 1].value, all[i].value];
-    // A recovery from a slump is no purchase.
-    if (to - from >= 20 && from >= -10 && to >= 10 && all.slice(i).every((p) => p.value >= from + 15)) return { end: all[i].ts, from, to };
+    // A recovery from a slump is no purchase, and neither is a fast climb that got faster.
+    if (to - from >= 20 && from <= 40 && from >= -10 && to >= 10 && all.slice(i).every((p) => p.value >= from + 15)) return { end: all[i].ts, from, to };
   }
   return null;
 }
@@ -136,9 +134,6 @@ function dueOf(r: RunRecord, now: number): Known['due'] {
   const third = d.getUTCDate() <= 10 ? 'early ' : d.getUTCDate() <= 20 ? 'mid-' : 'late ';
   return at > now ? { at, about: `${third}${d.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' })}`, exact: false } : null;
 }
-/** A forecast for all sales: the sentence opens with them and gives a figure for them. */
-export const salesForecast = (text: string) => /^(?:[\w’'-]+ ){0,12}?(?:total |net |consolidated )?(?:revenues?|sales)\b/i.test(text) && !/^[^$%]{0,120}\b(?:margin|income|expenses?|costs?|EBITDA|earnings|EPS|cash flow|segment|organic|comparable|percent(?:age)? of)\b/i.test(text) && /\$\s?\d|\d\s?(?:%|percent)/.test(text);
-
 export function learn(r: RunRecord, name: string, facts: Fact[], now: number): Known {
   const sales = facts.find((f) => f.id === 'sales');
   const change = sales?.change ?? null;
@@ -147,7 +142,8 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   // The report on the same quarter follows weeks later. What the company said about that quarter still holds.
   const published = Date.parse(release?.published_at ?? '');
   const covered = fresh || (!!sales?.date && sales.period !== 'year' && published >= Date.parse(sales.date) && (published - Date.parse(sales.date)) / DAY <= 80);
-  const quotes = quotesOf(covered ? release : undefined, [name, r.entity.legal_name ?? '']);
+  const own = [name, r.entity.legal_name ?? ''];
+  const quotes = quotesOf(covered ? release : undefined, own);
   const item = !fresh ? r.evidence.find((e) => e.figure?.kind === 'sales' && e.figure.end !== null) : undefined;
   const f = item?.figure;
   const same = (kind: string) => { const x = r.evidence.find((e) => e.figure?.kind === kind && e.figure.end)?.figure; return f?.end && x?.end && Math.abs(daysBetween(x.end, f.end)) <= 5 ? x : null; };
@@ -176,6 +172,10 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
   const publicMoney = facts.filter((x) => x.rung === 3 && ['grants', 'contracts_up', 'contracts_down', 'agencies'].includes(x.kind)).sort((a, b) => b.points - a.points)[0];
   // Net sales next to a larger total revenue are another figure, and so is its rate.
   const told = quotes.stated?.amount && f?.value && Math.abs(quotes.stated.amount[0] - f.value) > quotes.stated.amount[1] ? null : quotes.stated;
+  // A rate far from ours that names no year compares with something else. Nobody can tell what, so neither it nor its sentence is shown.
+  const loose = !!told && !told.dated && change !== null && Math.abs(told.change - change) > 2;
+  // A rate rounded to whole points is not another rate.
+  const stated = !fresh && !loose && told && change !== null && Math.abs(told.change - change) > 0.3 && change.toFixed(told.decimals) !== told.change.toFixed(told.decimals) ? told.change : null;
   return {
     name, parent: r.entity.parent ?? null,
     sales: change === null ? null : { change, when: sales!.when ?? 'last quarter', date: sales!.date, end, value: f?.value ?? null, prior: f?.prior ?? null, currency: f?.currency ?? 'USD', yearAgo, before: restated ? null : before, period: f?.period ?? 'quarter' },
@@ -185,16 +185,13 @@ export function learn(r: RunRecord, name: string, facts: Fact[], now: number): K
     parts: readable(item?.parts), partsBefore: fresh ? readable(r.evidence.find((e) => e.figure?.kind === 'sales' && e.figure.end)?.parts) : null,
     backlog: backlog?.value != null && backlog.change !== null ? { value: backlog.value, prior: backlog.prior!, change: backlog.change } : null,
     days, restated, deal: dealIn(r, name, now, end ?? sales?.date), jump: change === null || days ? null : jumpIn(fresh ? [...growth, { ts: sales!.date!, value: change }] : growth),
-    // A rate rounded to whole points is not another rate.
-    stated: !fresh && told && change !== null && Math.abs(told.change - change) > 0.3 && change.toFixed(told.decimals) !== told.change.toFixed(told.decimals) ? told.change : null,
-    loose: !!told && !told.dated && change !== null && Math.abs(told.change - change) > 2,
-    quotes: { sales: quotes.sales, profit: quotes.profit },
+    stated, quotes: { sales: quotes.sales && !loose && (fresh || stated !== null || adds(quotes.sales.text, own)) ? quotes.sales : null, profit: quotes.profit },
     peers: field?.value != null && field.prior !== null ? { own: field.value, median: field.prior, weighted: field.weighted ?? null, of: field.of ?? 0, group: /\bof \d+ other (.+?) (?:grew|fell|barely)\b/.exec(peers.title)?.[1] ?? 'similar companies' } : null,
     rivals: field?.value != null && change !== null && Math.abs(field.value - change) < 1.5 ? { own: Math.abs(field.value - change) <= 0.1 ? change : field.value, list: (field.names ?? []).flatMap((n) => (typeof n.value === 'number' ? [{ name: n.name, value: n.value }] : [])) } : null,
     compared: field?.value != null ? { own: field.value, until: field.until ?? null } : null,
     boss: certain, people, merger: signed ? { date: signed.date!, amended: /\bamended and restated\b/i.test(signed.quote ?? '') } : null,
     plan: facts.find((x) => x.kind === 'restructuring')?.date ?? null, due: dueOf(r, now),
-    forecast: covered && !!release?.said?.some((s) => s.about === 'outlook' && salesForecast(s.text)), publicMove: publicMoney?.move ?? null,
+    forecast: covered && !!release?.said?.some((s) => s.about === 'outlook' && salesForecast(s.text, own)), publicMove: publicMoney?.move ?? null,
   };
 }
 
@@ -219,11 +216,10 @@ export const pace = (k: Known): number[] => {
   const at = Date.parse(s.end ?? '') || Date.parse(s.date ?? '') - 40 * DAY;
   return unbroken([...even(k.history.growth).filter((p) => at - Date.parse(p.ts) > 45 * DAY), { ts: new Date(at).toISOString(), value: s.change }]).map((p) => p.value);
 };
-const FELL = -0.5;
 /** In how many of the last quarters sales fell, and for how many in a row up to now. */
 export const falls = (k: Known): { row: number; times: number; of: number } => {
   const all = pace(k).slice(-8);
-  return { row: all.length - 1 - all.reduce((at, v, i) => (v > FELL ? i : at), -1), times: all.filter((v) => v <= FELL).length, of: all.length };
+  return { row: all.length - 1 - all.reduce((at, v, i) => (v >= 0 ? i : at), -1), times: all.filter((v) => v < 0).length, of: all.length };
 };
 /** How many quarters the newest growth is the lowest of, nine or more. */
 export const lowest = (k: Known): number | null => { const all = pace(k); const now = all.at(-1); const low = Math.min(...all.slice(0, -1)); return now !== undefined && all.length >= 9 && !unlike(k) && !k.restated && now > 0 && now < low && pct(now) !== pct(low) ? all.length : null; };

@@ -15,6 +15,8 @@ export const midSentence = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLow
 export const possessive = (name: string) => /['’]s$/i.test(name) ? name : `${name}${/s$/i.test(name) ? '’' : '’s'}`;
 /** Growth from a small base makes silly percentages. */
 export const rise = (v: number) => (v >= 900 ? 'rose to more than 10 times as much' : v >= 300 ? `rose to about ${Math.round(v / 100 + 1)} times as much` : v >= 200 ? 'more than tripled' : v >= 100 ? 'more than doubled' : `rose ${pct(v)}`);
+/** All but nothing is not all. */
+export const share = (v: number) => (Math.abs(v) >= 99.5 && Math.abs(v) < 100 ? 'more than 99%' : pct(v));
 export const grew = (v: number) => (Math.abs(v) < 0.5 ? 'was flat' : `${v < 0 ? 'fell' : 'grew'} ${pct(v)}`);
 /** "a, b and c" */
 export const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);

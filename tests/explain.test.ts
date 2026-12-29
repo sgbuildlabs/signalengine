@@ -138,7 +138,8 @@ test('the headline tells what profit did when sales stood still, and what came o
   assert.match(page([figure('sales', 104, 100), gain]).headline, /without a gain of \$15M, operating profit fell 25%/);
   const net = page([figure('sales', 110, 100), figure('operating_profit', 30, 20), figure('net_result', 8, 16)]);
   assert.doesNotMatch(net.headline, /keeps more/);
-  assert.match(net.summary, /Net profit fell 50% from \$16M to \$8M\. Operating profit rose 50%/);
+  assert.match(net.summary, /Net profit fell 50% from \$16M to \$8M\./);
+  assert.doesNotMatch(net.summary, /Operating profit/, 'the headline said it');
 });
 
 test('quarters of 13 and 14 weeks are compared by the day', () => {

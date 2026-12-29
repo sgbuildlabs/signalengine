@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { readRelease } from '@/lib/agents/release-text';
 import { buildBrief, shownFacts } from '@/lib/readout/brief';
 import { partsLine } from '@/lib/readout/explain';
-import { even, salesForecast } from '@/lib/readout/known';
+import { even } from '@/lib/readout/known';
+import { salesForecast } from '@/lib/readout/quotes';
 import type { EvidenceItem, HistoryPoint, Parts, RunRecord, Said } from '@/lib/types/contracts';
 import saved from './fixtures/briefs.json';
 
@@ -52,8 +53,8 @@ test('growth that halves over two quarters is called slowing', () => {
 });
 
 test('its own sales forecast is one with a figure for sales', () => {
-  for (const s of ['We expect revenue of $2 billion.', 'The Company expects net sales growth of 3% to 4%.']) assert.ok(salesForecast(s), s);
-  for (const s of ['We raised our outlook for comparable sales growth to 1.2% - 1.6%.', 'We expect Sales & Marketing expenses of $300 million.', 'We expect operating margin of 20 percent of revenue.', 'We expect cost of sales of $4 billion.']) assert.ok(!salesForecast(s), s);
+  for (const s of ['We expect revenue of $2 billion.', 'The Company expects net sales growth of 3% to 4%.']) assert.ok(salesForecast(s, ['Acme']), s);
+  for (const s of ['We raised our outlook for comparable sales growth to 1.2% - 1.6%.', 'We expect Sales & Marketing expenses of $300 million.', 'We expect operating margin of 20 percent of revenue.', 'We expect cost of sales of $4 billion.', 'We expect Capital Markets revenue within a range of $90 million to $105 million.', 'Adjusted sales are expected to increase between 6% and 8%.']) assert.ok(!salesForecast(s, ['Acme']), s);
   assert.match(acme(3, [['outlook', 'We raised our outlook for net sales growth to 1.2% - 1.6%.']]).text, /Compare them with its own forecast for sales, further down/);
   assert.doesNotMatch(acme(-10, [['outlook', 'We expect Sales & Marketing expenses of $300 million.']]).text, /own forecast/);
 });
@@ -74,7 +75,8 @@ test('the largest part has the word: with its amount, or when it goes the other 
 
 test('how long sales have been falling is a number, and then it is no bad quarter', () => {
   assert.match(acme(-8, [], [], [5, 4, 3, -3, -4]).summary, /Revenue has been below a year earlier for 3 quarters in a row/);
-  assert.doesNotMatch(acme(-8, [], [], [5, 4, 3, 2, -4]).summary, /below a year earlier/);
+  assert.doesNotMatch(acme(-8, [], [], [5, 4, 3, 2, -4]).summary, /in a row/);
+  assert.match(acme(-8, [], [], [5, -0.3, 3, 2, 4]).summary, /Revenue was below a year earlier in 2 of the last 6 quarters\./, 'a small fall is a fall');
 });
 
 test('growth that was much faster a quarter ago is told next to the new figure', () => {
