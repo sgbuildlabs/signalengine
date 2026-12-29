@@ -167,7 +167,7 @@ export const CLAIMS: Claim[] = [
   } },
   { id: 'not the reason', says: /\b(?:is not|neither is) (?:why|the reason)\b/i, holds: (k) => k.cleared.length > 0 && !k.cost },
   { id: 'a one-time charge', says: /one-time (?:charge|cost|matter)|\bcame once\b|same item comes again/i, holds: (k) => !!k.profitWhy?.once || !!k.cleanProfit },
-  { id: 'net against the profit above', says: /\bnet (?:profit|loss)\b.*, although (?:operating profit|profit before tax) (?:rose|fell)/i, holds: netAgainst },
+  { id: 'net against the profit above', says: /\bnet (?:profit|loss)\b.*, although (?:(operating profit|profit before tax) (?:rose|fell)|the (?:operating loss|loss before tax) got)/i, holds: (k, _c, m) => netAgainst(k) && !m[1] === (k.profit!.value < 0 && k.profit!.prior < 0) },
   { id: 'net apart from the profit above', says: /difference comes from (?:interest, )?tax|far more than (?:operating profit|profit before tax)|something outside operations|something below (?:operating profit|profit before tax) moved/i, holds: (k, c) => netApart(k) !== null || (c.at === 'card' && (!k.profit || !!k.profit.clean) && c.facts.some((f) => f.id === 'net')) },
   { id: 'lost, by which measure', says: /\b(?:it|you) (?:still )?lost \S*\d/i, holds: never },
   { id: 'both signs', says: /\b(operating loss|loss before tax|net loss|loss) (?:was|of) .*?against (a profit of )?\S*\d/i, holds: (k, _c, m, s) => ![k.profit, k.net, k.lastProfit].some((p) => p && p.value < 0 && p.prior > 0 && !m[2] && s.includes(moneyPair(p.prior, -p.value, p.currency)[0])) },
@@ -333,7 +333,8 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
     const [sum, change] = [x.bars.reduce((n, b) => n + b.value, 0), k.parts.total - k.parts.before];
     if (!k.parts.own && Math.abs(sum - change) > 0.011 * Math.abs(change)) add('bars add up to the total', 'chart', `${sum} against ${change}`);
   }
-  for (const f of facts) if (mustShow(f, k) && !(f.id === 'net' && /\bnet (?:profit|loss)\b/i.test(page.summary)) && !shown.some((s) => s.id === f.id || (s.kind === f.kind && f.id !== 'profit')) && x?.stands !== f.id && (shown.length < 3 || shown.some((s) => !mustShow(s, k) && s.tone !== 'hard' && !(s.kind === 'signed' && k.merger)))) add('always visible', 'card', f.title);
+  for (const f of facts) if (mustShow(f, k) && !(f.id === 'net' && /\bnet (?:profit|loss)\b/i.test([page.summary, ...shown.map((s) => s.soWhat)].join('\n'))) && !shown.some((s) => s.id === f.id || (s.kind === f.kind && f.id !== 'profit')) && x?.stands !== f.id && (shown.length < 3 || shown.some((s) => !mustShow(s, k) && s.tone !== 'hard' && !(s.kind === 'signed' && k.merger)))) add('always visible', 'card', f.title);
+  for (const f of shown) for (const s of sentencesOf(f.soWhat ?? '')) if (f.detail && sentencesOf(f.detail).includes(s)) add('twice on a card', 'card', s);
   if (shown.some((f) => f.kind === 'peers' && !/different quarter/.test(f.soWhat ?? '')) && otherQuarter(k)) add('another quarter', 'card', 'peers');
   const [who, when] = ['Talk to', 'When'].map((l) => page.steps.find((s) => s.label === l)?.text ?? '');
   if (/^Nobody/.test(who) && when) add('nobody, and when', 'step', `${who} / ${when}`);

@@ -192,3 +192,14 @@ test('all of the growth came from one part only when no other part grew', () => 
   assert.doesNotMatch(of(['Servers', 700, 300], ['Games', 200, 235], ['Embedded', 110, 85]), /All of the growth/);
   assert.match(of(['Servers', 700, 300], ['Games', 200, 235], ['Embedded', 85, 85]), /All of the growth/);
 });
+
+test('on a page about cuts or a merger, a fall in operating profit keeps its size when net profit went the other way', () => {
+  const [merger, plan] = [['1.01', 'Acme, Inc. entered into an Agreement and Plan of Merger with Birch Energy, Inc.'], ['2.05', 'The plan will reduce our workforce by approximately 9%.']].map(([event, quote]) => item('event', { event, quote, published_at: '2026-11-20' }));
+  for (const lead of [merger, plan]) assert.match(page([figure('sales', 405, 400), figure('operating_profit', 51.6, 62.1), figure('net_result', 179, 44.6), lead]).summary, /Operating profit fell 17% from \$62\.1M to \$51\.6M\..*Net profit rose to about 4 times as much, although operating profit fell/);
+});
+
+test('two operating losses are told as a loss that grew or shrank, next to a net loss that went the other way', () => {
+  const text = whole(page([figure('sales', 125, 100), figure('operating_profit', -81, -65), figure('net_result', -57, -117)]));
+  assert.match(text, /Net loss narrowed, while the operating loss widened|although the operating loss got bigger/);
+  assert.doesNotMatch(text, /operating profit (?:fell|rose|was a)/);
+});

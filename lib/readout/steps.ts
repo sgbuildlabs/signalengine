@@ -4,7 +4,7 @@ import { ahead, behind, broken, boughtSince, type Ctx, falling, lossKind, market
 import { triggerOf } from './exhibit';
 import { leadPart, lowPart, topPart } from './explain';
 import { aLoss, below, type Boss, type Diagnosis, elsewhere, type Known, lastDay, LOSS_OPEN, mover, partsShown, type Point, type Result, resultWords, subject, type Trade } from './point';
-import { DAY, grew, list, midSentence, money, pct, rise, shortDay } from './words';
+import { DAY, grew, list, midSentence, money, pct, shortDay } from './words';
 
 /** What to do with the page. The facts are the same for every reader; only this part changes with why they are looking. */
 export interface Step { label: string; text: string }
@@ -44,7 +44,7 @@ const termsOf = (k: Known): Terms => (k.trade ? TERMS[k.trade] : PLAIN);
 /** Most customers of a network can neither leave nor bargain. What they pay is approved, and that is public. */
 const POWER: Partial<Play> = { buy: 'Check if a rate change has been filed where you are, and from when it applies.', write: TERMS.power.write };
 /** Nobody bargains with a shop, a restaurant or an airline, or signs with it. */
-const SHOP: Partial<Play> = { buy: 'Compare its prices and offers with others first.', write: TERMS.shop.write };
+const SHOP: Partial<Play> = { buy: 'Compare its prices and offers with others.', write: TERMS.shop.write };
 /** True for every company, so it stands in wherever a line of its own has no support. */
 const any = (k: Known): Play => ({
   who: 'The person whose budget pays for what you offer.',
@@ -93,7 +93,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     say: `“Revenue was down ${pct(k.sales!.change)} ${k.sales!.when}${!behind(k) ? '' : k.peers!.median > 0 ? `, while the middle company in your field grew ${pct(k.peers!.median)}` : ', more than at the middle company in your field'}. Is money for ${AREA} protected this year, or under review?”`,
     stop: 'the answer is “under review” and nobody can give you a date.',
     buy: `Ask if ${termsOf(k).change} will change while revenue is down.`, write: 'A fixed price and notice before anything you rely on is dropped.',
-    find: k.smaller ? 'How sales did without the closed or sold parts.' : k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from.', careful: k.trade === 'money' ? 'Do not read it as customers leaving. The figure can include gains and losses on investments.' : 'Do not assume you are the one who won those sales.',
+    find: k.smaller ? 'How sales did without the closed or sold parts.' : k.where ? `What changed in ${k.where}, and who grew there.` : 'Which product or region the fall comes from.', careful: k.trade === 'money' ? 'Do not assume its customers went to you. The figure can include gains and losses on investments.' : 'Do not assume you are the one who won those sales.',
     ask: '“What would have to happen this year for this team to call it a good one?”', avoid: 'Do not offer a diagnosis of the fall. Ask how the team sees it.',
     wonder: k.smaller ? 'How much of the fall is left without the closures and sales of businesses?' : market(k) ? 'Will it recover with its field, or later?' : falling(k) ? 'What would have to change for sales to grow again?' : k.trade === 'money' ? 'Was it the business itself, or other items such as investments?' : 'Is this one bad quarter, or the start of a longer fall?',
   }),
@@ -265,7 +265,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     const b = k.boss!;
     const change = `a change of ${b.role}`;
     if (!b.arrives && (b.from || b.pending)) return {
-      who: `${b.holder ? `${b.holder}, the ${b.role}` : `The current ${b.role}`}${b.from ? ` until ${b.from}` : ''}. Ask who decides after that.`,
+      who: `${b.holder ? `${b.holder}, the ${b.role}` : `The current ${b.role}`}${b.from ? ` until ${b.from}` : ''}. Ask who decides ${b.from ? 'after that' : 'once the job changes hands'}.`,
       say: `“Is ${AREA} something to settle before the ${b.role} leaves, or a matter for the next one?”`, stop: 'you are told to wait. Ask for a date, and come back then.',
       buy: 'Ask who will stand behind the promises made to you.', write: 'Anything you were only told.',
       find: 'Who is to take over, and when.', careful: 'Do not expect a new direction before the next one has started.',

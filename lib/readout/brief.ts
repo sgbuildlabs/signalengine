@@ -577,7 +577,7 @@ function netFact(r: RunRecord, name: string, now: number): Fact[] {
   if (!how || (how === 'against' && moved < 10)) return [];
   const [label, items] = [midSentence(other.name), above.kind === 'operating_profit' ? 'interest, tax' : 'tax'];
   const helped = above.gain && !(above.value! < 0) && down ? ' with a one-time gain' : '';
-  const tail = how === 'loss' ? `although it made ${other.a}` : how === 'against' ? `while ${label} ${above.value! < 0 ? `was ${down ? 'a smaller' : 'a'} loss` : `${down ? 'rose' : 'fell'}${helped}`}` : loss === wasLoss ? `far more than ${label}` : null;
+  const tail = how === 'loss' ? `although it made ${other.a}` : how === 'against' ? `while ${above.value! >= 0 ? `${label} ${down ? 'rose' : 'fell'}${helped}` : above.prior! < 0 ? `the ${midSentence(other.loss)} ${down ? 'narrowed' : 'widened'}` : `${label} turned into a loss`}` : loss === wasLoss ? `far more than ${label}` : null;
   const with_ = (t: string) => [t, tail].filter(Boolean).join(', ');
   const said_ = how === 'loss' ? { title: 'Made a net loss', lead: `${name} made a net loss`, follow: 'it made a net loss' } : words;
   return [{ id: 'net', kind: 'net_result', points: freshResults(r) ? 0 : (loss && !wasLoss) || (down && moved > 50) ? 6 : 5, tone: down ? 'hard' : 'ask', title: with_(said_.title), lead: with_(said_.lead), follow: with_(said_.follow), period: f.period,

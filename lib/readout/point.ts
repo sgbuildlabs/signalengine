@@ -741,7 +741,7 @@ function netLine(k: Known, all = false): string | null {
   if (!p || !n || !how) return null;
   const [label, items] = [LABEL[p.kind], p.kind === 'operating_profit' ? 'interest, tax' : 'tax'];
   if (how === 'loss') return bothAmounts(n, `, despite ${p.kind === 'operating_profit' ? 'an operating profit' : 'a profit before tax'}`);
-  if (how === 'against') return `${cap(resultWords(n))}, although ${label} ${p.value > p.prior ? 'rose' : 'fell'}.`;
+  if (how === 'against') return `${cap(resultWords(n))}, although ${p.value < 0 && p.prior < 0 ? resultWords(p) : `${label} ${p.value > p.prior ? 'rose' : 'fell'}`}.`;
   if (!all || n.change === null || p.change === null) return null;
   if (n.prior > p.prior && n.prior - p.prior > n.value - p.value) return `${cap(resultWords(n))}. A year ago it was more than ${label}, so something else was in it.`;
   if (p.kind === 'operating_profit' && n.value > p.value) return `${cap(resultWords(n))} to ${money(n.value, n.currency)}, more than operating profit. Something outside operations is in it.`.replace('was more than sales to', 'was');
@@ -860,7 +860,7 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
     const { savings, until } = k.plan;
     if (k.earlierPlan) return 'This comes on top of an earlier plan, by the filing’s own words.';
     if (k.plan.over) return 'That date has passed. We have not read whether it is finished.';
-    if (savings && until) return `Anything that helps reach ${savings.replace(/^about /, '')} of savings fits the plan. It runs to ${until}.`;
+    if (savings && until) return `Anything that helps reach ${savings.replace(/^about /, '')} of savings fits the plan.`;
     if (until) return `Someone has to deliver this by ${until}.`;
   }
   // The newest results came after this report, so nothing they say explains it.
@@ -878,7 +878,7 @@ function soOf(f: Fact, id: Diagnosis, k: Known, bought: boolean): string | null 
   if ((f.kind === 'ceo' || f.kind === 'cfo') && k.boss && (f.kind === 'ceo') === (k.boss.role === 'chief executive')) {
     const b = k.boss;
     if (f.post?.away) return null;
-    return b.from ? `The current ${b.role} still decides until ${b.from}.` : b.pending ? 'We could not read when this happens.' : b.left && !b.arrives && b.open ? 'What we read names no successor.' : null;
+    return b.from ? `The current ${b.role} still decides until ${b.from}.` : b.pending ? 'We could not read when this happens.' : b.left && !b.arrives && b.open && !f.detail?.includes('no successor') ? 'What we read names no successor.' : null;
   }
   return f.soWhat;
 }
