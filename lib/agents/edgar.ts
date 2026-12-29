@@ -69,7 +69,7 @@ const REVENUE_TAGS = [
 const UTILITY_TAGS = ['RegulatedAndUnregulatedOperatingRevenue', 'RegulatedOperatingRevenue', 'RegulatedOperatingRevenueWater'];
 /** A bank's revenue is these two together. Some banks tag no total. */
 const BANK_TAGS = ['InterestIncomeExpenseNet', 'NoninterestIncome'];
-const BANK = /^6(?:02|03|71)/;
+const BANK = /^6(?:02|03|1|71)/;
 const SALES_TAGS = [...REVENUE_TAGS, ...UTILITY_TAGS];
 /** The others count sales to customers under contract, which can leave out interest, rent or regulated sales. */
 const TOTAL_TAGS = new Set(['Revenues', 'SalesRevenueNet', 'RevenuesNetOfInterestExpense', ...UTILITY_TAGS]);
