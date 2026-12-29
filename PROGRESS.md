@@ -145,6 +145,18 @@ Rounds of wording rules did not carry over to companies we had not seen. Nearly 
 - In: whole sentences in quotation marks, two rates when report and release differ, a purchase or a jump in growth in the summary, a card for every filing that mentions the chief executive or finance chief and is not only about pay.
 - `lib/readout/claims.ts` checks a page against this with a few structural rules.
 
+## Blind exams (29 Dec 2026)
+Pages of listed companies never looked up before, read by six AI readers, serious findings re-checked by two more. "Serious" is false or misleading, or the main news is missing.
+| Version | Companies | With a serious fault |
+| --- | --- | --- |
+| 595776b | 56 | 8 |
+| 727e798 | 63 new of 66 | 13 |
+| 570bbd1 figures and quotations only | 72 | 9 |
+| a5b1918 totals must fit together, near names, deals | 72 | 9 |
+- Each fix held for its own causes, but new companies bring new ones. More rules do not lower the rate below about one page in eight.
+- Trial of a one-pass AI check on the last 72 pages: a small and a medium model each caught 7 of the 9. The small one also stopped 4 pages with lesser faults and 2 without.
+- Open serious faults of the last exam: a phrase in a company name cut off ("Jack in the Box"), names filed surname first (T. Rowe Price), a plan past its end date (Nutanix), a result read as a forecast (Insulet), a seasonal loss told as distress (Vail Resorts), the head of a region told as the chief executive (Monster), and separations or write-downs not told plainly (Genuine Parts, Corteva, Textron).
+
 ## Known limits
 - Two tellings with no word or figure in common are still shown as two stories.
 - News rules can only be judged on the live site, where the news key is.
@@ -152,7 +164,7 @@ Rounds of wording rules did not carry over to companies we had not seen. Nearly 
 - Private firms have little on record: lobbying, recalls, contracts and grants where there are any.
 - USAspending.gov can take over 20 seconds. Listed companies wait 12 seconds for it, others 22, and the page says when it did not answer.
 - `data/peers.json` is a snapshot. Run `scripts/import-peers.py` after each quarter's filings (mid February, May, August, November).
-- Some companies stop tagging a figure (Duke Energy after March 2026). The page then gives the date of the newest one it could read.
+- New holding companies have no history yet, and interim results of foreign companies are not read.
 
 ## Pending / needs the owner
 - Parallel billing: auto-reload off and a small prepaid balance. Sign its data processing addendum.
