@@ -30,8 +30,12 @@ export interface Leadership {
   starts: When | null;
   /** It is still to come, and the filing gives no day. */
   pending: boolean;
+  /** The title that stands next to the holder's name. */
+  office: string | null;
+  /** Every name in the filing, read loosely. "Names nobody" may only be said when nobody else is among them. */
+  people: string[];
 }
-const NOTHING: Omit<Leadership, 'kind'> = { how: null, successor: null, arrives: false, left: null, done: false, holder: null, conduct: false, away: false, when: null, effect: null, starts: null, pending: false };
+const NOTHING: Omit<Leadership, 'kind'> = { how: null, successor: null, arrives: false, left: null, done: false, holder: null, conduct: false, away: false, when: null, effect: null, starts: null, pending: false, office: null, people: [] };
 
 export const CONDUCT = /violat\w+ of [^.;]{0,60}(?:code|polic)|misconduct|code of (?:business )?conduct/i;
 const PAY = /award|compensation|deferred|retention|severance|bonus|incentive|salary|equity|stock option|vest|PSU|\bplan\b/i;
@@ -64,7 +68,7 @@ const PERSON = `(?:(?:M[rs]+|Dr)․ ${WORD}${MORE}{0,4}|${WORD}${MORE}{1,5})(?:,
  */
 const ITS = '(?:(?:[Tt]he|[Ii]ts|[Oo]ur|[Tt]heir|[Hh]is|[Hh]er|an?|new|next|current|permanent|the (?:Company|Firm|Corporation)’s|[Ii]nterim|[Aa]cting) ){0,4}';
 const AREA = '\\p{Lu}[\\p{L}’-]*(?: (?:(?:and|&|of) )?\\p{Lu}[\\p{L}’-]*){0,4}';
-const LEADING = new RegExp(`(?:${ITS}◇(?:, ${AREA}){0,3}(?:, (?:and |& )?| (?:and|&) )(?:as )?){0,5}${ITS}◆`, 'gu');
+const LEADING = new RegExp(`(?:${ITS}◇(?:, ${AREA}){0,3}(?:, (?:and |& )?| (?:and|&) )(?:as )?){0,5}${ITS}◆(?:(?:, (?:and |& )?| (?:and|&) )(?:the )?◇(?! (?:of|at|for) \\p{Lu})(?=[ ,.;]))*`, 'gu');
 const signed = (text: string, office: string) => text.replace(new RegExp(office, 'gu'), '◆').replace(new RegExp(TITLE, 'gu'), '◇').replace(LEADING, (whole) => (/(?:[Ii]nterim|[Aa]cting) ◆/.test(whole) || /^(?:the |an? |its |our )?(?:[Ii]nterim|[Aa]cting) /.test(whole) ? 'Interim ◆' : /^(?:[Tt]he|[Ii]ts|[Oo]ur) /.test(whole) ? `${whole.slice(0, 3)} ◆` : '◆'));
 /** The office ends here, or goes on with a date, a verb or another title. A name after it is that of a unit, unless it is "its" office. */
 const ENDS = `(?! [Dd]esignate| [Ee]lect)(?=$|[.;:)”]| [(\\[]| of the (?:Company|Firm|Corporation|Registrant)(?!’)|,? (?:and|&) (?!(?:[\\p{L}-]+ ){1,3}(?:of|at|for) (?!the\\b)\\p{Lu})|,? (?!of\\b|at\\b|for\\b|and\\b)[\\p{Ll}\\d]| for \\p{Ll}(?!he\\b)|, (?:Chief|President|Vice|Senior|Executive|Chair\\w*|Director|Treasurer|Secretary|General Counsel|Principal|Controller|Interim|Member|Mr|Ms|Mrs|Dr|Effective|${MONTH})\\b|(?<=\\b(?:[Ii]ts|[Oo]ur|Company’s) (?:[\\p{L} ]+ and )?(?:${CHIEF_EXECUTIVE}|${CHIEF_FINANCIAL})), ${PERSON})`;
@@ -86,7 +90,7 @@ function normal(said: string, name: string, legalName: string): string {
 const withoutOthers = (text: string) => text.replace(/,? (?:who (?:will )?)?report(?:s|ing)? (?:directly )?to [^.;]*/g, '')
   // "Special Advisor to the Chief Executive Officer" and "Deputy Chief Executive Officer" are other jobs.
   .replace(new RegExp(`\\b([Aa]dvis[eo]r|[Aa]ssistant|[Cc]ounsel(?:or)?|[Dd]eputy|[Cc]hief of [Ss]taff)(?: (?:to|of|for))?(?: (?:the|its|our|new|[Ii]ncoming|[\\p{L}]+’s|Group|President and|Chair\\w* and)){0,4} (?:${CHIEF_EXECUTIVE}|${CHIEF_FINANCIAL})`, 'gu'), (_, job: string) => (/deputy/i.test(job) ? 'Vice President' : job))
-  .replace(/,? who (?:has |had |have |previously |formerly |most recently |currently )*(?:serve[sd]|was|is(?! (?:retir|resign|leav|step))|held|been)\b[^,.;]*/g, '')
+  .replace(/,? who (?:has |had |have |previously |formerly |most recently |currently )*(?:serve[sd]|was|is(?! (?:retir|resign|leav|step))|held|been)\b[^,.;]*(?:,(?= (?:has|had|have|will|was|is|to|as)\b))?/g, '')
   // "retired Chief Executive Officer and Chairman of Acme Corp.": what somebody used to be.
   .replace(/,? (?:the |a )?(?:[Rr]etired|[Ff]ormer|[Ff]ormerly|[Pp]reviously|[Ee]x-?) ?(?=Chief|C[EF]O|Chair|President|Vice|Executive|Senior)[^,;]*?(?=[,;]|\.?$| (?:as|to|and (?:as|to|will|has|was)) )/g, '')
   // "elected Jane Doe, Chief Executive Officer of Acme, as a director": the new job comes after "as".
@@ -129,7 +133,7 @@ function whenOf(sentence: string, start: number, end: number, published: number)
   if (Number.isFinite(published) && /\beffective immediately\b|\bimmediate effect\b|\beffective (?:as of |on )?(?:that|such|the same) date\b/i.test(sentence)) return { text: shortDay(published), first: published, last: published, day: true };
   // "Effective August 3, 2026, Jane Doe will join": the day comes first.
   const before = sentence.slice(0, start);
-  return datesIn(before).reverse().find((d) => /\beffective(?: as of| on)? $/i.test(before.slice(0, d.index))) ?? null;
+  return datesIn(before).reverse().find((d) => /\beffective(?: as of| on)? $/i.test(before.slice(0, d.index)) || /^,? effective (?:with|upon) $/.test(before.slice(d.end))) ?? null;
 }
 
 // ---------- Who comes and who goes ----------
@@ -161,7 +165,7 @@ function arrival(r: Reader, office: string, loose: boolean): Move | null {
     `(${PERSON})(${ASIDE})(?:${DOES} (?:succeed|replace)|,? succeeds|,? succeeded) (?:(?!\\bwho\\b)[^.;]){0,80}? as (${job})`,
     `(${PERSON})(${ASIDE})(?:${DOES} (?:also )?(?:become|serve as|act as|be|assumed? the (?:role|position|office|duties) of|begin (?:employment )?as|take over as|join(?:ed)? [^.;]{0,60}?\\bas|be (?:appointed|elected|named)(?: as| to serve as)?)|(?: becomes| became| begins (?:employment )?as| assumes the (?:role|position) of| joins [^.;]{0,60}?\\bas)) (${job})`,
     `(${PERSON})(${ASIDE}) (?:was|has been|had been|is being) (?:also )?(?:appointed|named|elected|promoted|designated)(?: (?:as|to serve as|to be|to the (?:role|position|office) of))? (${job})`,
-    `(${PERSON}’s|[Hh]is|[Hh]er)() (?:appointment|election|promotion) (?:as|to the (?:role|position|office) of) (${job})`,
+    `(${PERSON}’s|[Hh]is|[Hh]er)() (?:appointment|election|promotion|transition) (?:as|to (?:the (?:role|position|office) of)?) ?(${job})`,
   ].map((f) => new RegExp(f, 'gu'));
   for (const sentence of r.sentences) {
     const text = signed(withoutOthers(sentence), office);
@@ -191,7 +195,7 @@ function departure(r: Reader, office: string, loose: boolean): Move | null {
   const forms = [
     `(${LEAVE})((?:(?!\\b(?:appoint|elect|named|succe|becom|promot|continu|remain)|\\bto (?:the|an?) (?:new )?(?:role|position)|\\b(?:from|off) (?:[\\p{L}’]+ ){0,3}Board\\b|\\bthat ${PERSON})[^.;]){0,100}?)\\b(?:as|be|being|(?:role|position|office|roles|positions) of) ${job}`,
     `\\b(retirement|resignation|departure|death|passing|removal|dismissal)( of )(?:[Tt]he|[Ii]ts|[Oo]ur) ◆(?:, ${PERSON}|(?=[,.]| (?:effective|on|in)))`,
-    `(?:(${PERSON}), (?!(?:${LEGAL_FORM})\\b)|(?:^|, |[Tt]hat |[Uu]pon )(?=[Tt]he |[Ii]ts |[Oo]ur ))${job}(?:, (${PERSON}),)?((?:(?!◇|◆|\\bthat (?!(?:he|she)\\b))[^.;]){0,140}?)\\b(${LEAVE})${NOT_BOARD}`,
+    `(?:(${PERSON}), (?!(?:${LEGAL_FORM})\\b)|(?:^|, |[Tt]hat |[Uu]pon )(?=[Tt]he |[Ii]ts |[Oo]ur ))${job}(?:, (${PERSON}),)?((?:(?!◇|◆|\\bthat (?!(?:he|she|M[rs]+․)(?= )))[^.;]){0,140}?)\\b(${LEAVE})${NOT_BOARD}`,
   ].map((f) => new RegExp(f, 'gu'));
   for (const sentence of r.sentences) {
     const text = signed(withoutOthers(sentence), office);
@@ -201,6 +205,9 @@ function departure(r: Reader, office: string, loose: boolean): Move | null {
       const verb = i < 2 ? m[1] : m[4];
       const named = i === 0 ? new RegExp(`^(?: of| the employment of)? (${PERSON})`, 'u').exec(m[2])?.[1] : i === 1 ? new RegExp(`◆, (${PERSON})`, 'u').exec(m[0])?.[1] : m[1] ?? m[2];
       const name = (named && !isOwn(plainName(named), r) ? plainName(named) : null) ?? (i === 1 ? null : peopleIn(text.slice(0, end - (i ? verb.length : m[0].length)), r).at(-1) ?? null);
+      // "Ann Poe, the Chief Executive Officer, said that Mr. Roe will retire" is about Mr. Roe.
+      const meant = i === 2 && /\bthat M[rs]+․ ([\p{L}’-]+)/u.exec(m[3])?.[1];
+      if (meant && (!name || surname(name) !== meant)) continue;
       const when = whenOf(text, m.index, end, r.published);
       // Words about leaving in general need somebody or a day.
       if (!name && !when && !/\b(?:his|her|he|she)\b/i.test(text) && !PAST.test(verb)) continue;
@@ -230,12 +237,22 @@ function howOf(go: Move | null, r: Reader, when: When | null): Pick<Leadership, 
 const BOARD = /\b(?:as an?|as a new|an?) (?:[\w-]+ ){0,3}[Dd]irector\b|\bas (?:[Ll]ead |[Ii]ndependent |[Pp]residing )+[Dd]irector\b|\bmembers? of (?:the|its|our)(?: Company’s)? Board|\bmembers? of (?:both )?(?:the|its) [^.;]{0,80}Committee|\b(?:to|on|from) (?:the|its) [^.;]{0,80}Committees? of the Board|size of (?:the|its) Board|to the (?:[\w&.․’-]+ ){0,3}Board|from (?:the|its|our) (?:Company’s )?Board|serve on (?:the|its) Board|to (?:the|its) (?:[\w,&-]+ ){1,6}Committee\b|resulting vacancy|number of directors|elected a [Dd]irector|not (?:to )?(?:stand|be nominated)/;
 const BOARD_MOVE = /appoint|elect(?! to\b)|resign|retir|step(?:s|ped|ping)? down|stand for|\bstand\b|pass(?:ed|ing) away|died|nominat|increas/;
 
+/** "Ann Poe, Executive Vice President, North, will retire" or "Mr. Roe will retire from his position as Chairman of North": the words after the name, or after "as". */
+function officeOf(sentence: string, name: string): string | null {
+  const title = '((?:(?!(?:Inc|Corp|LLC)\\b)\\p{Lu}[\\p{L}’․&-]*)(?:(?:,? (?:and|&|of) |, | )(?!(?:He|She|Mr|Ms|Effective)\\b)\\p{Lu}[\\p{L}’․&-]*){0,9})';
+  const text = sentence.slice(Math.max(0, sentence.indexOf(surname(name))));
+  const said = new RegExp(`^[^ ,]+(?:, \\d+)?, (?:(?:the|its|our)(?: Company’s)? |the Company’s )?${title}`, 'u').exec(text)?.[1] ?? new RegExp(`\\b(?:as|positions? of|roles? of) (?:(?:the|its|an?)(?: Company’s)? )?${title}`, 'u').exec(text)?.[1];
+  const office = said?.replaceAll(DOT, '.').replace(/,$|(?<!\p{Lu})\.$/u, '').replace(new RegExp(`,? (?:${MONTH})$`), '');
+  return office && new RegExp(TITLE, 'u').test(office) ? office : null;
+}
+
 export function readLeadership(said: string | undefined, { name = '', legalName = '', published = '' }: { name?: string; legalName?: string; published?: string } = {}): Leadership {
   if (!said) return { kind: 'unread', ...NOTHING };
   const at = Date.parse(published);
   const all = normal(said, name, legalName).split(/(?<=[.!?][”"]?)\s+(?=[\p{Lu}“"])|(?<=;) /u);
   const r: Reader = { sentences: all.filter((s) => !isHypothetical(s)), published: at, own: [name, legalName].filter(Boolean).map((n) => n.toLowerCase()) };
   const text = r.sentences.map(withoutOthers).join(' ');
+  const people = [...new Set(peopleIn(signed(all.join(' '), MANAGER), r))];
   const about = (kind: FactKind, come: Move | null, leaver: Move | null): Leadership => {
     // One person in both places changes jobs, and nobody leaves.
     const go = come?.name && leaver?.name && surname(come.name) === surname(leaver.name) ? null : leaver;
@@ -244,8 +261,9 @@ export function readLeadership(said: string | undefined, { name = '', legalName 
     const gone = go?.when && Number.isFinite(at) && go.when.last <= at ? go.when : null;
     const when = come ? come.when ?? gone ?? (/^[^.;]{0,30}\bupon\b[^.;]{0,60}\b(?:retirement|departure|resignation)/.test(come.sentence.slice(come.end)) ? go?.when ?? null : null) : go?.when ?? null;
     const done = !!go && PAST.test(go.verb) && !/\b(?:be|to be|deemed to have) $/.test(go.sentence.slice(0, go.start));
-    return { kind, ...howOf(go, r, when), successor: come?.name ? { name: come.name, interim: come.interim } : null, arrives: !!come, left: go && (LEFT_AS.find(([re]) => re.test(go.verb))?.[1] ?? 'left'), done, holder: go?.name ?? null, away: false, when, effect: when?.last ?? null, starts: come?.when ?? null,
-      pending: when === null && (come ? !/\b(?:was|has been|have been|appointed|elected|named|became|succeeded)\b/.test(come.verb) || /\bDate\b/.test(come.sentence.slice(come.end)) : !done) };
+    return { kind, ...howOf(go, r, when), successor: come?.name ? { name: come.name, interim: come.interim } : null, arrives: !!come, left: go && (LEFT_AS.find(([re]) => re.test(go.verb))?.[1] ?? 'left'), done, holder: go?.name ?? null, office: go?.name ? officeOf(all.find((s) => s.includes(surname(go.name!))) ?? '', go.name) : null, people, away: false, when, effect: when?.last ?? null, starts: come?.when ?? null,
+      // "Following the appointment of": he has the job by then.
+      pending: when === null && (come ? !/\b[Ff]ollowing (?:the|his|her)? ?$/.test(come.sentence.slice(0, come.start)) && !/\b(?:was|has been|have been|appointed|elected|named|became|succeeded)\b/.test(come.verb) || /\bDate\b/.test(come.sentence.slice(come.end)) : !done) };
   };
   for (const [kind, office] of [['ceo', CHIEF_EXECUTIVE], ['cfo', CHIEF_FINANCIAL], ['finance_role', ACCOUNTING], ['executive', MANAGER]] as const) {
     const loose = kind === 'finance_role' || kind === 'executive';
@@ -258,10 +276,11 @@ export function readLeadership(said: string | undefined, { name = '', legalName 
   for (const raw of r.sentences) {
     const sentence = signed(raw, MANAGER);
     const m = new RegExp(`\\b(${LEAVE})(?: from)?(?: all (?:\\w+ )?positions (?:with|at))? the (?:Company|Corporation|Firm)(?!’)`, 'u').exec(sentence);
-    const who = m && peopleIn(sentence.slice(0, m.index), r)[0];
-    if (who) { const end = m.index + m[0].length; return about('executive', null, { name: who, verb: m[1], sentence, start: m.index, end, when: whenOf(sentence, m.index, end, at), interim: false }); }
+    const near = m && peopleIn(sentence.slice(0, m.index), r).at(-1);
+    const who = near && (peopleIn(sentence.slice(0, m.index), r).find((n) => surname(n) === surname(near)) ?? near);
+    if (who) { const end = m!.index + m[0].length; return about('executive', null, { name: who, verb: m[1], sentence, start: m.index, end, when: whenOf(sentence, m.index, end, at), interim: false }); }
   }
-  if (r.sentences.some((s) => { const t = withoutOthers(s); return BOARD.test(t) && BOARD_MOVE.test(t); })) return { kind: 'board', ...NOTHING };
-  return { kind: PAY.test(said) ? 'pay' : 'unread', ...NOTHING };
+  if (r.sentences.some((s) => { const t = withoutOthers(s); return BOARD.test(t) && BOARD_MOVE.test(t); })) return { kind: 'board', ...NOTHING, people };
+  return { kind: PAY.test(said) ? 'pay' : 'unread', ...NOTHING, people };
 }
 export const leadershipKind = (said: string | undefined, name = '', legalName = ''): FactKind => readLeadership(said, { name, legalName }).kind;

@@ -66,6 +66,8 @@ export interface Fact {
   successor?: { name: string; interim: boolean } | null;
   /** All that the filing proves about who comes and goes. */
   post?: Leadership;
+  /** The holder goes, and no filing we read names anybody else. */
+  open?: boolean;
   /** Growth on a year earlier, in percent, and when: "last quarter". */
   change?: number;
   when?: string;
@@ -293,12 +295,14 @@ function stillAway(r: RunRecord, e: EvidenceItem): string {
 }
 /** Two filings on the same job: one says how the old chief left, the other who comes. */
 function withPeople(facts: Fact[], now: number): Fact[] {
+  /** Nobody but the one who goes is named, in that filing or in any later one, and we could read them all. */
+  const open = (f: Fact) => !!f.post && facts.every((x) => x.date! < f.date! || (x.post ? x.post.people.every((p) => f.post!.holder && surname(p) === surname(f.post!.holder)) : x.kind !== 'unread'));
   const newest = (a: Fact, b: Fact) => b.date!.localeCompare(a.date!);
   /** Another senior person who goes, by any filing of the past six months: then the change is bigger than one job. */
   const too = (f: Fact) => {
     const x = facts.filter((x) => x !== f && ['ceo', 'cfo', 'executive'].includes(x.kind) && (x.kind !== f.kind || f.kind === 'executive') && x.post?.left && x.post.holder && !f.quote?.includes(surname(x.post.holder))).sort(newest)[0];
     const gone = !!x && (x.post!.effect !== null ? x.post!.effect <= now : x.post!.done);
-    return x && `${f.post?.left ? 'Another' : 'A'} senior leader ${gone ? 'left' : f.post?.left ? 'goes' : 'is leaving'}${f.post?.left ? ' too' : ''}: ${x.post!.holder}, by a filing of ${day(x.date!)}.`;
+    return x && `Another change: ${x.post!.holder} ${gone ? 'left' : 'is leaving'}${x.post!.office ? ` as ${x.post!.office}` : ''}, by a filing of ${day(x.date!)}.`;
   };
   return facts.map((f) => {
     if (f.kind === 'executive') return { ...f, detail: [f.detail, too(f)].filter(Boolean).join(' ') || null };
@@ -309,8 +313,8 @@ function withPeople(facts: Fact[], now: number): Fact[] {
     const post = from && from !== f ? { ...f.post, arrives: true, successor: next, when: from.post!.when, effect: from.post!.effect, starts: from.post!.starts, pending: from.post!.pending } : f.post;
     const starts = post.starts;
     const on = starts?.day ? ` on ${shortDay(starts.first)}` : /^[A-Z]\w+ 20\d\d$/.test(starts?.text ?? '') ? ` in ${starts!.text}` : '';
-    const detail = [next ? `${next.name} ${starts && starts.last <= now ? 'took' : !on && (post.pending || ((starts ?? post.when)?.last ?? 0) > now) ? 'is to take' : 'takes'} over${next.interim ? ' for now' : ''}${on}.` : f.how === 'forced' || f.how === 'sudden' ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
-    return { ...f, post, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next, detail };
+    const detail = [next ? `${next.name} ${starts && starts.last <= now ? 'took' : !on && (post.pending || ((starts ?? post.when)?.last ?? 0) > now) ? 'is to take' : 'takes'} over${next.interim ? ' for now' : ''}${on}.` : (f.how === 'forced' || f.how === 'sudden') && open(f) ? 'What we read names no successor.' : f.detail, too(f)].filter(Boolean).join(' ') || null;
+    return { ...f, post, how: f.how ?? others.find((x) => x.how && x.date! < f.date!)?.how ?? null, successor: next, detail, open: !next && !post.arrives && open(f) };
   });
 }
 
@@ -791,6 +795,8 @@ function openingOf(r: RunRecord, name: string, topic: boolean, coverage: Coverag
     if (facts.some((f) => f.points >= MIN_ROW)) return [`${name}: no big change on record`, `What we found is below, and it is minor.${missing}`];
     return [`${name}: nothing unusual on record`, `Nothing stood out from the usual level in the records that answered.${missing} ${next}`];
   }
+  // A near match on the list is the better answer, and then nothing may say that there is none.
+  if (r.entity.maybe && edgarStatus(r) === 'no_data' && !isRegistered(r)) return [`Did you mean ${r.entity.maybe}?`, 'That is the closest name on the SEC’s list of companies. Search for that name to see its filings.'];
   switch (coverage) {
     case 'unanswered':
       if (edgarStatus(r) === 'no_data') return [`Could not check ${name} properly this time`, 'Some of the records we rely on did not answer, and we found no US company filings under this name. Check again in a few minutes.'];
@@ -800,7 +806,7 @@ function openingOf(r: RunRecord, name: string, topic: boolean, coverage: Coverag
       if (isPublicBody(r)) return [`${name}: little on public record here`, `Most of what we report comes from company filings, and organizations like this do not make them. ${next}`];
       // Its page speaks of it in the past, and the list was read and does not have it.
       if (/^was$|^were$/.test(/\b(?:is|are|was|were)\b/.exec(r.entity.description ?? '')?.[0] ?? '') && r.entity.cik === null) return [`${name} is not on the SEC’s list of listed companies today`, `Its Wikipedia page describes it in the past tense. We did not search the filings it made before. ${next}`];
-      return [`No US company filings found for ${name}`, `Most of what we report comes from US stock market filings, and we found none under this name. It may be private, foreign, renamed or no longer listed. If its shares trade in the US, try the ticker, like $NKE.${failed.includes('WIKIMEDIA') && !r.entity.description ? ' Wikipedia, which would say who they are, did not answer.' : ''} ${next}`];
+      return [`No US company filings found for ${name}`, `Most of what we report comes from US stock market filings, and we found none under this name. It may be private, foreign, renamed, or bought by another company. If its shares trade in the US, try the ticker, like $NKE.${failed.includes('WIKIMEDIA') && !r.entity.description ? ' Wikipedia, which would say who they are, did not answer.' : ''} ${next}`];
     case 'unreadable':
       if (edgarStatus(r) === 'no_data') return [`Could not read ${possessive(name)} US filings`, `It is registered to file in the US, but we found no report of a kind we can read. ${next}`];
       return [`Could not read the figures in ${possessive(name)} US filings`, `It files in the US, but we could not take revenue, profit or announcements from its filings. ${next}`];
@@ -892,8 +898,8 @@ export function buildBrief(r: RunRecord, goal: Goal = 'general'): Brief {
       : figures && !profitOf(r) && !r.entity.parent ? 'We could not read its profit from its filings.' : null;
   const gap = leads ? (unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.` : null) : noFigures ? (coverage === 'read' && !/revenue or profit/.test(summary) ? 'We could not read revenue or profit from its filings.' : null)
     : unlisted && !latin ? 'Try its name in English letters, or its ticker, like $NKE.'
-      : unlisted && r.entity.maybe ? `Did you mean ${r.entity.maybe}? Search for that name to see its filings.`
-        : unlisted && coverage !== 'not_found' && !about?.text && !isPublicBody(r) && !/renamed or no longer listed/.test(summary) ? 'It may be private, foreign, renamed or no longer listed. If its shares trade in the US, try the ticker, like $NKE.' : missing;
+      : unlisted && r.entity.maybe ? (headline.startsWith('Did you mean') ? null : `Did you mean ${r.entity.maybe}? Search for that name to see its filings.`)
+        : unlisted && coverage !== 'not_found' && !about?.text && !isPublicBody(r) && !/bought by another company/.test(summary) ? 'It may be private, foreign, renamed, or bought by another company. If its shares trade in the US, try the ticker, like $NKE.' : missing;
 
   // What the page shows, not what a source sent: a figure on the whole economy is not something about this name.
   const shown = new Set<Fact['by']>([...changes, ...more.filter((f) => f.points > 0)].map((x) => x.by));

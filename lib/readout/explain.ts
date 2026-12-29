@@ -229,14 +229,16 @@ export function dealOf(quote: string, published: string, url: string): Deal | nu
 /** "All Acme plc shares were acquired by Acme Corporation": nothing was bought or sold. */
 export const withinItself = (quote: string, name: string) => new RegExp(`\\b${escaped(coreName(name))}\\b[^.;]{0,100}\\b(?:was|were) acquired by (?:the )?${escaped(coreName(name))}\\b`, 'i').test(quote);
 
-/** The other company in a merger agreement: "by and among the Company, Birch Corp, a Delaware corporation, and Birch Merger Sub, Inc." */
+/** The other company in a merger agreement, before or after the word itself: "Acme, Cedar Corp, a wholly owned subsidiary of Acme, and Birch Corp entered into an Agreement and Plan of Merger". A subsidiary or somebody's representative is only there to sign. */
 export function mergerWith(quote: string, own: string[]): string | null {
-  const parties = /\bAgreement and Plan of Merger\b.*?\b(?:by and (?:among|between)|among|between|with)\b(.*)/.exec(quote.replace(/\s*\([^()]*\)/g, ''))?.[1] ?? '';
+  const text = quote.replace(/\s*\([^()]*\)/g, '').split(/,? pursuant to\b|\. (?=\p{Lu}\p{Ll}+ )/u).find((s) => /\bAgreement and Plan of Merger\b/.test(s)) ?? '';
   const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\d ]/gu, '').split(' ').filter((w) => w && !/^(?:the|inc|corp|corporation|company|co)$/.test(w)).join(' ');
   const mine = own.map(words).filter(Boolean);
   const same = (a: string, b: string) => `${a} `.startsWith(`${b} `) || `${b} `.startsWith(`${a} `);
-  return parties.split(/,\s+|\s+and\s+(?=\p{Lu}|the )/u).map((p) => p.trim().replace(/^and /, '').replace(/ (?:Inc|Corp|Corporation|LLC|Ltd|plc|L\.P|N\.V|S\.A)\.?$/i, ''))
-    .find((p) => new RegExp(`^${PROPER}$`).test(p) && !/\b(?:Sub|Merger|Parent|Holdco|Company)\b|^(?:Inc|Corp|LLC|Ltd|L\.P|N\.V|S\.A)\b/.test(p) && !new RegExp(`^(?:${MONTH}) `).test(p) && words(p) !== '' && !mine.some((m) => same(m, words(p)))) ?? null;
+  const list = text.split(/,\s+|\s+and\s+(?=\p{Lu}|the )|\s+(?:entered|by and among|by and between|among|between|with)\s+/u).map((p) => p.trim().replace(/^and /, '').replace(/ (?:Inc|Corp|Corporation|Incorporated|LLC|Ltd|plc|L\.P|N\.V|S\.A)\.?$/i, ''));
+  const party = (p: string) => new RegExp(`^${PROPER}$`).test(p) && !/^(?:Inc|Corp|LLC|Ltd|L\.P|N\.V|S\.A)\b/.test(p) && !new RegExp(`^(?:${MONTH}) `).test(p);
+  const described = (i: number) => { const rest = list.slice(i + 1); const next = rest.findIndex(party); return rest.slice(0, next < 0 ? undefined : next).join(', '); };
+  return list.find((p, i) => party(p) && !/\b(?:Sub|Merger|Parent|Holdco|Company)\b/.test(p) && words(p) !== '' && !mine.some((m) => same(m, words(p))) && !/\bsubsidiary\b|\brepresentative\b/i.test(described(i))) ?? null;
 }
 
 export interface Cost { name: 'The cost of what it sells' | 'Research' | 'Overhead'; now: number; before: number }

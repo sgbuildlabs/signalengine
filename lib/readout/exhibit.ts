@@ -89,7 +89,7 @@ export function exhibitOf(_r: RunRecord, id: Diagnosis | null, k: Known, facts: 
 /** What growth did over the quarters shown, not only between the two ends. */
 function growthTitle(k: Known, now: number, yearAgo: number, before: number): string {
   const level = (v: number) => `${v < 0 ? '−' : ''}${pct(v)}`;
-  if (k.slowing) return `Growth slowed to ${level(now)}, from ${level(k.slowing.from)} ${k.slowing.when}`;
+  if (slowLine(k)) return `Growth slowed to ${level(now)}, from ${level(k.slowing!.from)} ${k.slowing!.when}`;
   if (Math.abs(now - yearAgo) < 1 && Math.abs(now - before) < 3) return `Growth is about where it was a year ago, at ${level(now)}`;
   // Up on a year ago and down on last time, or the other way round: both are said, and no direction.
   return now >= before - 0.5 === now > yearAgo ? `Growth went from ${level(yearAgo)} a year ago to ${level(now)}` : `Growth was ${level(now)}, against ${level(yearAgo)} a year ago and ${level(before)} the quarter before`;

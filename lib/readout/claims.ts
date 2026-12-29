@@ -74,6 +74,8 @@ const largeOrders = (k: Known) => !!k.backlog && !!k.sales?.value && k.backlog.v
 export const ordersMatter = (k: Known) => largeOrders(k) && Math.abs(k.backlog!.change) >= 5 && k.backlog!.change * k.sales!.change > 0;
 /** A move this large is told as a figure, whichever way sales went. */
 export const ordersMoved = (k: Known) => largeOrders(k) && Math.abs(k.backlog!.change) >= 20;
+/** A purchase or sale was completed in the very quarter that the figures cover. */
+export const closedWithin = (k: Known) => { const [d, end] = [k.deal?.date, k.sales?.end]; const days = d && end && k.sales!.period === 'quarter' ? (Date.parse(end) - Date.parse(d)) / DAY : -1; return days >= 0 && days <= 92; };
 /** It lost at least a quarter of what it sold. */
 export const heavyLoss = (k: Known) => !!k.profit && !!k.sales?.value && k.profit.value <= -0.25 * k.sales.value;
 /** No figure moved by a tenth or crossed zero, and there was a profit figure to look at. */
@@ -113,6 +115,8 @@ const proven = (f: Fact) => sentencesOf(f.quote ?? '').filter((s) => !isHypothet
 const says = (c: Ctx, title: string, what: RegExp) => c.facts.some((f) => f.title.includes(title) && what.test(proven(f)));
 export const topJob = (f: Fact): boolean => (f.kind !== 'ceo' && f.kind !== 'cfo') || !f.quote || ROLE[f.kind].test(proven(f).replace(UNIT_FIRST, '').replace(/\b(?:advis[eo]rs?|assistant|deputy|reports?|reporting|counsel(?:or)?|office) (?:to|of) (?:the |its |our )?(?:[\w’']+ ){0,3}?(?:chief (?:executive|financial) officer|CEO|CFO)/gi, ''));
 
+/** Sentences that say so themselves, or that set it against its field. Whether a company gives any other figure itself we cannot know. */
+export const OUR_ARITHMETIC = /\bour arithmetic\b|\bin its field\b/;
 // ---------- The rules ----------
 const ABOUT_PROFIT = new Set<Diagnosis>(['thin', 'profit']);
 export interface Ctx { id: Diagnosis; facts: Fact[]; /** Which part of the page the sentence stands in. */ at: string; /** The day a message would go out. */ day?: number }
@@ -156,7 +160,7 @@ export const CLAIMS: Claim[] = [
   { id: 'profit falls: still to come', says: /(operating profit|profit before tax|net profit|\bprofit) falls while sales grow/i, holds: (k, c, m) => c.at !== 'sign' || ![k.profit, k.net, k.lastProfit].some((p) => p && (p.kind === PROFITS[m[1].toLowerCase() as keyof typeof PROFITS] || m[1].toLowerCase() === 'profit') && p.value < p.prior) },
   { id: 'a mark that differs from today', says: /(?:than|below|above|passes)(?: the)? ([−$€\d][^\s,]*).*\((?:last quarter|now) \+?(?:a loss of )?([−$€\d][^\s),]*)/i, holds: (_k, _c, m) => m[1] !== m[2] },
   { id: 'less each year', says: /\beach year since \d{4}, it has kept less/i, holds: (k) => k.fallingSince !== null },
-  { id: 'growth is slowing', says: /\bgrowth (?:is slowing|has slowed|(?:at .+? )?slowed)\b|\bstill slowing\b|^“Your growth went from/i, holds: (k) => !!k.slowing && !heldUp(k.likes) },
+  { id: 'growth is slowing', says: /\bgrowth (?:is slowing|has slowed|(?:at .+? )?slowed|slows)\b|\bstill slowing\b|^“Your growth went from/i, holds: (k) => !!k.slowing && !heldUp(k.likes) },
   { id: 'a run of falls', says: /below a year earlier (?:for (?:at least )?(\d+) quarters in a row|in (\d+) of the last (\d+) quarters)/i, holds: (k, _c, m) => { const all = pace(k).slice(-Number(m[1] ?? m[3])); return all.length === Number(m[1] ?? m[3]) && all.filter((v) => v <= FELL).length === Number(m[1] ?? m[2]); } },
   { id: 'one bad quarter', says: /\ba bad quarter\b/i, holds: (k) => falling(k) === null },
   { id: 'the pace before', says: /^The quarter before, its sales grew (\S+)[.]$/, holds: (k, _c, m) => { const [v, now] = pace(k).slice(-2); return now !== undefined && v > Math.max(0, now) && pct(v) === m[1]; } },
@@ -164,7 +168,10 @@ export const CLAIMS: Claim[] = [
   { id: 'where, not why', says: /\bIt puts [^“]*down[^“]*“([^”]+)”|you credit/i, holds: (k, _c, m) => !(m[1] ? [k.reason, k.profitWhy].some((x) => x?.where && x.text === m[1]) : k.credit === null) },
   { id: 'a whole phrase', says: /“([^”]+)”/, holds: (_k, c, m) => c.at.startsWith('step') || !OPEN_END.test(m[1]) || !/\s/.test(m[1]) },
   { id: 'the company says so', says: /\bcompany says so itself/i, holds: (k, c) => c.id !== 'lag' && (!!k.like || c.facts.some((f) => CONDUCT.test(f.quote ?? '')) || !!(k.reason && !k.reason.where) || !!(k.profitWhy && !k.profitWhy.where) || k.costs !== null || k.costWhy !== null) },
-  { id: 'the company does not say it', says: /\bcompany does not say it/i, holds: (k, c) => !(c.id === 'new_sites' && k.opened) && !(['grow', 'slow', 'shrink'].includes(c.id) && k.reason) },
+  // Whether that sentence is our arithmetic is checked against the reading, below.
+  { id: 'the company does not say it', says: /\bcompany does not say it/i, holds: (k, c) => !['trouble', 'new_owner', 'merger', 'deal', 'shrink_plan', 'refocus', 'new_boss'].includes(c.id) || !!k.cleanProfit },
+  { id: 'nobody is named', says: /\bnames no successor\b|\bno name for\b|\bnames who takes over\b|\bknow who takes over\b/i, holds: (k, c) => (!!k.boss?.open || c.facts.some((f) => f.open)) && !c.facts.some((f) => f.successor && c.facts.some((x) => x.open && x.date! <= f.date!)) },
+  { id: 'side of a merger', says: /\bvote of its shareholders\b|\b(?:buying|taking over|bought by|taken over by|to buy)\b(?=.*\bmerg)|\bwait for the merger\b/i, holds: never },
   { id: 'we do not know prices', says: /customers or higher prices|comes from higher prices|only pay more|More customers, or/i, holds: (k) => (k.trade === 'goods' || k.trade === 'other') && (!priceOrVolumeKnown(k) || (!!k.traffic && k.traffic.visits < 0.5 && !k.drivers.price)) },
   { id: 'higher volume', says: /\bhigher volume will\b|\bprice and volume will\b/i, holds: (k) => k.drivers.volume },
   { id: 'higher visits', says: /\bhigher number of visits\b/i, holds: moreVisits },
@@ -181,8 +188,8 @@ export const CLAIMS: Claim[] = [
   { id: 'why it fell', says: /\bwhy (operating profit|profit before tax|net profit) fell\b(?! without)/i, holds: (k, _c, m) => { const p = named(k, m[1]); return !!p && !p.clean && p.value < p.prior && !k.costWhy; } },
   { id: 'too early to say', says: /\bhas the new .+ (?:changed|asked)\b|\bPlans agreed before the change\b/i, holds: never },
   { id: 'the last one left', says: /\bthe last one left\b/i, holds: (k) => !!k.boss?.left },
-  { id: 'a share of its workforce', says: /\bis cutting (.+?) of its workforce\b/, holds: (k, _c, m) => k.plan?.staff === m[1] },
-  { id: 'a deal nobody read', says: /\breported a completed purchase or sale\b/, holds: (k, c) => c.at === 'card' && k.deal?.what === 'closed' },
+  { id: 'a share of its workforce', says: /\bis cutting (.+?) of its workforce\b/, holds: (k, c, m) => k.plan?.staff === m[1] && c.facts.every((f) => f.kind !== 'restructuring' || !f.quote || !!k.plan!.over || new RegExp(`(?<![\\d.])${/[\d.]+/.exec(m[1])![0].replace('.', '\\.')}\\s?(?:%|percent)`).test(f.quote)) },
+  { id: 'a deal nobody read', says: /\breported a completed purchase or sale\b/, holds: (k, c) => k.deal?.what === 'closed' && (c.at === 'card' || (c.id === 'thin' && closedWithin(k))) },
   { id: 'how many filings', says: /\bsuch filings\b/, holds: never },
   { id: 'old figures as if new', says: /\b[Ss]ales are (?:up|down|flat)\b/, holds: (k) => k.sales?.when === 'last quarter' },
   { id: 'no release found', says: /found no results release/i, holds: never },
@@ -286,11 +293,14 @@ export function checkClaims(page: Page, k: Known, facts: Fact[], id: Diagnosis, 
   both('keeps more, and keeps less', /keeps more of/i, /keeps less of/i);
   both('nothing new, and a big move', /nothing (?:here|new)|moved little/i, /more than (?:doubled|tripled)|times as much|losing money|turned into a loss/i);
   if (/“/.test(page.sure?.reading ?? '') && /The company does not say it/.test(page.sure!.ours.why)) add('quoted, and not said', 'sure', page.sure!.reading);
+  if (/The company does not say it/.test(page.sure?.ours.why ?? '') && !OUR_ARITHMETIC.test(page.sure!.reading)) add('not our arithmetic', 'sure', page.sure!.reading);
+  both('growth across a sale', /Growth before and after that day cannot be compared/, /Growth slowed to|The quarter before, its sales grew/);
+  both('a name, and no name', /Did you mean|(?!Who )\b\p{Lu}[\p{L}.’]* (?:is to take|takes|took) over/u, /found none under this name|may be private/);
   if (x?.form === 'rows' && k.parts && /^Change in/.test(x.note)) {
     const [sum, change] = [x.bars.reduce((n, b) => n + b.value, 0), k.parts.total - k.parts.before];
     if (!k.parts.own && Math.abs(sum - change) > 0.011 * Math.abs(change)) add('bars add up to the total', 'chart', `${sum} against ${change}`);
   }
-  for (const f of facts) if (mustShow(f, k) && !(f.id === 'net' && netApart(k) !== 'loss' && /\bnet profit\b/i.test(page.summary)) && !shown.some((s) => s.id === f.id || (s.kind === f.kind && f.id !== 'profit')) && x?.stands !== f.id && (shown.length < 3 || shown.some((s) => !mustShow(s, k) && s.tone !== 'hard'))) add('always visible', 'card', f.title);
+  for (const f of facts) if (mustShow(f, k) && !(f.id === 'net' && netApart(k) !== 'loss' && /\bnet profit\b/i.test(page.summary)) && !shown.some((s) => s.id === f.id || (s.kind === f.kind && f.id !== 'profit')) && x?.stands !== f.id && (shown.length < 3 || shown.some((s) => !mustShow(s, k) && s.tone !== 'hard' && !(s.kind === 'signed' && k.merger)))) add('always visible', 'card', f.title);
   if (shown.some((f) => f.kind === 'peers' && !/different quarter/.test(f.soWhat ?? '')) && otherQuarter(k)) add('another quarter', 'card', 'peers');
   const [who, when] = ['Talk to', 'When'].map((l) => page.steps.find((s) => s.label === l)?.text ?? '');
   if (/^Nobody/.test(who) && when) add('nobody, and when', 'step', `${who} / ${when}`);

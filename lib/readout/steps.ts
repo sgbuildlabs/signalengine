@@ -104,7 +104,7 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
       stop: moves ? 'your area is on the side that gets less.' : 'your area is one of those being cut.',
       buy: 'Ask if the cuts touch the product you use, or the people who support it.', write: 'How long the product you rely on will be supported.',
       find: moves ? 'What it is moving money into.' : 'Whether it saves this money or spends it somewhere else.',
-      careful: k.sales!.change >= 1 && (k.like?.change ?? 1) > 0 ? `Do not assume that sales are falling. They are ${upOrDown(k)}.` : 'Do not guess at the reason for the cuts. Read what the filing says.',
+      careful: k.sales!.change >= 1 && (k.like?.change ?? 1) > 0 && !k.slowing ? `Do not assume that sales are falling. They are ${upOrDown(k)}.` : 'Do not guess at the reason for the cuts. Read what the filing says.',
       ask: moves ? '“Is this team one the company is adding to?”' : '“Do the cuts change anything for this team?”', avoid: 'Do not treat the cuts as bad news before you know if they touch this team.',
       wonder: moves ? 'What is worth more to it now than a year ago?' : 'Is it saving this money, or moving it to something else?',
     };
@@ -113,12 +113,12 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     const { name, signed } = k.merger!;
     const other = name ?? 'another company';
     return {
-      who: signed ? 'Your usual contact. Ask who may decide until the merger is done.' : 'Whoever is responsible for joining the two companies.',
-      say: signed ? `“You signed a merger agreement${name ? ` with ${other}` : ''}. Can ${AREA} still be decided before it is done?”` : `“You have a plan for combining with ${other}. Is ${AREA} part of that work?”`,
-      stop: signed ? 'new contracts have to wait for the merger.' : 'the choice between the two companies’ suppliers is already made.',
-      buy: 'Ask who your contract and your contact will be with after the merger.', write: 'That price and service carry over.',
+      who: signed ? 'Your usual contact. Ask first if the merger touches the area you serve.' : 'Whoever is responsible for joining the two companies.',
+      say: signed ? `“You signed a merger agreement${name ? ` with ${other}` : ''}. Does that change anything for ${AREA}?”` : `“You have a plan for combining with ${other}. Is ${AREA} part of that work?”`,
+      stop: signed ? 'they say it has nothing to do with their area.' : 'the choice between the two companies’ suppliers is already made.',
+      buy: 'Ask if the merger changes who your contract or your contact is with.', write: 'That price and service carry over.',
       find: 'Which products, sites and suppliers the two companies would both have.', careful: signed ? 'Do not treat the merger as done. The filing says it is agreed.' : 'Do not read this as cuts for lack of sales. The filing ties it to a merger.',
-      ask: '“What does the merger change for this team, and when?”', avoid: 'Do not assume the job looks the same in a year.',
+      ask: '“What does the merger change for this team, and when?”', avoid: 'Do not guess which teams will change.',
       wonder: 'What will the two companies do together that they could not do apart?',
     };
   },
@@ -261,19 +261,19 @@ const PLAYS: Record<Diagnosis, (k: Known, facts: Fact[]) => Partial<Play>> = {
     const b = k.boss!;
     const change = `a change of ${b.role}`;
     if (!b.arrives && (b.from || b.pending)) return {
-      who: `${b.holder ? `${b.holder}, the ${b.role}` : `The current ${b.role}`}${b.from ? ` until ${b.from}` : ''}. We read no name for a successor.`,
+      who: `${b.holder ? `${b.holder}, the ${b.role}` : `The current ${b.role}`}${b.from ? ` until ${b.from}` : ''}. Ask who decides after that.`,
       say: `“Is ${AREA} something to settle before the ${b.role} leaves, or a matter for the next one?”`, stop: 'you are told to wait. Ask for a date, and come back then.',
       buy: 'Ask who will stand behind the promises made to you.', write: 'Anything you were only told.',
-      find: 'Who is to take over, and when.', careful: 'Do not expect a new direction before there is a new name.',
+      find: 'Who is to take over, and when.', careful: 'Do not expect a new direction before the next one has started.',
       ask: `“What should this team finish before the ${b.role} leaves?”`, avoid: 'Do not guess who gets the job.',
       wonder: 'Who takes over, and what will that person change?',
     };
     if (!b.arrives) return {
-      who: `Someone in the ${b.role}’s office. We read no name for a successor.`,
+      who: `Someone in the ${b.role}’s office. Ask who decides for now.`,
       say: `“With ${change}, who decides about ${AREA} for now?”`, stop: 'nobody can decide yet. Ask for a date, and come back then.',
       buy: 'Ask who stands behind the promises made to you.', write: 'Anything you were only told.',
-      find: 'Who runs things until a successor is named.', careful: 'Do not expect a new direction before there is a new name.',
-      ask: `“Who decides what this team works on until there is ${b.role === 'chief executive' ? 'a successor' : 'a new head of finance'}?”`, avoid: 'Do not open with why the last one left.',
+      find: 'Who runs things until the next one starts.', careful: 'Do not expect a new direction before the next one has started.',
+      ask: `“Who decides what this team works on until the next ${b.role} starts?”`, avoid: 'Do not open with why the last one left.',
       wonder: 'Who takes over, and what will that person change?',
     };
     const ahead_ = b.from || b.pending;
@@ -397,6 +397,9 @@ export function contact(k: Known, now: number): { day: number; text: string } {
   // Judged from the day the message would go out, so the advice does not turn around within a week.
   const from = holidays ? Date.UTC(year, 0, 4) : now;
   if (k.next && (Date.parse(k.next) - from) / DAY <= 21) return { day: Date.parse(k.next) + DAY, text: `After the next results, around ${shortDay(k.next)}. What you say before could be out of date by then.` };
+  // The week in which the job changes hands is no week to write to whoever has it.
+  const starts = k.boss?.arrives && k.boss.date ? Date.parse(k.boss.date) : 0;
+  if (starts >= from && (starts - from) / DAY <= 7) return { day: starts + DAY, text: `After ${k.boss!.from}, when the job of ${k.boss!.role} changes hands.` };
   const results = k.nextAbout ? ` The next results are due around ${k.nextAbout}.` : '';
   if (holidays) return { day: from, text: `The first full week of January. Many offices are closed until then.${results}` };
   if (k.nextAbout) return { day: now, text: `Now. New results come around ${k.nextAbout}, and they can change the answer.` };

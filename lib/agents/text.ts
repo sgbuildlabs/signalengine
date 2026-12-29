@@ -84,5 +84,7 @@ const CONDITION = new RegExp([String.raw`\b(?:if|unless|in the event|in case of|
 /** What a pay plan says about people who leave. */
 const PLAN_TERMS = /\b(?:(?:qualifying|covered|involuntary|constructive) termination|vest(?:s|ed|ing)?|unvested|awards?|(?:stock|share|performance) options?|options|[PR]SUs?|forfeit\w*|clawback|tranche|participants?|good reason|(?:severance|retirement|termination) (?:benefits|provisions)|payments and benefits|terms (?:and conditions )?of)\b/i;
 export const isConditional = (sentence: string) => CONDITION.test(sentence);
+/** "Following the appointment of Jane Roe as Chief Executive Officer, the Committee approved an award": the way into a sentence about pay is a fact. */
+const AFTER_MOVE = /^Following the (?:appointment|election|promotion) of \p{Lu}/u;
 /** Nobody comes or goes in such a sentence, whatever its verbs. */
-export const isHypothetical = (sentence: string) => isConditional(sentence) || PLAN_TERMS.test(sentence.replace(/^subject to the terms (?:and conditions )?of [^,;]{1,80}, /i, ''));
+export const isHypothetical = (sentence: string) => isConditional(sentence) || !AFTER_MOVE.test(sentence) && PLAN_TERMS.test(sentence.replace(/^subject to the terms (?:and conditions )?of [^,;]{1,80}, /i, ''));
