@@ -168,6 +168,7 @@ The nine serious faults of the last exam, fixed where a general rule could (29 D
 - A plan older than 120 days no longer leads (Nutanix). A result measured against guidance is not "what comes next" (Insulet). "CEO Americas" is not the chief executive (Monster).
 - A loss now and a year ago, in a quarter with less than half the sales of the year's biggest, is told as a quiet quarter (Vail Resorts). The new `peak` figure comes with newly collected records only.
 - A split done or ahead, and a write-down, get a card ahead of the field comparison (Corteva, Genuine Parts, Textron).
+- Collected afresh, the nine pages read correctly on these points. A spin-off is no longer told as "a deal". Where a filing says only "the Transaction" or "the Separation" (Textron, Genuine Parts), the card says to open the filing; what is being sold or split is still not named on the page.
 - A surname-first filing name beats funds that start with the typed name (T. Rowe Price). "Jack in the Box" is added to the list of listed names, which covers that one name only.
 - A write-down's sale and a split told only in filings we do not open are still missed.
 

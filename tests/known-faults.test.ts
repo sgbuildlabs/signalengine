@@ -43,4 +43,6 @@ test('a split, done or ahead, and a write-down are told on the first screen', ()
   assert.ok(cards(record('Corteva')).includes('Split off part of the business'));
   assert.ok(cards(record('Genuine-Parts')).includes('A filing speaks of a separation ahead'));
   assert.ok(cards(record('Textron')).includes('Wrote down the value of assets'));
+  // A spin-off is not told as a deal it completed.
+  assert.match(buildBrief(record('Corteva')).summary, /It split off part of its business by/);
 });

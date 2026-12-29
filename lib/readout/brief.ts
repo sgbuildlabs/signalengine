@@ -7,7 +7,7 @@ import { nameTokens } from '@/lib/agents/text';
 import { readable, webFacts, webSigns, webSteps, webSure } from './web';
 import { DAY, day, grew, midSentence, money, list, moneyPair, monthYear, pct, possessive, rise, share, signed, wordCount } from './words';
 import { type FactKind, type Goal, SO_WHAT, type Tone } from './brief-copy';
-import { beside, coherent, dealIn, even, isDeal, jumpIn, learn, newestResults, PLAN_DAYS, samePeriod as sameQuarter } from './known';
+import { beside, coherent, dealIn, even, isDeal, jumpIn, learn, newestResults, PLAN_DAYS, samePeriod as sameQuarter, SPLIT_DONE } from './known';
 import { pointOf, type Sign, type Sure } from './point';
 import { type Exhibit, exhibitOf } from './exhibit';
 import { partsLine } from './explain';
@@ -222,13 +222,14 @@ function lateDetail(r: RunRecord, e: EvidenceItem): { filed: boolean; detail: st
   const which = /annual/i.test(e.title) ? 'annual' : /quarterly/i.test(e.title) ? 'quarterly' : null;
   return { filed: !!report, detail: `It told the SEC that its ${which ? `${which} report` : 'report'} would be late.${report ? ` A report followed on ${day(report.published_at!)}.` : ''}` };
 }
-const SPLIT_DONE = /\bcompleted\b[^.]{0,80}\b(?:separation|spin-?off)\b/i;
+/** A filing that calls it "the Transaction" or "the Separation" without saying what it is. */
+const unnamed = (quote: string | null) => (/\b(?:the|this) (?:Transaction|Separation)\b/.test(quote ?? '') ? 'Open the filing to see which business it means before you mention it.' : null);
 const SPLIT_AHEAD = /\b(?:(?:upon|following|prior to) (?:the )?completion of the (?:proposed |planned )?(?:Separation|Spin-?Off)|(?:proposed|planned) (?:separation|spin-?off) of)\b/i;
 /** A split that is still ahead is often told only inside a filing about something else. */
 function splitAhead(r: RunRecord, name: string, now: number): Fact[] {
   const e = r.evidence.filter((x) => x.source === 'EDGAR' && x.published_at && (now - Date.parse(x.published_at)) / DAY <= EVENT_DAYS && SPLIT_AHEAD.test(x.quote ?? '')).sort((a, b) => b.published_at!.localeCompare(a.published_at!))[0];
   if (!e || r.evidence.some((x) => SPLIT_DONE.test(x.quote ?? ''))) return [];
-  return [{ id: 'split', kind: 'deal', points: 6, tone: 'ask', title: `A filing speaks of a separation ahead`, detail: null, quote: untitled(plain(e.quote!)), soWhat: null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, lead: `${name} has a separation ahead`, follow: 'it has a separation ahead' }];
+  return [{ id: 'split', kind: 'deal', points: 6, tone: 'ask', title: `A filing speaks of a separation ahead`, detail: unnamed(e.quote!), quote: untitled(plain(e.quote!)), soWhat: null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, lead: `${name} has a separation ahead`, follow: 'it has a separation ahead' }];
 }
 function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
   return r.evidence.flatMap((e): Fact[] => {
@@ -251,7 +252,7 @@ function eventFacts(r: RunRecord, name: string, now: number): Fact[] {
     const quote = kind === 'deal' && wordCount(sentence ?? '') < 12 ? null : sentence;
     const points = late?.filed ? 3 : faded ? (kind === 'cyber' ? 6 : 4) : base.points <= 1 ? base.points : base.points + (kind === 'deal' || kind === 'signed' ? (age > EVENT_DAYS ? -3 : 0) : age <= 30 ? 1 : age > 90 && !late && !post ? -2 : 0);
     return [{ id: e.id, kind, ...base, ...told, ...split, points, quote, soWhat: SO_WHAT[kind] ?? null, source: provider(e.source), by: e.source, url: e.url, date: e.published_at, published: e.published_at, ...(post && { post }),
-      detail: late ? late.detail : quote === null && kind === 'unread' ? 'We could not read what changed. Open the filing before you mention it.' : quote === null ? `Open the filing to see what ${kind === 'deal' ? 'the deal was' : 'it says'}.` : null }];
+      detail: late ? late.detail : quote === null && kind === 'unread' ? 'We could not read what changed. Open the filing before you mention it.' : quote === null ? `Open the filing to see what ${kind === 'deal' ? 'the deal was' : 'it says'}.` : kind === 'writedown' ? unnamed(quote) : null }];
   });
 }
 

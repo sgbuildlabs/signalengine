@@ -64,7 +64,7 @@ export interface Known {
   publicMove: number | null;
 }
 export type Role = 'chief executive' | 'finance chief';
-export interface Deal { date: string; many: boolean; /** All of them after the quarter we show. */ later: boolean; /** Growth went another 8 points or more from the last quarter before one of them to a quarter after it. */ moved: boolean }
+export interface Deal { date: string; many: boolean; /** All of them after the quarter we show. */ later: boolean; /** The newest was a part of the business leaving, not a purchase. */ split: boolean; /** Growth went another 8 points or more from the last quarter before one of them to a quarter after it. */ moved: boolean }
 export interface Jump { end: string; from: number; to: number }
 
 const recordsOf = (r: RunRecord, kind: RecordKind): Array<EvidenceItem & { record: PublicRecord }> => r.evidence.filter((e): e is EvidenceItem & { record: PublicRecord } => e.record?.kind === kind);
@@ -78,6 +78,8 @@ const about = (points: HistoryPoint[], end: string, days: number, slack: number)
 
 /** A plan older than this is often done, so it is a dated card and not the news. */
 export const PLAN_DAYS = 120;
+/** The filing says a separation is done. */
+export const SPLIT_DONE = /\bcompleted\b[^.]{0,80}\b(?:separation|spin-?off)\b/i;
 /** Five quarters: a purchase stays in the comparison with a year ago for four, and the results come out later. */
 const DEAL_DAYS = 460;
 export const isDeal = (e: EvidenceItem, name: string, now: number) => e.event === '2.01' && !!e.published_at && !withinItself(e.quote ?? '', name) && (now - Date.parse(e.published_at)) / DAY <= DEAL_DAYS;
@@ -87,7 +89,7 @@ export function dealIn(r: RunRecord, name: string, now: number, end?: string | n
   const newest = r.evidence.flatMap((e) => (e.figure?.kind === 'sales' && e.figure.period === 'quarter' && e.figure.change !== null ? [{ ts: e.figure.end ?? new Date(Date.parse(e.published_at!) - 40 * DAY).toISOString(), value: e.figure.change }] : [])).filter((n) => !points.some((p) => Math.abs(daysBetween(p.ts, n.ts)) < 45));
   const growth = even([...points, ...newest].sort((a, b) => a.ts.localeCompare(b.ts)));
   const moves = (day: string) => { const before = growth.filter((p) => p.ts < day).at(-1); return !!before && growth.some((p) => p.ts >= day && Math.abs(p.value - before.value) >= 8); };
-  return all.length ? { date: all[0].published_at!, many: all.length > 1, later: !!end && all.every((e) => e.published_at! > end), moved: all.some((e) => moves(e.published_at!)) } : null;
+  return all.length ? { date: all[0].published_at!, many: all.length > 1, later: !!end && all.every((e) => e.published_at! > end), split: SPLIT_DONE.test(all[0].quote ?? ''), moved: all.some((e) => moves(e.published_at!)) } : null;
 }
 /** Growth and history that belong to a total which does not hold go with it. */
 const without = (r: RunRecord, sales: EvidenceItem, figure: Partial<Figure>): RunRecord => {
